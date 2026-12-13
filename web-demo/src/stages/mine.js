@@ -7,6 +7,10 @@ import { rockMaterial } from '../rock/rockMaterial.js';
 import { Debris, Puffs } from '../core/fx.js';
 import { woodTexture } from '../core/tex.js';
 import { makeRough, rindColor, rindCss } from '../gem/rough.js';
+import { makeJadeRough, RINDS } from '../jade/jadeData.js';
+import { boulderMaterial } from '../jade/jadeMat.js';
+import { jadeCss } from './market.js';
+const roughCss = (r) => (r.kind === 'jade' ? jadeCss(r) : rindCss(r));
 import { SPECIES } from '../gem/species.js';
 import { sfx, cave, buzz } from '../core/audio.js';
 
@@ -62,22 +66,30 @@ function noduleMesh(n, env) {
   const g = new THREE.IcosahedronGeometry(n.r, 4);
   const pos = g.getAttribute('position');
   const cols = [];
-  const rc = rindColor(n.rough);
+  const jade = n.rough.kind === 'jade';
+  const rc = jade ? RINDS[n.rough.rind].col : rindColor(n.rough);
   const v = new THREE.Vector3();
   for (let i = 0; i < pos.count; i++) {
     v.fromBufferAttribute(pos, i);
-    const k = 1 + 0.16 * fbm(v.x * 2.2, v.y * 2.2, v.z * 2.2, 3, n.rough.seed % 97) + 0.05 * vnoise(v.x * 9, v.y * 9, v.z * 9, 3);
+    const k = jade ? 1 + 0.09 * fbm(v.x * 1.6, v.y * 1.6, v.z * 1.6, 2, n.rough.seed % 97) : 1 + 0.16 * fbm(v.x * 2.2, v.y * 2.2, v.z * 2.2, 3, n.rough.seed % 97) + 0.05 * vnoise(v.x * 9, v.y * 9, v.z * 9, 3);
     v.multiplyScalar(k);
     pos.setXYZ(i, v.x, v.y, v.z);
     const t = 0.75 + 0.4 * vnoise(v.x * 5, v.y * 5, v.z * 5, 11);
-    cols.push(rc[0] * t, rc[1] * t, rc[2] * t);
+    if (jade) cols.push(1, 1, 1); else cols.push(rc[0] * t, rc[1] * t, rc[2] * t);
   }
   g.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
+  if (jade) { g.scale(1, 0.82, 0.92); g.setAttribute('aux', new THREE.Float32BufferAttribute(new Float32Array(pos.count), 1)); }
   g.computeVertexNormals();
-  const mesh = new THREE.Mesh(g, rockMaterial({ scale: 9, bump: 0.3, rough: 0.6, sparkle: 1.6 }));
+  const mesh = new THREE.Mesh(g, jade ? boulderMaterial(n.rough) : rockMaterial({ scale: 9, bump: 0.3, rough: 0.6, sparkle: 1.6 }));
   mesh.castShadow = true; mesh.receiveShadow = true;
   const grp = new THREE.Group();
   grp.add(mesh);
+  if (jade) {
+    grp.position.copy(n.pos);
+    const halo = new THREE.Mesh(new THREE.IcosahedronGeometry(n.r * 1.18, 3), new THREE.MeshBasicMaterial({ color: 0xa8e0b0, transparent: true, opacity: 0, side: THREE.BackSide, blending: THREE.AdditiveBlending, depthWrite: false }));
+    grp.add(halo);
+    return { grp, mesh, halo };
+  }
   // 晶尖：露在外皮上的几粒小晶体，暗示里面是什么
   const sp = SPECIES[n.rough.species];
   const tipMat = new THREE.MeshPhysicalMaterial({
@@ -125,7 +137,7 @@ function haulUI() {
   S.haulEl.innerHTML = '';
   for (let i = 0; i < 4; i++) {
     const r = S.haul[i];
-    S.haulEl.append(h('div', { class: 'slot' + (r ? ' full' : ''), style: r ? { '--rc': rindCss(r) } : {} }));
+    S.haulEl.append(h('div', { class: 'slot' + (r ? ' full' : ''), style: r ? { '--rc': roughCss(r) } : {} }));
   }
   S.doneBtn.disabled = S.haul.length === 0;
   S.doneBtn.classList.toggle('pulse', S.haul.length > 0 && S.stamina <= 6);
@@ -222,13 +234,14 @@ export function chooseRough(ctx, back = 'cabinet') {
   );
   const grid = h('div', { class: 'grid4', style: { gridTemplateColumns: 'repeat(4, 1fr)' } });
   st.haul.forEach((r, i) => {
-    const sizeW = r.lump > 1.22 ? '大' : r.lump > 1.1 ? '中' : '小';
+    const jade = r.kind === 'jade';
+    const sizeW = jade ? (r.lump > 1.17 ? '大' : r.lump > 1.08 ? '中' : '小') : r.lump > 1.22 ? '大' : r.lump > 1.1 ? '中' : '小';
     grid.append(h('div', { class: 'card', onclick: () => {
       sfx.click();
       st.haul.splice(i, 1); ctx.store.save();
       mask.remove();
-      ctx.goto('strip', { rough: r });
-    } }, h('div', { class: 'sw', style: { background: rindCss(r) } }), h('div', { class: 'nm' }, sizeW + '块'), h('div', { class: 'ds' }, '毛料')));
+      ctx.goto(jade ? 'jadecut' : 'strip', { rough: r });
+    } }, h('div', { class: 'sw', style: { background: roughCss(r), borderRadius: jade ? '52% 46% 50% 44% / 50% 54% 46% 50%' : '50%' } }), h('div', { class: 'nm' }, sizeW + '块'), h('div', { class: 'ds' }, jade ? '翡翠' : '宝石')));
   });
   box.append(grid);
   box.append(h('div', { class: 'acts' }, h('button', { class: 'btn', style: { color: 'var(--text)', borderColor: 'var(--line-2)' }, onclick: () => { mask.remove(); ctx.goto(back); } }, '先放着')));
@@ -264,7 +277,9 @@ const stage = {
       }
     }
     placed.forEach((p, i) => {
-      const rough = makeRough(((seed * 31 + i * 7919) >>> 0) || 1);
+      const rs = ((seed * 31 + i * 7919) >>> 0) || 1;
+      // 三成是翡翠砾石（老场口的"水石"），其余是宝石矿瘤
+      const rough = i === 1 || (i > 1 && (rs % 10) < 3) ? makeJadeRough(rs) : makeRough(rs);
       S.nodules.push({ pos: p.pos, r: p.r * (0.92 + rough.lump * 0.1), rough, exp: 0, found: false, taken: false });
     });
 

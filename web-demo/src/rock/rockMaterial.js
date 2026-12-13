@@ -3,7 +3,7 @@
 // 移植 UrhoX：顶点色 + 一张平铺岩石法线贴图即可近似（三平面映射）。
 import * as THREE from 'three';
 
-const NOISE = /* glsl */`
+export const NOISE = /* glsl */`
 float h31(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
 float vn3(vec3 x) {
   vec3 i = floor(x); vec3 f = fract(x); f = f * f * (3.0 - 2.0 * f);

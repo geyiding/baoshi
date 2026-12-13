@@ -79,7 +79,8 @@ const stage = {
       const r = rng(rough.seed * 13 + 1);
       let planes = crystalHabit(rough.habit, r).map((p) => ({ ...p, d: p.d * rough.size * 0.8 }));
       planes = transformPlanes(planes, new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(0.4, 0.3, 0.2)));
-      ctx.session = { rough, crackInside: false, xtal: planes.map((p) => ({ n: p.n.toArray(), d: p.d, tier: p.tier })), xtalVol: volumeOf(buildPolytope(planes)) };
+      const xtalVol = volumeOf(buildPolytope(planes));
+      ctx.session = { rough, crackInside: false, xtal: planes.map((p) => ({ n: p.n.toArray(), d: p.d, tier: p.tier })), xtalVol, roughCt: xtalVol * Math.pow(ROUGH_MM, 3) * 1e-3 * SPECIES[rough.species].density / 0.2 };
     }
     const sess = ctx.session;
     const xtal = sess.xtal.map((p) => ({ n: new THREE.Vector3(...p.n), d: p.d, tier: p.tier, polish: 0.7 }));

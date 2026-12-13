@@ -16,8 +16,11 @@ import polish from './stages/polish.js';
 import setting from './stages/setting.js';
 import reveal from './stages/reveal.js';
 import compare from './stages/compare.js';
+import jadecut from './stages/jadecut.js';
+import jadeplan from './stages/jadeplan.js';
+import jadeshape from './stages/jadeshape.js';
 
-const STAGES = { cabinet, mine, strip, plan, facet, polish, setting, reveal, compare };
+const STAGES = { cabinet, mine, strip, plan, facet, polish, setting, reveal, compare, jadecut, jadeplan, jadeshape };
 
 const app = document.getElementById('app');
 const canvas = document.getElementById('gl');

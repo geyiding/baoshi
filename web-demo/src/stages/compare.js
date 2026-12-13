@@ -8,6 +8,41 @@ import { Gem } from '../gem/gem.js';
 import { CUTS, normalizeCut } from '../gem/cuts.js';
 import { SPECIES, SPECIES_ORDER } from '../gem/species.js';
 import { sfx } from '../core/audio.js';
+import { JadePiece } from '../jade/jadeMat.js';
+import { makeJadeRough, sampleStats } from '../jade/jadeData.js';
+import { pickMatrix } from './jadeplan.js';
+
+// 翡翠五档：同样是蛋面，种、色、棉、裂、工一项项拉开
+const JADE_LEVELS = [
+  { z: 0.08, c: 0.12, n: 0.9, pol: 0.4, crack: true, why: '豆种 · 发干 · 有裂 · 没抛亮' },
+  { z: 0.3, c: 0.3, n: 0.6, pol: 0.75, why: '糯种 · 飘花 · 棉多' },
+  { z: 0.5, c: 0.5, n: 0.3, pol: 0.95, why: '糯冰 · 飘绿 · 少棉' },
+  { z: 0.72, c: 0.8, n: 0.12, pol: 1, why: '冰种 · 阳绿 · 起光' },
+  { z: 0.93, c: 1.0, n: 0.0, pol: 1, why: '玻璃种 · 帝王绿 · 起荧' },
+];
+function buildJade() {
+  const M = pickMatrix('cabochon', new THREE.Vector3(0, 0, 1), new THREE.Vector3(0.02, 0.03, 0));
+  JADE_LEVELS.forEach((L, i) => {
+    // 挑一块"中心颜色正好是这一档"的料（同一个场，换种子）
+    const want = [0.05, 0.25, 0.45, 0.7, 0.9][i];
+    const probe = [[0, 0.2, 0], [0.4, 0.15, 0.2], [-0.4, 0.15, -0.2], [0, 0.35, 0]].map((p) => new THREE.Vector3(...p).applyMatrix4(M).toArray());
+    let r = null, bestD = 9;
+    for (let k = 0; k < 40; k++) {
+      const c = makeJadeRough(9100 + i * 7 + k * 131, { zhong: L.z, hue: 'green', colorAmt: L.c, cotton: L.n });
+      const g = sampleStats(c, probe).green;
+      const dd = Math.abs(g - want);
+      if (dd < bestD) { bestD = dd; r = c; }
+      if (dd < 0.06) break;
+    }
+    r.crack = L.crack ? { n: [0.62, 0.3, 0.72], d: 0.0, r: 1 } : null;
+    const jp = new JadePiece(S.ctx.env, r, { kind: 'cabochon', mm: 9, toRough: M, polish: L.pol });
+    jp.group.position.set(POS[i][0], POS[i][1] - 0.12, 0);
+    jp.group.scale.setScalar(i === 4 ? 0.58 : 0.46);
+    jp.mesh.rotation.x = 0.95;
+    S.scene.add(jp.group);
+    S.gems.push({ group: jp.group, mesh: jp.mesh, update: (c) => jp.update(c), dispose: () => jp.dispose(), jade: true });
+  });
+}
 
 let S = null;
 // 每个品级的"可见"参数：浓度、净度、雾、抛光、切工误差（亭部偏浅 → 漏光）
@@ -23,6 +58,7 @@ const POS = [[-0.82, 1.22], [0.82, 1.22], [-0.82, -0.3], [0.82, -0.3], [0, -1.82
 function build(species) {
   for (const g of S.gems) { S.scene.remove(g.group); g.dispose(); }
   S.gems = [];
+  if (species === 'jade') { buildJade(); return; }
   const cutId = species === 'emerald' ? 'emerald' : 'round';
   const cut = normalizeCut(CUTS[cutId].make());
   LEVELS.forEach((L, i) => {
@@ -49,7 +85,7 @@ function labels() {
   S.labelEls = [];
   const v = new THREE.Vector3();
   S.camera.updateMatrixWorld();
-  LEVELS.forEach((L, i) => {
+  (S.species === 'jade' ? JADE_LEVELS : LEVELS).forEach((L, i) => {
     const g = GRADES[i];
     v.set(POS[i][0], POS[i][1] - (i === 4 ? 0.7 : 0.56), 0).project(S.camera);
     const el = h('div', { class: 'cmp-label', style: { left: ((v.x + 1) / 2 * S.ctx.w) + 'px', top: ((1 - v.y) / 2 * S.ctx.h) + 'px', opacity: S.blind ? 0 : 1 } },
@@ -75,11 +111,11 @@ const stage = {
     ctx.ui.append(h('div', { class: 'cab-title' }, h('div', { class: 'k' }, '品 相 对 照'), h('div', { class: 'h', style: { fontSize: '17px' } }, '同一块料 · 五种下场')));
     const tabs = h('div', { class: 'tabs' });
     S.tabEls = {};
-    for (const k of SPECIES_ORDER) {
+    for (const k of [...SPECIES_ORDER, 'jade']) {
       const el = h('span', { class: 't' + (k === S.species ? ' on' : ''), onclick: () => {
-        sfx.click(); S.species = k; build(k);
+        sfx.click(); S.species = k; build(k); labels();
         Object.entries(S.tabEls).forEach(([kk, e]) => e.classList.toggle('on', kk === k));
-      } }, SPECIES[k].name);
+      } }, k === 'jade' ? '翡翠' : SPECIES[k].name);
       S.tabEls[k] = el; tabs.append(el);
     }
     ctx.ui.append(tabs);
@@ -92,7 +128,7 @@ const stage = {
     labels();
   },
   update(dt, t) {
-    S.gems.forEach((g, i) => { g.mesh.rotation.y = t * 0.3 + i * 0.4; g.update(S.camera); });
+    S.gems.forEach((g, i) => { if (g.jade) g.group.rotation.y = Math.sin(t * 0.5 + i) * 0.5; else g.mesh.rotation.y = t * 0.3 + i * 0.4; g.update(S.camera); });
   },
   resize(w, h) { if (S) { S.camera.aspect = w / h; S.camera.updateProjectionMatrix(); labels(); } },
   exit() { for (const g of S.gems) g.dispose(); },

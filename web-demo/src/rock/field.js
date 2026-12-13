@@ -35,6 +35,17 @@ export class Field {
     this.m = new Uint8Array(nx * ny * nz); // 材质 id
   }
   idx(i, j, k) { return i + this.nx * (j + this.ny * k); }
+  clone() { const f = new Field(this.nx, this.ny, this.nz, this.cell, this.origin); f.d.set(this.d); f.m.set(this.m); return f; }
+  // 用平面切开：只保留 n·x < d 的一侧（切面是平的）
+  clipPlane(n, dd, keepNeg = true) {
+    const p = new THREE.Vector3();
+    for (let k = 0; k < this.nz; k++) for (let j = 0; j < this.ny; j++) for (let i = 0; i < this.nx; i++) {
+      this.pos(i, j, k, p);
+      const s = (dd - n.dot(p)) * (keepNeg ? 1 : -1);
+      const id = this.idx(i, j, k);
+      if (s * 4 < this.d[id]) this.d[id] = s * 4;
+    }
+  }
   pos(i, j, k, out = new THREE.Vector3()) { return out.set(this.origin.x + i * this.cell, this.origin.y + j * this.cell, this.origin.z + k * this.cell); }
   fill(fn) {
     const p = new THREE.Vector3();
@@ -92,10 +103,10 @@ export class Field {
 const AO_DIRS = [[0, 0, 0], [0.6, 0, 0], [-0.6, 0, 0], [0, 0.6, 0], [0, -0.6, 0], [0.4, 0.4, 0.3], [-0.4, -0.4, 0.3]];
 
 // Surface Nets：每个跨零的格子放一个顶点（边交点平均），每条跨零的边出一个四边形
-export function surfaceNets(field, colorFn, { ao = 0, aoR = 0.5 } = {}) {
+export function surfaceNets(field, colorFn, { ao = 0, aoR = 0.5, aux = null } = {}) {
   const { nx, ny, nz, d } = field;
   const vid = new Int32Array(nx * ny * nz).fill(-1);
-  const pos = [], col = [], nor = [], idx = [];
+  const pos = [], col = [], nor = [], idx = [], auxA = [];
   const p = new THREE.Vector3();
   const cornerOff = [[0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0], [0, 0, 1], [1, 0, 1], [0, 1, 1], [1, 1, 1]];
   const edges = [[0, 1], [2, 3], [4, 5], [6, 7], [0, 2], [1, 3], [4, 6], [5, 7], [0, 4], [1, 5], [2, 6], [3, 7]];
@@ -135,6 +146,7 @@ export function surfaceNets(field, colorFn, { ao = 0, aoR = 0.5 } = {}) {
     const o = cornerOff[best];
     const mid = field.m[field.idx(i + o[0], j + o[1], k + o[2])];
     const cc = colorFn(x, y, z, mid);
+    if (aux) auxA.push(aux(mid, x, y, z));
     let shade = 1;
     if (ao > 0) {
       // 体素 AO：沿法线与几个斜向取样，周围越"实"越暗 —— 缝里黑、凸处亮
@@ -185,6 +197,7 @@ export function surfaceNets(field, colorFn, { ao = 0, aoR = 0.5 } = {}) {
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
   g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  if (aux) g.setAttribute('aux', new THREE.Float32BufferAttribute(auxA, 1));
   g.setIndex(idx);
   g.computeBoundingSphere();
   return g;

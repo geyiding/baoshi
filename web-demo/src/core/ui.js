@@ -20,9 +20,10 @@ export function toast(root, text, warn = false) {
 }
 
 export const STEP_NAMES = ['下矿', '开石', '设计', '刻面', '抛光', '镶嵌', '鉴定'];
-export function steps(cur) {
+export const JADE_STEPS = ['选料', '切石', '取料', '成型', '抛光', '鉴定'];
+export function steps(cur, names = STEP_NAMES) {
   const el = h('div', { class: 'steps' });
-  STEP_NAMES.forEach((n, i) => {
+  names.forEach((n, i) => {
     if (i) el.append(h('span', { class: 'dot' }));
     el.append(h('span', { class: 's' + (i === cur ? ' on' : i < cur ? ' done' : '') }, n));
   });
@@ -31,9 +32,9 @@ export function steps(cur) {
 
 export function fmtMoney(n) { return Math.round(n).toLocaleString('en-US'); }
 
-export function topbar(ctx, cur) {
+export function topbar(ctx, cur, names = STEP_NAMES) {
   const money = h('div', { class: 'money' }, h('b', {}, fmtMoney(ctx.store.state.money)), '金');
-  const bar = h('div', { class: 'topbar' }, cur >= 0 ? steps(cur) : h('span'), money);
+  const bar = h('div', { class: 'topbar' }, cur >= 0 ? steps(cur, names) : h('span'), money);
   ctx.ui.append(bar);
   return { bar, setMoney: (v) => { money.firstChild.textContent = fmtMoney(v); } };
 }

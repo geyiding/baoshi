@@ -13,6 +13,10 @@ import { sfx, setEnabled, isEnabled } from '../core/audio.js';
 import { makePiece } from './piece.js';
 import { girdleFrame } from './setting.js';
 import { chooseRough } from './mine.js';
+import { jadeMarket } from './market.js';
+import { makeJadeRough, sampleStats, judgeJade, jadeName } from '../jade/jadeData.js';
+import { pickMatrix } from './jadeplan.js';
+import { displayScale, displayLift, certInfo } from './piece.js';
 
 let S = null;
 const COLS = [-0.86, 0, 0.86];
@@ -36,11 +40,33 @@ function masterPiece(species, cutId, kind, metal, mm, slot, sat) {
   };
 }
 
+// 师父旧藏的翡翠：冰种阳绿平安扣（不是孤品，但足够让人知道"好翡翠"是什么样）
+function masterJade(slot) {
+  const r = makeJadeRough(4317, { zhong: 0.74, hue: 'green', colorAmt: 0.78, cotton: 0.08 });
+  r.crack = null;
+  const kind = 'buckle';
+  const THREEv = THREE.Vector3;
+  const M = pickMatrix(kind, new THREEv(0, 0, 1), new THREEv(0.05, -0.05, 0));
+  const pts = [];
+  for (let i = 0; i < 60; i++) { const a = i / 60 * Math.PI * 2, rr = 0.4 + (i % 3) * 0.25; pts.push(new THREEv(Math.cos(a) * rr, (i % 2) * 0.1 - 0.05, Math.sin(a) * rr).applyMatrix4(M).toArray()); }
+  const stt = sampleStats(r, pts);
+  const green = Math.min(1, stt.green * 0.55 + stt.gmax * 0.45);
+  const j = judgeJade({ zhong: r.zhong, hue: r.hue, green, cotton: stt.cotton, cracked: false, polish: 1, shape: 1, product: kind });
+  return {
+    id: 'mj' + slot, slot, master: true, date: '旧藏',
+    jade: { zhong: r.zhong, hue: r.hue, J: r.J, crack: null, seed: r.seed, rind: r.rind },
+    M: M.elements.slice(), kind, metal: null, polish: 1, engrave: '',
+    grade: j.grade, unique: j.unique, value: j.value, carat: 0, words: j.words, text: '师父留下的。' + j.text,
+    name: jadeName({ zhong: r.zhong, hue: r.hue, green, product: kind }),
+  };
+}
+
 function seedMaster(st) {
   if (st.seeded) return;
   st.seeded = true;
   st.pieces.push(masterPiece('sapphire', 'oval', 'ring', 'gold', 2.6, 0, 1.08));
   st.pieces.push(masterPiece('amethyst', 'emerald', 'pendant', 'silver', 3.2, 1, 1.05));
+  st.pieces.push(masterJade(2));
 }
 
 function slotPos(slot) { return new THREE.Vector3(COLS[slot % 3], ROWS[Math.floor(slot / 3)], 0); }
@@ -74,6 +100,7 @@ function buildCase(scene, env) {
 function inspect(item) {
   const d = item.data;
   const g = GRADES[d.grade];
+  const ci = certInfo(d);
   S.focus = item;
   sfx.click();
   const mask = h('div', { class: 'modal-mask', style: { background: 'rgba(6,4,5,0.25)', alignItems: 'end', display: 'flex' } });
@@ -83,11 +110,9 @@ function inspect(item) {
     h('div', { class: 'row1' },
       h('div', { class: 'mini-seal' + (g.low ? ' low' : '') }, d.unique ? '孤' : g.seal),
       h('div', {}, h('div', { class: 'nm' }, d.name, d.unique ? h('span', { class: 'uniq-tag' }, '孤品') : null),
-        h('div', { class: 'meta' }, `${d.carat.toFixed(2)} ct · ${d.metal ? METALS[d.metal].name : '裸石'} · ${d.master ? '师父旧藏' : d.date}`))),
+        h('div', { class: 'meta' }, `${ci.meta} · ${d.jade ? '' : (d.metal ? METALS[d.metal].name + ' · ' : '裸石 · ')}${d.master ? '师父旧藏' : d.date}`))),
     h('div', { class: 'tx' }, d.text),
-    h('div', { class: 'facts' },
-      h('div', {}, '颜色', h('b', {}, d.words.color)), h('div', {}, '净度', h('b', {}, d.words.clarity.split(' ')[0])),
-      h('div', {}, '切工', h('b', {}, d.words.cut)), h('div', {}, '抛光', h('b', {}, d.words.polish))),
+    h('div', { class: 'facts' }, ci.facts.map(([k, v]) => h('div', {}, k, h('b', {}, v)))),
     h('div', { class: 'price' }, h('span', {}, '估价'), h('b', {}, fmtMoney(d.value) + ' 金')),
     h('div', { class: 'acts' },
       d.master ? null : h('button', { class: 'btn', onclick: () => { sell(item); close(); } }, '出售'),
@@ -170,10 +195,8 @@ const stage = {
       const holder = new THREE.Group();
       const p = slotPos(pd.slot);
       holder.position.copy(p);
-      const s = pd.kind === 'ring' ? 0.27 : pd.kind === 'pendant' ? 0.42 : 0.25 / (pd.mm * 0.1);
-      holder.scale.setScalar(s);
-      if (pd.kind === 'pendant') holder.position.y -= 0.05;
-      if (pd.kind === 'ring') holder.position.y -= 0.12;
+      holder.scale.setScalar(displayScale(pd));
+      holder.position.y += displayLift(pd);
       holder.add(pc.group);
       scene.add(holder);
       S.items.push({ data: pd, pc, holder, base: holder.position.clone(), phase: pd.slot * 0.7 });
@@ -199,6 +222,7 @@ const stage = {
     const haulN = (st.haul || []).length;
     ctx.ui.append(h('div', { class: 'bottombar' },
       h('button', { class: 'btn', onclick: () => { sfx.click(); ctx.goto('compare'); } }, '品相'),
+      h('button', { class: 'btn brass', onclick: () => { sfx.click(); jadeMarket(ctx); } }, '赌石'),
       haulN ? h('button', { class: 'btn brass', onclick: () => { sfx.click(); chooseRough(ctx, 'cabinet'); } }, `开石 ${haulN}`) : null,
       h('button', { class: 'btn primary grow', onclick: () => { sfx.click(); ctx.goto('mine'); } }, '下矿'),
     ));
@@ -239,7 +263,7 @@ const stage = {
       if (it.pop) { it.pop = Math.max(0, it.pop - dt * 0.6); }
       const k = focus ? 1.35 : 1 + (it.pop || 0) * 0.3;
       it.cur = (it.cur || 1) + (k - (it.cur || 1)) * Math.min(1, dt * 6);
-      it.holder.scale.setScalar((it.data.kind === 'ring' ? 0.27 : it.data.kind === 'pendant' ? 0.42 : 0.25 / (it.data.mm * 0.1)) * it.cur);
+      it.holder.scale.setScalar(displayScale(it.data) * it.cur);
       it.pc.update(S.camera);
     }
   },
