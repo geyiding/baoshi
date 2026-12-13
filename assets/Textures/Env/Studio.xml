@@ -1,0 +1,8 @@
+<cubemap>
+    <face name="Studio_PosX.png" />
+    <face name="Studio_NegX.png" />
+    <face name="Studio_PosY.png" />
+    <face name="Studio_NegY.png" />
+    <face name="Studio_PosZ.png" />
+    <face name="Studio_NegZ.png" />
+</cubemap>

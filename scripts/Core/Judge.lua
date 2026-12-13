@@ -1,0 +1,280 @@
+-- 品质判定：颜色 / 净度 / 切工 / 抛光 -> 品级（宝石与翡翠共用）
+local Species = require("Data/Species")
+local JadeData = require("Data/JadeData")
+local JadeField = require("Core/JadeField")
+
+local M = {}
+
+local floor, abs, max, min = math.floor, math.abs, math.max, math.min
+
+local function round(x)
+    return floor(x + 0.5)
+end
+
+M.Rng = JadeField.Rng
+
+M.GRADES = {
+    [0] = { id = 0, seal = "残", name = "残品", low = true },
+    [1] = { id = 1, seal = "次", name = "次品", low = true },
+    [2] = { id = 2, seal = "良", name = "良品" },
+    [3] = { id = 3, seal = "珍", name = "珍品" },
+    [4] = { id = 4, seal = "臻", name = "臻品" },
+}
+
+M.PHENOMENA = {
+    galaxy = { name = "星河", note = "体内悬着一河金星，转动时明灭" },
+}
+
+function M.ColorScore(species, sat)
+    if species == "diamond" then
+        return max(0.0, 1.0 - sat * 1.1)
+    end
+    return max(0.0, min(1.0, 1.0 - abs(sat - 1.05) * 1.5))
+end
+
+function M.ColorWord(species, sat)
+    if species == "diamond" then
+        local letters = { "D", "E", "F", "G", "H", "I", "J", "K", "L", "M" }
+        local idx = min(9, floor(sat * 10)) + 1
+        return letters[idx] .. " 色"
+    end
+    if sat < 0.55 then return "浅淡" end
+    if sat < 0.8 then return "中等" end
+    if sat < 0.95 then return "鲜明" end
+    if sat < 1.2 then return "浓艳" end
+    return "深沉"
+end
+
+function M.ClarityWord(c)
+    if c < 0.04 then return "FL 无瑕" end
+    if c < 0.15 then return "VVS 极微瑕" end
+    if c < 0.32 then return "VS 微瑕" end
+    if c < 0.55 then return "SI 小瑕" end
+    return "I 重瑕"
+end
+
+function M.CutWord(s)
+    if s >= 0.9 then return "极佳" end
+    if s >= 0.75 then return "很好" end
+    if s >= 0.55 then return "好" end
+    if s >= 0.35 then return "一般" end
+    return "差"
+end
+
+function M.PolishWord(s)
+    if s >= 0.95 then return "极佳" end
+    if s >= 0.82 then return "很好" end
+    if s >= 0.6 then return "好" end
+    return "差"
+end
+
+function M.TierScore(err)
+    local e = err >= 0 and (err / 0.03) or (-err / 0.02)
+    return math.exp(-e * e)
+end
+
+local function appraisalGem(rec, s)
+    local sp = Species.SPECIES[rec.species]
+    if s.unique then
+        return M.PHENOMENA[rec.rare].note .. "。这块" .. sp.name .. "，世上只此一颗。"
+    end
+    local lines = {}
+    local dims = {
+        { "cut", s.cut },
+        { "clarity", s.clarity },
+        { "color", s.color },
+        { "polish", s.polish },
+    }
+    table.sort(dims, function(a, b) return a[2] < b[2] end)
+    local weakest = dims[1]
+    if s.g >= 4 then
+        lines[#lines + 1] = rec.species == "diamond" and "光一进去就出不来，八心八箭，满面是火。" or "色正火足，每一面都在说话。"
+    elseif s.g == 3 then
+        lines[#lines + 1] = "刻面交得利落，转一下，光就跟着跑。"
+    end
+    local under, over = 0, 0
+    if rec.tierErr then
+        for _, e in pairs(rec.tierErr) do
+            if e > 0.04 then under = under + 1 end
+            if e < -0.03 then over = over + 1 end
+        end
+    end
+    if weakest[1] == "cut" and weakest[2] < 0.7 then
+        if under >= over then
+            lines[#lines + 1] = "刻面没交上点，光从底下漏走了，台面里一片暗窗。"
+        else
+            lines[#lines + 1] = "磨过了头，比例走了样，克拉也丢了。"
+        end
+    elseif weakest[1] == "clarity" and weakest[2] < 0.7 then
+        lines[#lines + 1] = rec.crackInside and "开石时那一锤，在腹中留下了一道白絮。" or "腹中有包体，迎光可见。"
+    elseif weakest[1] == "color" and weakest[2] < 0.7 then
+        if rec.species == "diamond" then
+            lines[#lines + 1] = "带了些黄气，不够白。"
+        elseif rec.sat < 1 then
+            lines[#lines + 1] = "颜色偏淡，像是洗过一遍。"
+        else
+            lines[#lines + 1] = "色太浓，暗处发黑。"
+        end
+    elseif weakest[1] == "polish" and weakest[2] < 0.7 then
+        lines[#lines + 1] = "面上还留着砂痕，光是糊的。"
+    end
+    if #lines == 0 then
+        lines[#lines + 1] = "中规中矩，是一颗能卖的好石头。"
+    end
+    return table.concat(lines)
+end
+
+local MULT_LIST = { [0] = 0.06, [1] = 0.25, [2] = 0.7, [3] = 1.25, [4] = 2.3 }
+
+function M.JudgeGem(rec)
+    local sp = Species.SPECIES[rec.species]
+    local color = M.ColorScore(rec.species, rec.sat)
+    local clarityEff = min(1.0, (rec.clarity or 0) + (rec.crackInside and 0.38 or 0.0))
+    local clarity = 1.0 - clarityEff
+
+    local cutSum, cutCnt = 0.0, 0
+    if rec.tierErr then
+        for _, e in pairs(rec.tierErr) do
+            cutSum = cutSum + M.TierScore(e)
+            cutCnt = cutCnt + 1
+        end
+    end
+    local cut = cutCnt > 0 and (cutSum / cutCnt) or 0.3
+    local polVal = max(0.0, min(1.0, rec.polish or 0.0))
+    local polish = polVal ^ 1.6
+
+    local r = M.Rng(((rec.seed or 1) * 31 + 7) & 0xFFFFFFFF)
+    local q = 0.24 * color + 0.24 * clarity + 0.36 * cut + 0.16 * polish + (r() - 0.35) * 0.05
+    if rec.crackInside and rec.crackSevere then
+        q = min(q, 0.3)
+    end
+    local g
+    if q >= 0.86 then g = 4
+    elseif q >= 0.72 then g = 3
+    elseif q >= 0.55 then g = 2
+    elseif q >= 0.38 then g = 1
+    else g = 0 end
+
+    local unique = (rec.rare ~= nil and g >= 3) and true or false
+    local carat = rec.carat or 0.0
+    local metal = rec.metal and Species.METALS[rec.metal].price or 0
+    local mult = MULT_LIST[g]
+    local settingFee = (rec.kind and rec.kind ~= "loose") and 120 or 0
+    local value = round((sp.price * (max(0.05, carat) ^ 1.5) * mult * (unique and 3.2 or 1.0) + metal + settingFee) / 10) * 10
+
+    return {
+        q = q,
+        grade = g,
+        gradeInfo = M.GRADES[g],
+        unique = unique,
+        value = value,
+        scores = { color = color, clarity = clarity, cut = cut, polish = polish },
+        words = {
+            color = M.ColorWord(rec.species, rec.sat),
+            clarity = M.ClarityWord(clarityEff),
+            cut = M.CutWord(cut),
+            polish = M.PolishWord(rec.polish or 0.0),
+            carat = string.format("%.2f ct", carat),
+        },
+        text = appraisalGem(rec, { color = color, clarity = clarity, cut = cut, polish = polish, g = g, unique = unique, clarityEff = clarityEff }),
+    }
+end
+
+function M.CaratOfGem(volUnits, scale, species)
+    return Species.CaratOf(volUnits * scale * scale * scale, Species.SPECIES[species].density)
+end
+
+local METAL_CHAR = { silver = "银", gold = "金", rose = "玫瑰金", platinum = "铂" }
+
+function M.PieceName(rec)
+    local sp = Species.SPECIES[rec.species]
+    local kind = rec.kind == "ring" and "戒" or (rec.kind == "pendant" and "坠" or "裸石")
+    local metal = rec.metal and (METAL_CHAR[rec.metal] or "") or ""
+    if rec.kind == "loose" or not rec.kind then
+        return sp.name .. "裸石"
+    end
+    return sp.name .. metal .. kind
+end
+
+local HUE_MUL = { green = 1.0, lavender = 0.75, yellow = 0.55, black = 0.6, none = 0.25 }
+
+local function jadeText(rec, w, unique, g)
+    if unique then
+        return "玻璃地子上一汪帝王绿，灯下起荧。" .. "这样的料，世上只此一件。"
+    end
+    local L = {}
+    if rec.zhong > 0.62 then
+        L[#L + 1] = w.zhong .. "，水头足，灯一打就透。"
+    elseif rec.zhong > 0.3 then
+        L[#L + 1] = w.zhong .. "，细糯温润。"
+    else
+        L[#L + 1] = "豆种，颗粒粗，水头短。"
+    end
+    if w.color == "帝王绿" or w.color == "阳绿" then
+        L[#L + 1] = w.color .. "正而匀，满眼的春色。"
+    elseif w.color:find("飘", 1, true) then
+        L[#L + 1] = "色飘在底子上，取料取得巧。"
+    elseif w.color == "白底" then
+        L[#L + 1] = "无色，靠种取胜。"
+    else
+        L[#L + 1] = w.color .. "，少见的颜色。"
+    end
+    if rec.cracked then
+        L[#L + 1] = "可惜有一道裂，走了价。"
+    elseif rec.cotton > 0.18 then
+        L[#L + 1] = "棉多了些，底子发白。"
+    end
+    if g >= 3 and not rec.cracked then
+        L[#L + 1] = "值得留着。"
+    end
+    return table.concat(L)
+end
+
+function M.JudgeJade(rec)
+    local z = rec.zhong
+    local hueMul = HUE_MUL[rec.hue]
+    local colorS
+    if rec.hue == "none" then
+        colorS = 0.3 + 0.1 * z
+    else
+        colorS = min(1.0, rec.green * 1.25) * hueMul + 0.25 * (1.0 - hueMul) * rec.green
+    end
+    local clean = max(0.0, 1.0 - rec.cotton * 1.4 - (rec.cracked and 0.6 or 0.0))
+    local shape = rec.shape ~= nil and rec.shape or 1.0
+    local work = (max(0.0, min(1.0, rec.polish)) ^ 1.4) * shape
+    local q = 0.36 * z + 0.32 * colorS + 0.18 * clean + 0.14 * work
+    if rec.cracked then
+        q = min(q, 0.5)
+    end
+    local g
+    if q >= 0.8 then g = 4
+    elseif q >= 0.64 then g = 3
+    elseif q >= 0.48 then g = 2
+    elseif q >= 0.32 then g = 1
+    else g = 0 end
+
+    local unique = (rec.hue == "green" and z > 0.82 and rec.green > 0.62 and not rec.cracked) and true or false
+    local zMul = 24.0 + (z ^ 3) * 1600.0
+    local cMul = 1.0 + colorS * 9.0 * hueMul
+    local prod = JadeData.PRODUCTS[rec.product]
+    local value = round(zMul * cMul * prod.mult * (0.35 + clean * 0.65) * (0.6 + work * 0.4) * (unique and 2.5 or 1.0) * (rec.metal and 1.1 or 1.0) / 10) * 10 + (rec.metal and 260 or 0)
+    local words = {
+        zhong = JadeData.ZhongWord(z),
+        color = JadeData.ColorWord(rec.hue, rec.green),
+        clean = rec.cracked and "有裂" or (rec.cotton < 0.06 and "无棉" or (rec.cotton < 0.18 and "少棉" or "多棉")),
+        work = work > 0.9 and "极佳" or (work > 0.75 and "很好" or (work > 0.55 and "好" or "一般")),
+    }
+    return {
+        q = q,
+        grade = g,
+        gradeInfo = M.GRADES[g],
+        unique = unique,
+        value = value,
+        words = words,
+        text = jadeText(rec, words, unique, g),
+    }
+end
+
+M.JadeName = JadeData.JadeName
+
+return M

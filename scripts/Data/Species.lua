@@ -1,0 +1,76 @@
+-- 宝石品种表（真实宝石学数据，色散做了"游戏化放大"以便手机屏上看得见火彩）
+-- tint: 光走 1 个单位长度后的透射色（Beer–Lambert）；sat: 颜色浓度基准
+-- density: g/cm³，用于克拉换算；hardness: 莫氏；tough: 韧性 0~1（开石易裂程度）
+
+local M = {}
+
+M.SPECIES = {
+    amethyst = {
+        name = "紫水晶", envI = 1.1, ior = 1.544, disp = 0.013,
+        tint = { 0.62, 0.30, 0.78 }, density = 2.65, hardness = 7, tough = 0.6,
+        habit = "quartz", price = 60, rarity = 1, matrix = "geode",
+        note = "石英家族，颜色越浓越贵",
+        rough = { 0.42, 0.30, 0.50 },
+    },
+    aquamarine = {
+        name = "海蓝宝", envI = 1.0, ior = 1.577, disp = 0.014,
+        tint = { 0.62, 0.84, 0.95 }, density = 2.72, hardness = 7.5, tough = 0.55,
+        habit = "hexprism", price = 120, rarity = 1, matrix = "pegmatite",
+        note = "海水般的蓝，干净通透",
+        rough = { 0.55, 0.70, 0.74 },
+    },
+    emerald = {
+        name = "祖母绿", envI = 1.15, ior = 1.577, disp = 0.014,
+        tint = { 0.10, 0.62, 0.36 }, density = 2.72, hardness = 7.5, tough = 0.25,
+        habit = "hexprism", price = 900, rarity = 3, matrix = "schist",
+        note = "包体是它的身份证，怕敲",
+        rough = { 0.20, 0.45, 0.28 },
+    },
+    ruby = {
+        name = "红宝石", envI = 1.1, ior = 1.770, disp = 0.018,
+        tint = { 0.90, 0.06, 0.16 }, density = 4.0, hardness = 9, tough = 0.8,
+        habit = "barrel", price = 1400, rarity = 3, matrix = "marble",
+        note = "鸽血红者，价比钻石",
+        rough = { 0.55, 0.16, 0.20 },
+    },
+    sapphire = {
+        name = "蓝宝石", envI = 1.1, ior = 1.770, disp = 0.018,
+        tint = { 0.16, 0.30, 0.92 }, density = 4.0, hardness = 9, tough = 0.8,
+        habit = "barrel", price = 1100, rarity = 3, matrix = "marble",
+        note = "矢车菊蓝是极品",
+        rough = { 0.20, 0.26, 0.50 },
+    },
+    demantoid = {
+        name = "翠榴石", envI = 1.0, ior = 1.888, disp = 0.057,
+        tint = { 0.30, 0.72, 0.16 }, density = 3.84, hardness = 6.5, tough = 0.45,
+        habit = "dodeca", price = 1800, rarity = 4, matrix = "serpentine",
+        note = "火彩胜过钻石的绿宝石",
+        rough = { 0.33, 0.48, 0.22 },
+    },
+    diamond = {
+        name = "钻石", contrast = true, envI = 1.0, ior = 2.417, disp = 0.044,
+        tint = { 0.985, 0.985, 0.975 }, density = 3.52, hardness = 10, tough = 0.7,
+        habit = "octahedron", price = 2600, rarity = 4, matrix = "kimberlite",
+        note = "光的囚笼：一进去就出不来",
+        rough = { 0.62, 0.62, 0.58 },
+    },
+}
+
+M.SPECIES_ORDER = { "amethyst", "aquamarine", "emerald", "ruby", "sapphire", "demantoid", "diamond" }
+
+M.DISP_BOOST = 2.6
+M.MM_PER_UNIT = 3.25
+
+function M.CaratOf(volumeUnits, density)
+    local mm3 = volumeUnits * (M.MM_PER_UNIT ^ 3)
+    return mm3 * 1e-3 * density / 0.2
+end
+
+M.METALS = {
+    silver = { name = "925 银", color = { 0.97, 0.96, 0.93 }, rough = 0.14, price = 40 },
+    gold = { name = "18K 黄金", color = { 1.0, 0.77, 0.36 }, rough = 0.12, price = 260 },
+    rose = { name = "18K 玫瑰金", color = { 0.97, 0.66, 0.55 }, rough = 0.13, price = 260 },
+    platinum = { name = "铂金", color = { 0.86, 0.86, 0.85 }, rough = 0.10, price = 420 },
+}
+
+return M

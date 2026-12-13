@@ -1,0 +1,264 @@
+shader_type spatial;
+render_mode shading_model_unlit, cull_back;
+
+uniform sampler2D env_atlas : filter_linear, repeat_enable;
+uniform sampler2D pol_map : filter_linear, repeat_enable;
+
+uniform vec3 u_cam_obj = vec3(0.0, 0.0, -4.0);
+uniform vec3 u_rot_x = vec3(1.0, 0.0, 0.0);
+uniform vec3 u_rot_y = vec3(0.0, 1.0, 0.0);
+uniform vec3 u_rot_z = vec3(0.0, 0.0, 1.0);
+uniform mat4 u_to_rough;
+
+// u_j: scale, thr, vein, warp
+uniform vec4 u_j = vec4(1.5, 0.5, 0.5, 0.8);
+// u_j2: cotton, zhong, seed, shapeId (0=bangle, 1=buckle, 2=cabochon)
+uniform vec4 u_j2 = vec4(0.1, 0.8, 7.0, 2.0);
+// u_params: mm, envI, light, blank
+uniform vec4 u_params = vec4(33.7, 1.15, 1.0, 0.0);
+// u_params2: sigma, steps, outputMode, crackR
+uniform vec4 u_params2 = vec4(0.1, 22.0, 0.0, 0.0);
+// x = logMin, y = logSpan
+uniform vec2 u_env_log = vec2(-14.0, 24.0);
+
+uniform vec3 u_hue = vec3(0.06, 0.55, 0.2);
+uniform vec3 u_hue_deep = vec3(0.015, 0.36, 0.09);
+uniform vec3 u_body = vec3(0.85, 0.88, 0.82);
+uniform vec4 u_crack = vec4(0.0, 1.0, 0.0, 99.0);
+
+varying vec3 v_pos;
+varying vec3 v_n;
+
+void vertex() {
+    v_pos = VERTEX;
+    v_n = NORMAL;
+}
+
+vec3 sample_env_strip(vec3 w, float strip_idx) {
+    float az = (abs(w.x) + abs(w.z) > 1e-6) ? atan(w.x, w.z) : 0.0;
+    float u = fract(az * 0.15915494 + 0.5);
+    float v_local = clamp(acos(clamp(w.y, -1.0, 1.0)) * 0.31830989, 0.00390625, 0.99609375);
+    float v = (strip_idx + v_local) * 0.125;
+    vec3 enc = textureLod(env_atlas, vec2(u, v), 0.0).rgb;
+    return exp2(enc * u_env_log.y + u_env_log.x);
+}
+
+vec3 env(vec3 dObj, float lod) {
+    vec3 w = normalize(u_rot_x * dObj.x + u_rot_y * dObj.y + u_rot_z * dObj.z);
+    float l = clamp(lod, 0.0, 7.0);
+    float s0 = floor(l);
+    float s1 = min(7.0, s0 + 1.0);
+    float t = l - s0;
+    vec3 a = sample_env_strip(w, s0);
+    if (t < 0.01) { return a * u_params.y; }
+    vec3 b = sample_env_strip(w, s1);
+    return mix(a, b, t) * u_params.y;
+}
+
+float jh(ivec3 p, uint s) {
+    uint h = (uint(p.x) * 73856093u) ^ (uint(p.y) * 19349663u) ^ (uint(p.z) * 83492791u) ^ (s * 2654435761u);
+    h ^= h >> 13u;
+    h *= 1274126177u;
+    h ^= h >> 16u;
+    return float(h) * (1.0 / 4294967295.0);
+}
+
+float jn(vec3 x, uint s) {
+    vec3 fl = floor(x);
+    ivec3 i = ivec3(fl) + 4096;
+    vec3 f = x - fl;
+    f = f * f * (3.0 - 2.0 * f);
+    float a = mix(
+        mix(jh(i, s), jh(i + ivec3(1, 0, 0), s), f.x),
+        mix(jh(i + ivec3(0, 1, 0), s), jh(i + ivec3(1, 1, 0), s), f.x),
+        f.y
+    );
+    float b = mix(
+        mix(jh(i + ivec3(0, 0, 1), s), jh(i + ivec3(1, 0, 1), s), f.x),
+        mix(jh(i + ivec3(0, 1, 1), s), jh(i + ivec3(1, 1, 1), s), f.x),
+        f.y
+    );
+    return mix(a, b, f.z) * 2.0 - 1.0;
+}
+
+float jfbm(vec3 x, int oct, uint s) {
+    float a = 0.5;
+    float v = 0.0;
+    for (int o = 0; o < 4; o++) {
+        if (o >= oct) { break; }
+        v += a * jn(x, s + uint(o) * 17u);
+        x *= 2.03;
+        a *= 0.5;
+    }
+    return v;
+}
+
+vec2 jadeAt(vec3 p) {
+    uint s = uint(u_j2.z + 0.5);
+    vec3 w = vec3(
+        jfbm(p * 0.6 + 11.0, 2, s + 1u),
+        jfbm(p * 0.6 + 23.0, 2, s + 2u),
+        jfbm(p * 0.6 + 37.0, 2, s + 3u)
+    );
+    vec3 q = p * u_j.x + w * u_j.w;
+    float g = jfbm(q, 4, s + 5u) * 0.5 + 0.5;
+    float green = smoothstep(u_j.y, u_j.y + 0.16, g);
+    float vv = max(0.0, 1.0 - abs(jfbm(q * 1.9 + 7.0, 3, s + 9u)));
+    green = max(green, pow(vv, 10.0) * u_j.z);
+    float c = jfbm(p * 9.0 + w * 0.5, 3, s + 13u) * 0.5 + 0.5;
+    float cotton = smoothstep(0.4, 0.64, c) * u_j2.x;
+    return vec2(green, cotton);
+}
+
+float sdRoundBox2(vec2 p, vec2 b, float r) {
+    vec2 q = abs(p) - b + r;
+    return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
+}
+
+float sdf(vec3 p, int shapeId) {
+    if (shapeId == 0) {
+        vec2 q = vec2(length(p.xz) - 1.0, p.y);
+        return length(q) - 0.17;
+    }
+    if (shapeId == 1) {
+        return sdRoundBox2(vec2(length(p.xz) - 0.66, p.y), vec2(0.34, 0.15), 0.13);
+    }
+    vec3 r = vec3(1.0, 0.5, 0.75);
+    float k0 = length(p / r);
+    float k1 = length(p / (r * r));
+    float e = k0 * (k0 - 1.0) / max(k1, 1e-4);
+    return max(e, -p.y - 0.02);
+}
+
+vec3 sdfN(vec3 p, int shapeId) {
+    float h = 0.004;
+    return normalize(vec3(
+        sdf(p + vec3(h, 0.0, 0.0), shapeId) - sdf(p - vec3(h, 0.0, 0.0), shapeId),
+        sdf(p + vec3(0.0, h, 0.0), shapeId) - sdf(p - vec3(0.0, h, 0.0), shapeId),
+        sdf(p + vec3(0.0, 0.0, h), shapeId) - sdf(p - vec3(0.0, 0.0, h), shapeId)
+    ));
+}
+
+vec2 polUV(vec3 p) {
+    vec3 n = normalize(p + vec3(0.0, 1e-4, 0.0));
+    return vec2(atan(n.z, n.x) / 6.2831853 + 0.5, acos(clamp(n.y, -1.0, 1.0)) / 3.14159265);
+}
+
+vec3 jadeCol(vec3 pl, out float cot, out vec3 pr) {
+    pr = (u_to_rough * vec4(pl, 1.0)).xyz;
+    vec2 gc = jadeAt(pr);
+    vec3 hue = mix(u_hue, u_hue_deep, smoothstep(0.45, 1.0, gc.x));
+    vec3 alb = mix(u_body, hue, gc.x);
+    alb = mix(alb, vec3(0.94, 0.94, 0.91), gc.y * 0.85);
+    cot = gc.y;
+    return alb;
+}
+
+vec3 neutral_tonemap(vec3 c) {
+    float x = min(c.r, min(c.g, c.b));
+    float off = (x < 0.08) ? (x - 6.25 * x * x) : 0.04;
+    c -= vec3(off);
+    float peak = max(c.r, max(c.g, c.b));
+    if (peak < 0.76) { return max(c, vec3(0.0)); }
+    float d = 0.24;
+    float np = 1.0 - (d * d) / (peak + d - 0.76);
+    float k = np / peak;
+    c *= k;
+    float gg = 1.0 - 1.0 / (0.15 * (peak - np) + 1.0);
+    return mix(c, vec3(np), gg);
+}
+
+float aces_inv_ch(float z) {
+    if (z <= 0.0) { return 0.0; }
+    float zc = min(z, 0.992);
+    float a = 2.51 - 2.43 * zc;
+    float b = 0.03 - 0.59 * zc;
+    float c = -0.14 * zc;
+    return (-b + sqrt(max(0.0, b * b - 4.0 * a * c))) / (2.0 * a);
+}
+
+vec3 srgb_encode(vec3 c) {
+    vec3 lo = c * 12.92;
+    vec3 hi = 1.055 * pow(max(c, vec3(0.0031308)), vec3(1.0 / 2.4)) - 0.055;
+    return mix(lo, hi, step(vec3(0.0031308), c));
+}
+
+void fragment() {
+    int shapeId = int(u_j2.w + 0.5);
+    float blank = u_params.w;
+    vec3 V = normalize(v_pos - u_cam_obj);
+    vec3 N = normalize(v_n);
+    if (blank > 0.001) {
+        vec3 fn = normalize(cross(dFdx(v_pos), dFdy(v_pos)));
+        if (dot(fn, V) > 0.0) { fn = -fn; }
+        N = normalize(mix(N, fn, blank));
+    }
+
+    float pol = texture(pol_map, polUV(v_pos)).r * (1.0 - blank);
+    float ior = 1.66;
+    float F0 = 0.062;
+    float cosi = clamp(-dot(V, N), 0.0, 1.0);
+    float F = F0 + (1.0 - F0) * pow(1.0 - cosi, 5.0);
+    vec3 refl = env(reflect(V, N), (1.0 - pol) * 6.0) * mix(0.2, 1.0, pol);
+    vec3 d = refract(V, N, 1.0 / ior);
+
+    vec3 Ls = (env(vec3(0.0, 1.0, 0.0), 7.0) * 0.6 + env(d, 6.0) * 0.4 + env(-V, 6.5) * 0.35) * 1.1;
+    float maxL = (shapeId == 2) ? 1.5 : ((shapeId == 1) ? 0.75 : 0.6);
+    int steps = int(u_params2.y + 0.5);
+    float ds = maxL / max(float(steps), 1.0);
+    float mm = u_params.x;
+    float sMm = u_params2.x * mm;
+    float crackR = u_params2.w;
+
+    vec3 T = vec3(1.0);
+    vec3 L = vec3(0.0);
+    vec3 p = v_pos;
+    bool out_ = false;
+    float prevC = 0.0;
+
+    for (int i = 0; i < 22; i++) {
+        if (i >= steps) { break; }
+        p += d * ds;
+        if (sdf(p, shapeId) > 0.0) { out_ = true; break; }
+        float cot;
+        vec3 pr;
+        vec3 alb = jadeCol(p, cot, pr);
+        float ss = sMm * (1.0 + cot * 7.0);
+        vec3 sa = -log(max(alb, vec3(0.02))) * 0.1 * mm * (1.0 - cot);
+        L += T * (1.0 - exp(-ss * ds)) * alb * Ls;
+        T *= exp(-(vec3(ss) + sa) * ds);
+        float c = dot(u_crack.xyz, pr) - u_crack.w;
+        if (i > 0 && c * prevC < 0.0 && length(pr - u_crack.xyz * u_crack.w) < crackR) {
+            L += T * Ls * 0.55;
+            T *= 0.55;
+        }
+        prevC = c;
+    }
+
+    if (out_) {
+        for (int k = 0; k < 4; k++) {
+            float s = sdf(p, shapeId);
+            p -= d * s;
+        }
+        vec3 Ne = sdfN(p, shapeId);
+        vec3 o = refract(d, -Ne, ior);
+        if (dot(o, o) < 1e-4) {
+            L += T * Ls * 0.35;
+        } else {
+            L += T * env(o, 1.5 + (1.0 - pol) * 2.5);
+        }
+    } else {
+        L += T * Ls * 0.6;
+    }
+
+    vec3 col = refl * F + (1.0 - F) * L;
+    col = mix(col, Ls * u_body * 0.75 + col * 0.35, (1.0 - pol) * 0.5);
+    col *= u_params.z;
+
+    vec3 disp = neutral_tonemap(col);
+    if (u_params2.z > 0.5) {
+        ALBEDO = srgb_encode(clamp(disp, vec3(0.0), vec3(1.0)));
+    } else {
+        ALBEDO = vec3(aces_inv_ch(disp.r), aces_inv_ch(disp.g), aces_inv_ch(disp.b));
+    }
+}

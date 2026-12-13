@@ -1,0 +1,46 @@
+-- 翡翠原石（砾石体素场）：外皮风化壳 v_col.a=0，擦窗/切面露肉 v_col.a=1
+local Field = require("Rock/Field")
+
+local M = {}
+
+local sqrt, max, min = math.sqrt, math.max, math.min
+
+function M.BuildBoulderField(rough)
+    local N = 32
+    local cell = 0.088
+    local f = Field.new(N, N, N, cell)
+    local R0 = 0.9 + ((rough.lump or 1.0) - 1.0) * 0.8
+    local s = (rough.seed or 7) % 97
+
+    local function depthFn(x, y, z)
+        local ex, ey, ez = x / 1.0, y / 0.8, z / 0.92
+        local ell = sqrt(ex * ex + ey * ey + ez * ez)
+        local n1 = Field.Fbm(x * 1.5, y * 1.5, z * 1.5, 3, s)
+        local n2 = Field.VNoise(x * 4.0, y * 4.0, z * 4.0, s + 19)
+        return R0 - ell + 0.14 * n1 + 0.04 * n2
+    end
+
+    f:Fill(function(x, y, z)
+        return depthFn(x, y, z) * 4.0, 0, 0
+    end)
+    f.R0 = R0
+    f.depthFn = depthFn
+    return f
+end
+
+function M.AttachBoulder(field, parentNode, mat)
+    local depthFn = field.depthFn
+    return field:Attach(
+        parentNode,
+        mat,
+        function() return 1.0, 1.0, 1.0 end,
+        function() return 0.0 end,
+        0.55,
+        function(x, y, z)
+            if not depthFn then return 0.0 end
+            return max(0.0, min(1.0, (depthFn(x, y, z) - 0.025) / 0.05))
+        end
+    )
+end
+
+return M

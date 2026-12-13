@@ -1,0 +1,618 @@
+-- 双端存档（prefs.json + 原子 save.json/.tmp/.bak + clientCloud 三键同步 + 10秒看门狗）
+local Config = require("Config")
+local Rough = require("Gem/Rough")
+local JadeData = require("Data/JadeData")
+local Judge = require("Core/Judge")
+local Cuts = require("Data/Cuts")
+local Poly = require("Gem/Poly")
+
+local M = {}
+
+local okJson, cjson = pcall(require, "cjson")
+if not okJson then cjson = _G.cjson end
+
+local PREFS_FILE = "prefs.json"
+local SAVE_FILE = "save.json"
+local TMP_FILE = "save.json.tmp"
+local BAK_FILE = "save.json.bak"
+local VERSION = 1
+
+local KEY_META = "bj_meta"
+local KEY_PROG = "bj_prog"
+local KEY_PIECES = "bj_pieces"
+
+M.prefs = {
+    sound = true,
+    seenUpdateNoteId = "",
+}
+
+M.state = {}
+M.dirty = false
+M.cloudDirty = false
+M.localTimer = 0
+M.cloudTimer = 0
+M.localSavedAt = 0
+M.cloudSavedAt = 0
+M.localStatus = "就绪"
+M.cloudStatus = "本地模式"
+M.cloudError = nil
+M.syncBusy = false
+M.cloudReady = false
+M.saveSeq = 0
+
+---@type fun(reason:string)|nil
+M.onCloudError = nil
+---@type fun()|nil
+M.onStatusChanged = nil
+
+local watchdog = nil
+
+local function nowSec()
+    if common and type(common.get_server_time) == "function" then
+        local ok, t = pcall(common.get_server_time)
+        if ok and type(t) == "number" and t > 0 then
+            return math.floor(t)
+        end
+    end
+    return os.time()
+end
+
+local function notifyStatus()
+    if M.onStatusChanged then pcall(M.onStatusChanged) end
+end
+
+function M.IsCloudAvailable()
+    if not clientCloud then return false end
+    local ok, uid = pcall(function() return clientCloud.userId end)
+    if not ok or not uid then return false end
+    local n = tonumber(uid)
+    return n ~= nil and n > 0
+end
+
+local function seedMasterPieces(st)
+    st.pieces = {
+        {
+            id = "m1",
+            kind = "gem",
+            slot = 1,
+            master = true,
+            species = "sapphire",
+            cut = "round",
+            sat = 1.02,
+            clarity = 0.08,
+            cloud = 0.0,
+            seed = 101,
+            carat = 1.42,
+            score = 0.78,
+            grade = 2,
+            price = 2200,
+            mount = "ring",
+            metal = "gold",
+            prongs = 4,
+            name = "蓝宝石金戒",
+        },
+        {
+            id = "m2",
+            kind = "gem",
+            slot = 2,
+            master = true,
+            species = "amethyst",
+            cut = "oval",
+            sat = 0.96,
+            clarity = 0.12,
+            cloud = 0.0,
+            seed = 207,
+            carat = 2.15,
+            score = 0.76,
+            grade = 2,
+            price = 680,
+            mount = "pendant",
+            metal = "silver",
+            prongs = 4,
+            name = "紫水晶银坠",
+        },
+        {
+            id = "m3",
+            kind = "jade",
+            slot = 3,
+            master = true,
+            product = "buckle",
+            hue = "green",
+            zhong = 0.80,
+            green = 0.86,
+            cotton = 0.05,
+            cracked = false,
+            polish = 0.96,
+            seed = 319,
+            J = { scale = 1.6, thr = 0.22, vein = 0.78, warp = 0.45, cotton = 0.05, seed = 319 },
+            grade = 3,
+            price = 5200,
+            name = "冰种阳绿平安扣",
+        },
+    }
+end
+
+local function freshState()
+    local st = {
+        v = VERSION,
+        savedAt = 0,
+        saveSeq = 0,
+        money = Config.START_MONEY,
+        shopName = "",
+        day = 1,
+        fame = 0,
+        trips = 0,
+        tripsToday = 0,
+        haul = {},
+        pieces = {},
+        upgrades = {},
+        orders = {},
+        market = {},
+        auction = {},
+        codex = {},
+        redeemedCodes = {},
+        stats = { mined = 0, cut = 0, jadeCut = 0, sold = 0, unique = 0 },
+    }
+    seedMasterPieces(st)
+    return st
+end
+
+local function normalizeState(d)
+    local st = freshState()
+    if type(d) ~= "table" then return st end
+    st.savedAt = tonumber(d.savedAt) or 0
+    st.saveSeq = tonumber(d.saveSeq) or 0
+    st.money = math.max(0, math.floor(tonumber(d.money) or Config.START_MONEY))
+    st.shopName = type(d.shopName) == "string" and d.shopName or ""
+    st.day = math.max(1, math.floor(tonumber(d.day) or 1))
+    st.fame = math.max(0, math.floor(tonumber(d.fame) or 0))
+    st.trips = math.max(0, math.floor(tonumber(d.trips) or 0))
+    st.tripsToday = math.max(0, math.floor(tonumber(d.tripsToday) or 0))
+    st.haul = type(d.haul) == "table" and d.haul or {}
+    st.pieces = (type(d.pieces) == "table" and #d.pieces > 0) and d.pieces or st.pieces
+    st.upgrades = type(d.upgrades) == "table" and d.upgrades or {}
+    st.orders = type(d.orders) == "table" and d.orders or {}
+    st.market = type(d.market) == "table" and d.market or {}
+    st.auction = type(d.auction) == "table" and d.auction or {}
+    st.codex = type(d.codex) == "table" and d.codex or {}
+    for _, p in ipairs(st.pieces) do
+        if type(p) == "table" and p.kind == "jade" then
+            if not p.hue or not JadeData.HUES[p.hue] then p.hue = "green" end
+            if p.green == nil then p.green = tonumber(p.color) or 0.75 end
+            if p.crack ~= nil and type(p.crack) ~= "table" then p.crack = nil end
+            if not p.J then p.J = JadeData.MakeJadeRough(p.seed or 319).J end
+        end
+    end
+    st.redeemedCodes = type(d.redeemedCodes) == "table" and d.redeemedCodes or {}
+    if type(d.stats) == "table" then
+        st.stats = {
+            mined = tonumber(d.stats.mined) or 0,
+            cut = tonumber(d.stats.cut) or 0,
+            jadeCut = tonumber(d.stats.jadeCut) or 0,
+            sold = tonumber(d.stats.sold) or 0,
+            unique = tonumber(d.stats.unique) or 0,
+        }
+    end
+    return st
+end
+
+local function readJsonFile(path)
+    if not fileSystem or not fileSystem:FileExists(path) then return nil end
+    local f = File(path, FILE_READ)
+    if not f or not f:IsOpen() then return nil end
+    local raw = f:ReadString()
+    f:Close()
+    if not raw or raw == "" then return nil end
+    local ok, decoded = pcall(cjson.decode, raw)
+    if not ok or type(decoded) ~= "table" then return nil end
+    return decoded
+end
+
+local function writeJsonAtomic(path, tmpPath, bakPath, tbl)
+    if not File then return false end
+    local ok, encoded = pcall(cjson.encode, tbl)
+    if not ok or not encoded then return false end
+    -- 1. 写临时文件并回读校验
+    local ft = File(tmpPath, FILE_WRITE)
+    if not ft or not ft:IsOpen() then return false end
+    ft:WriteString(encoded)
+    ft:Close()
+    local verify = readJsonFile(tmpPath)
+    if not verify then return false end
+    -- 2. 备份现有主文件
+    if fileSystem and fileSystem:FileExists(path) and bakPath then
+        local cur = File(path, FILE_READ)
+        if cur and cur:IsOpen() then
+            local prev = cur:ReadString()
+            cur:Close()
+            if prev and prev ~= "" then
+                local fb = File(bakPath, FILE_WRITE)
+                if fb and fb:IsOpen() then fb:WriteString(prev); fb:Close() end
+            end
+        end
+    end
+    -- 3. 写入正式文件
+    local fp = File(path, FILE_WRITE)
+    if not fp or not fp:IsOpen() then return false end
+    fp:WriteString(encoded)
+    fp:Close()
+    return true
+end
+
+function M.SavePrefs()
+    if not File or not cjson then return end
+    local ok, s = pcall(cjson.encode, M.prefs)
+    if not ok or not s then return end
+    local f = File(PREFS_FILE, FILE_WRITE)
+    if f and f:IsOpen() then f:WriteString(s); f:Close() end
+end
+
+local function loadPrefs()
+    local p = readJsonFile(PREFS_FILE)
+    if p then
+        if p.sound ~= nil then M.prefs.sound = p.sound and true or false end
+        if type(p.seenUpdateNoteId) == "string" then M.prefs.seenUpdateNoteId = p.seenUpdateNoteId end
+    end
+end
+
+function M.MarkDirty()
+    M.dirty = true
+    M.cloudDirty = true
+end
+
+function M.SaveLocal(keepTimestamp)
+    local st = M.state
+    if not keepTimestamp then
+        st.savedAt = nowSec()
+        M.saveSeq = (tonumber(st.saveSeq) or 0) + 1
+        st.saveSeq = M.saveSeq
+    else
+        M.saveSeq = math.max(M.saveSeq, tonumber(st.saveSeq) or 0)
+    end
+    local ok = writeJsonAtomic(SAVE_FILE, TMP_FILE, BAK_FILE, { v = VERSION, data = st })
+    if ok then
+        M.dirty = false
+        M.localTimer = 0
+        M.localSavedAt = st.savedAt
+        M.localStatus = "已保存"
+    else
+        M.localStatus = "保存失败"
+    end
+    notifyStatus()
+    return ok
+end
+
+local function packCloudData()
+    local st = M.state
+    local meta = {
+        v = VERSION,
+        savedAt = st.savedAt,
+        saveSeq = st.saveSeq,
+        day = st.day,
+        fame = st.fame,
+        money = math.floor(st.money),
+        shopName = st.shopName,
+        trips = st.trips,
+        tripsToday = st.tripsToday,
+    }
+    local prog = {
+        upgrades = st.upgrades,
+        haul = st.haul,
+        orders = st.orders,
+        market = st.market,
+        auction = st.auction,
+        codex = st.codex,
+        stats = st.stats,
+        redeemedCodes = st.redeemedCodes,
+    }
+    local pieces = st.pieces
+    return meta, prog, pieces
+end
+
+local function clearWatchdog()
+    watchdog = nil
+end
+
+function M.SaveCloud(reason, cb)
+    if not M.IsCloudAvailable() then
+        M.cloudStatus = "离线本地"
+        notifyStatus()
+        if cb then cb(false, "no_cloud") end
+        return
+    end
+    if M.syncBusy then
+        if cb then cb(false, "busy") end
+        return
+    end
+    M.syncBusy = true
+    M.cloudStatus = "同步中"
+    notifyStatus()
+
+    local meta, prog, pieces = packCloudData()
+    local done = false
+    local reqId = tostring(nowSec()) .. "_" .. tostring(math.random(1000, 9999))
+    watchdog = { id = reqId, remain = 10.0, onTimeout = function()
+        if done then return end
+        done = true
+        M.syncBusy = false
+        M.cloudStatus = "保存失败"
+        M.cloudError = "连接超时"
+        notifyStatus()
+        if cb then cb(false, "timeout") end
+    end }
+
+    local req = clientCloud:BatchSet()
+        :Set(KEY_META, meta)
+        :Set(KEY_PROG, prog)
+        :Set(KEY_PIECES, pieces)
+    req:Save(reason or "save", {
+        ok = function()
+            if done then return end
+            done = true
+            clearWatchdog()
+            M.syncBusy = false
+            M.cloudDirty = false
+            M.cloudTimer = 0
+            M.cloudSavedAt = M.state.savedAt
+            M.cloudStatus = "已同步"
+            M.cloudError = nil
+            M.cloudReady = true
+            notifyStatus()
+            if cb then cb(true) end
+        end,
+        error = function(_, errMsg)
+            if done then return end
+            done = true
+            clearWatchdog()
+            M.syncBusy = false
+            M.cloudStatus = "保存失败"
+            M.cloudError = tostring(errMsg or "保存失败")
+            notifyStatus()
+            if cb then cb(false, M.cloudError) end
+        end,
+        timeout = function()
+            if done then return end
+            done = true
+            clearWatchdog()
+            M.syncBusy = false
+            M.cloudStatus = "保存失败"
+            M.cloudError = "请求超时"
+            notifyStatus()
+            if cb then cb(false, "timeout") end
+        end,
+    })
+end
+
+function M.FetchCloud(cb)
+    if not M.IsCloudAvailable() then
+        M.cloudStatus = "离线本地"
+        M.cloudReady = false
+        notifyStatus()
+        if cb then cb(false, "no_cloud") end
+        return
+    end
+    if M.syncBusy then return end
+    M.syncBusy = true
+    M.cloudStatus = "检查云档"
+    notifyStatus()
+
+    local done = false
+    watchdog = { id = "fetch", remain = 10.0, onTimeout = function()
+        if done then return end
+        done = true
+        M.syncBusy = false
+        M.cloudStatus = "读取失败"
+        M.cloudError = "云档超时"
+        notifyStatus()
+        if M.onCloudError then M.onCloudError(M.cloudError) end
+        if cb then cb(false, "timeout") end
+    end }
+
+    clientCloud:BatchGet()
+        :Key(KEY_META)
+        :Key(KEY_PROG)
+        :Key(KEY_PIECES)
+        :Fetch({
+            ok = function(values)
+                if done then return end
+                done = true
+                clearWatchdog()
+                M.syncBusy = false
+                local cMeta = values and values[KEY_META] or nil
+                local cProg = values and values[KEY_PROG] or nil
+                local cPieces = values and values[KEY_PIECES] or nil
+                if type(cMeta) == "table" and tonumber(cMeta.savedAt) then
+                    local cAt = tonumber(cMeta.savedAt) or 0
+                    local cSeq = tonumber(cMeta.saveSeq) or 0
+                    local lAt = tonumber(M.state.savedAt) or 0
+                    local lSeq = tonumber(M.state.saveSeq) or 0
+                    local cloudNewer = (cAt > lAt) or (cAt == lAt and cSeq > lSeq)
+                    if cloudNewer then
+                        local merged = {
+                            savedAt = cAt,
+                            saveSeq = cSeq,
+                            day = cMeta.day,
+                            fame = cMeta.fame,
+                            money = cMeta.money,
+                            shopName = cMeta.shopName,
+                            trips = cMeta.trips,
+                            tripsToday = cMeta.tripsToday,
+                            upgrades = cProg and cProg.upgrades,
+                            haul = cProg and cProg.haul,
+                            orders = cProg and cProg.orders,
+                            market = cProg and cProg.market,
+                            auction = cProg and cProg.auction,
+                            codex = cProg and cProg.codex,
+                            stats = cProg and cProg.stats,
+                            redeemedCodes = cProg and cProg.redeemedCodes,
+                            pieces = cPieces,
+                        }
+                        M.state = normalizeState(merged)
+                        M.SaveLocal(true)
+                        M.cloudSavedAt = cAt
+                    end
+                    M.cloudReady = true
+                    M.cloudStatus = "已同步"
+                    M.cloudError = nil
+                else
+                    M.cloudReady = true
+                    M.cloudStatus = "云端新建"
+                    M.cloudError = nil
+                end
+                notifyStatus()
+                if cb then cb(true) end
+            end,
+            error = function(_, errMsg)
+                if done then return end
+                done = true
+                clearWatchdog()
+                M.syncBusy = false
+                M.cloudStatus = "读取失败"
+                M.cloudError = tostring(errMsg or "读取失败")
+                notifyStatus()
+                if M.onCloudError then M.onCloudError(M.cloudError) end
+                if cb then cb(false, M.cloudError) end
+            end,
+            timeout = function()
+                if done then return end
+                done = true
+                clearWatchdog()
+                M.syncBusy = false
+                M.cloudStatus = "读取失败"
+                M.cloudError = "读取超时"
+                notifyStatus()
+                if M.onCloudError then M.onCloudError(M.cloudError) end
+                if cb then cb(false, "timeout") end
+            end,
+        })
+end
+
+function M.Load()
+    loadPrefs()
+    local decoded = readJsonFile(SAVE_FILE)
+    if not decoded then decoded = readJsonFile(BAK_FILE) end
+    if decoded and decoded.v == VERSION and type(decoded.data) == "table" then
+        M.state = normalizeState(decoded.data)
+        M.localSavedAt = M.state.savedAt
+        M.localStatus = "已读取"
+    else
+        M.state = freshState()
+        M.SaveLocal(false)
+    end
+    if M.IsCloudAvailable() then
+        M.FetchCloud()
+    else
+        M.cloudStatus = "离线本地"
+    end
+    notifyStatus()
+end
+
+function M.Flush()
+    M.SaveLocal(false)
+    if M.IsCloudAvailable() and M.cloudReady then
+        M.SaveCloud("flush")
+    end
+end
+
+function M.Tick(dt)
+    if watchdog then
+        watchdog.remain = watchdog.remain - dt
+        if watchdog.remain <= 0 then
+            local fn = watchdog.onTimeout
+            watchdog = nil
+            if fn then fn() end
+        end
+    end
+    if M.dirty then
+        M.localTimer = M.localTimer + dt
+        if M.localTimer >= 30.0 then
+            M.SaveLocal(false)
+        end
+    end
+    if M.cloudDirty and M.IsCloudAvailable() and M.cloudReady then
+        M.cloudTimer = M.cloudTimer + dt
+        if M.cloudTimer >= 120.0 then
+            M.SaveCloud("auto")
+        end
+    end
+end
+
+function M.Reset()
+    M.state = freshState()
+    M.SaveLocal(false)
+    if M.IsCloudAvailable() then
+        M.SaveCloud("reset")
+    end
+    notifyStatus()
+end
+
+function M.ShopName()
+    local n = M.state.shopName
+    return (n and n ~= "") and n or "宝匠"
+end
+
+---@param piece table
+function M.AddPiece(piece)
+    piece.id = piece.id or M.NewId()
+    if not piece.slot then
+        local used = {}
+        for _, p in ipairs(M.state.pieces) do
+            if p.slot then used[p.slot] = true end
+        end
+        local s = 1
+        while used[s] do s = s + 1 end
+        piece.slot = s
+    end
+    table.insert(M.state.pieces, 1, piece)
+    M.MarkDirty()
+    M.Flush()
+    return piece
+end
+
+function M.FindPiece(id)
+    for _, p in ipairs(M.state.pieces) do
+        if p.id == id then return p end
+    end
+    return nil
+end
+
+function M.RemovePiece(id)
+    ---@type table[]
+    local ps = M.state.pieces
+    for i = #ps, 1, -1 do
+        if ps[i].id == id then
+            table.remove(ps, i)
+            M.MarkDirty()
+            M.Flush()
+            return true
+        end
+    end
+    return false
+end
+
+function M.Redeem(code)
+    local key = string.upper((code or ""):gsub("%s+", ""))
+    if key == "" then return false, "请输入兑换码" end
+    local reward = Config.REDEEM_CODES[key]
+    if not reward then return false, "兑换码无效" end
+    M.state.redeemedCodes = M.state.redeemedCodes or {}
+    if M.state.redeemedCodes[key] then return false, "已领过该兑换码" end
+    M.state.redeemedCodes[key] = true
+    M.state.money = M.state.money + (reward.money or 0)
+    M.MarkDirty()
+    M.Flush()
+    return true, reward.label or "兑换成功"
+end
+
+function M.FormatTime(sec)
+    if not sec or sec <= 0 then return "--" end
+    return os.date("%m-%d %H:%M", sec)
+end
+
+local idSeq = 0
+function M.NewId()
+    idSeq = idSeq + 1
+    return string.format("p%x%02x%x", os.time() % 65536, idSeq % 256, math.random(0, 4095))
+end
+
+return M

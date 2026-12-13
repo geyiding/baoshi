@@ -1,97 +1,214 @@
--- ============================================================================
--- 从矿工到珠宝大师 (From Miner to Jewelry Master)
--- 项目骨架: 空项目, 手机竖屏
--- UI 系统: urhox-libs/UI (Yoga Flexbox + NanoVG)
--- ============================================================================
-
+-- 《宝匠：从矿工到珠宝大师》UrhoX 入口
 local UI = require("urhox-libs/UI")
+local Theme = require("Gui/Theme")
+local Canvas = require("Gui/Canvas")
+local Kit = require("Gui/Kit")
+local Modals = require("Gui/Modals")
+local DevConsole = require("Gui/DevConsole")
+local App = require("App")
+local Gfx = require("Core/Gfx")
+local Task = require("Core/Task")
+local Audio = require("Core/Audio")
+local Store = require("Core/Store")
 
-local CONFIG = {
-    Title = "从矿工到珠宝大师",
+local STAGE_ORDER = {
+    "cabinet", "mine", "strip", "plan", "facet", "polish", "setting",
+    "jadecut", "jadeplan", "jadeshape", "reveal", "compare", "market",
+}
+local STAGE_MODULES = {
+    cabinet = "Stages/Cabinet",
+    mine = "Stages/Mine",
+    strip = "Stages/Strip",
+    plan = "Stages/Plan",
+    facet = "Stages/Facet",
+    polish = "Stages/Polish",
+    setting = "Stages/Setting",
+    jadecut = "Stages/JadeCut",
+    jadeplan = "Stages/JadePlan",
+    jadeshape = "Stages/JadeShape",
+    reveal = "Stages/Reveal",
+    compare = "Stages/Compare",
+    market = "Stages/Market",
 }
 
----@type Widget|nil
-local uiRoot_ = nil
+local hostPanel = nil
+local lastVpX, lastVpY, lastVpW, lastVpH = -1, -1, -1, -1
+
+local function applyViewport()
+    if not Gfx.viewport then return end
+    Canvas.Update()
+    local x, y, w, h = Canvas.Rect()
+    if w <= 0 or h <= 0 then return end
+    if x == lastVpX and y == lastVpY and w == lastVpW and h == lastVpH then return end
+    lastVpX, lastVpY, lastVpW, lastVpH = x, y, w, h
+    local gw, gh = graphics:GetWidth(), graphics:GetHeight()
+    if x <= 0 and math.abs(w - gw) <= 1 then
+        Gfx.viewport:SetRect(IntRect(0, 0, gw, gh))
+    else
+        Gfx.viewport:SetRect(IntRect(x, y, x + w, y + h))
+    end
+end
+
+local function syncHost()
+    if not hostPanel then return end
+    local off, wid = Canvas.OffsetX(), Canvas.Width()
+    if hostPanel.props.left ~= off or hostPanel.props.width ~= wid then
+        hostPanel.props.left = off
+        hostPanel.props.width = wid
+        UI.Layout()
+    end
+    App.SetSize(wid, Canvas.Height())
+end
+
+local function drawGlobalOverlay(vg)
+    -- 平板/横屏居中时两侧遮幅黑边
+    local l, r = Canvas.Bars()
+    if l > 0 or r > 0 then
+        local vw, vh = UI.GetWidth(), UI.GetHeight()
+        nvgBeginPath(vg)
+        nvgRect(vg, 0, 0, l, vh)
+        nvgRect(vg, vw - r, 0, r, vh)
+        nvgFillColor(vg, nvgRGBA(8, 6, 5, 255))
+        nvgFill(vg)
+    end
+
+    -- 切幕黑幕
+    if App.fade > 0.004 then
+        local vw, vh = UI.GetWidth(), UI.GetHeight()
+        nvgBeginPath(vg)
+        nvgRect(vg, 0, 0, vw, vh)
+        nvgFillColor(vg, nvgRGBA(8, 6, 5, math.floor(255 * math.min(1, App.fade))))
+        nvgFill(vg)
+    end
+
+    Kit.DrawToast(vg, UI.GetWidth(), UI.GetHeight())
+end
+
+local function parseBootStage()
+    local target, species, cutId, tab, qaBoot = "cabinet", nil, nil, nil, false
+    if type(GetArguments) == "function" then
+        local ok, args = pcall(GetArguments)
+        if ok and type(args) == "table" then
+            for _, a in ipairs(args) do
+                if type(a) == "string" then
+                    local s1 = a:match("^%-stage=(.+)$")
+                    if s1 and STAGE_MODULES[s1] then target = s1; qaBoot = true end
+                    local s2 = a:match("^%-species=(.+)$")
+                    if s2 then species = s2 end
+                    local s3 = a:match("^%-cut=(.+)$")
+                    if s3 then cutId = s3 end
+                    local s4 = a:match("^%-tab=(.+)$")
+                    if s4 then tab = tonumber(s4) end
+                end
+            end
+        end
+    end
+    return target, { species = species, cutId = cutId, tab = tab, qaBoot = qaBoot }
+end
 
 function Start()
-    graphics.windowTitle = CONFIG.Title
+    graphics.windowTitle = "宝匠：从矿工到珠宝大师"
+    UI.Init({
+        theme = "default-dark",
+        fonts = Theme.FONTS,
+        scale = Canvas.Scale,
+    })
 
-    InitUI()
-    CreateUI()
+    Gfx.Init()
+    Audio.Init(Gfx.scene)
+    Store.Load()
+    Audio.SetEnabled(Store.prefs.sound ~= false)
+    applyViewport()
 
-    SubscribeToEvents()
+    local pages = {}
+    for _, name in ipairs(STAGE_ORDER) do
+        local st = require(STAGE_MODULES[name])
+        App.Register(name, st)
+        pages[#pages + 1] = st.Build()
+    end
 
-    print("=== Game Started: " .. CONFIG.Title .. " ===")
+    local modalList = Modals.Build({
+        onResetDone = function()
+            App.Goto("cabinet", {}, true)
+        end,
+    })
+    for _, m in ipairs(modalList) do
+        pages[#pages + 1] = m
+    end
+
+    local devList = DevConsole.Build()
+    for _, d in ipairs(devList) do
+        pages[#pages + 1] = d
+    end
+
+    hostPanel = UI.Panel {
+        id = "hostPanel",
+        position = "absolute",
+        left = Canvas.OffsetX(),
+        top = 0,
+        width = Canvas.Width(),
+        height = "100%",
+        pointerEvents = "box-none",
+        children = pages,
+    }
+
+    local root = UI.Panel {
+        id = "gameRoot",
+        width = "100%",
+        height = "100%",
+        pointerEvents = "box-none",
+        children = {
+            hostPanel,
+            Kit.Canvas {
+                pointerEvents = "none",
+                zIndex = 200,
+                onDraw = function(vg) drawGlobalOverlay(vg) end,
+            },
+        },
+    }
+
+    UI.SetRoot(root)
+    SubscribeToEvent("Update", "HandleUpdate")
+    SubscribeToEvent("KeyDown", "HandleKeyDown")
+
+    local bootStage, bootData = parseBootStage()
+    App.Goto(bootStage, bootData, true)
+    print("=== 《宝匠：从矿工到珠宝大师》启动 -> " .. bootStage .. " ===")
 end
 
 function Stop()
+    Store.Flush()
+    Audio.StopLoops()
     UI.Shutdown()
 end
 
-function InitUI()
-    UI.Init({
-        fonts = {
-            { family = "sans", weights = {
-                normal = "Fonts/MiSans-Regular.ttf",
-            } }
-        },
-        scale = UI.Scale.DEFAULT,
-    })
+local updateErrCounts = {}
+local function safeCall(tag, fn, arg)
+    local ok, err = pcall(fn, arg)
+    if not ok then
+        local n = (updateErrCounts[tag] or 0) + 1
+        updateErrCounts[tag] = n
+        if n <= 5 or n % 60 == 0 then
+            print(string.format("[Main:%s] error (#%d): %s", tag, n, tostring(err)))
+        end
+    end
 end
 
-function SubscribeToEvents()
-    SubscribeToEvent("Update", "HandleUpdate")
-end
-
-function CreateUI()
-    uiRoot_ = UI.Panel {
-        id = "gameUI",
-        width = "100%",
-        height = "100%",
-        justifyContent = "center",
-        alignItems = "center",
-        backgroundColor = { 24, 20, 32, 255 },
-        pointerEvents = "box-none",
-        children = {
-            UI.SafeAreaView {
-                width = "100%",
-                height = "100%",
-                justifyContent = "center",
-                alignItems = "center",
-                children = {
-                    UI.Panel {
-                        width = "90%",
-                        maxWidth = 360,
-                        padding = 32,
-                        gap = 12,
-                        backgroundColor = { 30, 35, 50, 230 },
-                        borderRadius = 16,
-                        borderWidth = 1,
-                        borderColor = { 80, 90, 120, 100 },
-                        alignItems = "center",
-                        children = {
-                            UI.Label {
-                                text = CONFIG.Title,
-                                fontSize = 22,
-                                fontColor = { 255, 255, 255, 255 },
-                            },
-                            UI.Label {
-                                text = "项目已就绪",
-                                fontSize = 12,
-                                fontColor = { 140, 160, 200, 180 },
-                            },
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    UI.SetRoot(uiRoot_)
-end
-
----@param eventType string
+---@param _ string
 ---@param eventData UpdateEventData
-function HandleUpdate(eventType, eventData)
-    local timeStep = eventData["TimeStep"]:GetFloat()
+function HandleUpdate(_, eventData)
+    local dt = math.min(0.05, math.max(0.0, eventData["TimeStep"]:GetFloat()))
+    safeCall("viewport", applyViewport)
+    safeCall("syncHost", syncHost)
+    safeCall("Task", Task.Update, dt)
+    safeCall("App", App.Update, dt)
+    safeCall("Toast", Kit.UpdateToast, dt)
+    safeCall("Store", Store.Tick, dt)
+end
+
+---@param _ string
+---@param eventData KeyDownEventData
+function HandleKeyDown(_, eventData)
+    local key = eventData["Key"]:GetInt()
+    DevConsole.HandleKeyDown(key)
 end
