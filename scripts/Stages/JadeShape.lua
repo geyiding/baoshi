@@ -111,7 +111,7 @@ local function goReveal()
         score = outcome.q,
         price = finalPrice,
         unique = outcome.unique,
-        name = JadeData.JadeName(r, ev.green, S.kind),
+        name = JadeData.JadeName({ hue = r.hue, zhong = r.zhong, green = ev.green, product = S.kind, metal = (S.kind == "cabochon") and "gold" or nil }),
     }
 
     Store.state.stats.jadeCut = (Store.state.stats.jadeCut or 0) + 1
