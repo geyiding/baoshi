@@ -1,0 +1,26 @@
+{
+  "$schema": "../schemas/project.schema.json",
+  "project_id": "m_cith",
+  "author": {
+    "id": "675344608"
+  },
+  "entry": "main.lua",
+  "version": "1.0.0",
+  "taptap_publish": {
+    "title": "从矿工到珠宝大师",
+    "description": "",
+    "category": "casual",
+    "screen_orientation": "portrait",
+    "collection_type": "casual",
+    "trial_note": "",
+    "app_platforms": "1,2",
+    "app_id": 1159472,
+    "developer_id": 381865,
+    "miniapp_id": "tapmcyetdjtrlkrwjx"
+  },
+  "assets": {
+    "icon": "",
+    "screenshots": [],
+    "promotional_image": ""
+  }
+}
