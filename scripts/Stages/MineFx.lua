@@ -4,6 +4,11 @@ local Draw = require("Gui/Draw")
 local Kit = require("Gui/Kit")
 local Gfx = require("Core/Gfx")
 local Tex = require("Core/Tex")
+local RockMat = require("Rock/RockMat")
+local Rough = require("Gem/Rough")
+local Pack = require("Core/Pack")
+local Species = require("Data/Species")
+local JadeMat = require("Jade/JadeMat")
 local Field = require("Rock/Field")
 
 local M = {}
@@ -124,6 +129,149 @@ local function addCrystalTip(parent, dir, pos, tr, bodyH, peakH, mat, rotDeg)
     cg:Commit()
     cg:SetMaterial(mat)
     return tip
+end
+
+-- 生成简化多面体矿瘤（翡翠圆砾 / 宝石皮壳 + 露尖晶粒 + 珍品岩缝渗光）
+function M.BuildNoduleMesh(parent, nd)
+    local grp = parent:CreateChild("Nodule")
+    grp.position = nd.pos
+    local rough = nd.rough
+    Pack.InitRoughShape(rough)
+    local sh = Pack.Shape3D(rough.shapeId)
+    local isJade = rough.kind == "jade"
+
+    local cg = grp:CreateComponent("CustomGeometry")
+    local segU, segV = 16, 12
+    ---@type Vector3[][]
+    local verts = {}
+    local col = isJade and { 1, 1, 1 } or Rough.RindColor(rough)
+    if not isJade then
+        col = { min(1.0, col[1] * 1.32), min(1.0, col[2] * 1.32), min(1.0, col[3] * 1.32) }
+    end
+
+    local seedMod = rough.seed % 97
+    local baseR = 0.42
+    for i = 0, segV do
+        local phi = (i / segV) * PI
+        verts[i] = {}
+        for j = 0, segU do
+            local theta = (j / segU) * PI * 2
+            local dx = sin(phi) * cos(theta)
+            local dy = cos(phi)
+            local dz = sin(phi) * sin(theta)
+            local k = isJade and (1 + 0.09 * Field.Fbm(dx * 1.6, dy * 1.6, dz * 1.6, 2, seedMod))
+                or (1 + 0.14 * Field.Fbm(dx * 2.1, dy * 2.1, dz * 2.1, 3, seedMod))
+            if sh.notch then
+                k = max(0.32, k - Pack.CornerNotch(dx, dy) * 0.92)
+            end
+            verts[i][j] = Vector3(dx * sh.ax * baseR * k, dy * sh.ay * baseR * k, dz * sh.az * baseR * k)
+        end
+    end
+
+    cg:SetNumGeometries(1)
+    cg:BeginGeometry(0, TRIANGLE_LIST)
+    local colC = isJade and Color(1.0, 1.0, 1.0, 0.0) or Color(col[1], col[2], col[3], 1.0)
+    for i = 0, segV - 1 do
+        for j = 0, segU - 1 do
+            local p00, p10, p01, p11 = verts[i][j], verts[i + 1][j], verts[i][j + 1], verts[i + 1][j + 1]
+            local n = (p00 + p10 + p01).normalized
+            local cpx = (p10.y - p00.y) * (p01.z - p00.z) - (p10.z - p00.z) * (p01.y - p00.y)
+            local cpy = (p10.z - p00.z) * (p01.x - p00.x) - (p10.x - p00.x) * (p01.z - p00.z)
+            local cpz = (p10.x - p00.x) * (p01.y - p00.y) - (p10.y - p00.y) * (p01.x - p00.x)
+            if cpx * n.x + cpy * n.y + cpz * n.z >= 0 then
+                cg:DefineVertex(p00); cg:DefineNormal(p00.normalized); cg:DefineColor(colC); cg:DefineTexCoord(Vector2(0.1, 0))
+                cg:DefineVertex(p10); cg:DefineNormal(p10.normalized); cg:DefineColor(colC); cg:DefineTexCoord(Vector2(0.1, 0))
+                cg:DefineVertex(p01); cg:DefineNormal(p01.normalized); cg:DefineColor(colC); cg:DefineTexCoord(Vector2(0.1, 0))
+                cg:DefineVertex(p01); cg:DefineNormal(p01.normalized); cg:DefineColor(colC); cg:DefineTexCoord(Vector2(0.1, 0))
+                cg:DefineVertex(p10); cg:DefineNormal(p10.normalized); cg:DefineColor(colC); cg:DefineTexCoord(Vector2(0.1, 0))
+                cg:DefineVertex(p11); cg:DefineNormal(p11.normalized); cg:DefineColor(colC); cg:DefineTexCoord(Vector2(0.1, 0))
+            else
+                cg:DefineVertex(p00); cg:DefineNormal(p00.normalized); cg:DefineColor(colC); cg:DefineTexCoord(Vector2(0.1, 0))
+                cg:DefineVertex(p01); cg:DefineNormal(p01.normalized); cg:DefineColor(colC); cg:DefineTexCoord(Vector2(0.1, 0))
+                cg:DefineVertex(p10); cg:DefineNormal(p10.normalized); cg:DefineColor(colC); cg:DefineTexCoord(Vector2(0.1, 0))
+                cg:DefineVertex(p01); cg:DefineNormal(p01.normalized); cg:DefineColor(colC); cg:DefineTexCoord(Vector2(0.1, 0))
+                cg:DefineVertex(p11); cg:DefineNormal(p11.normalized); cg:DefineColor(colC); cg:DefineTexCoord(Vector2(0.1, 0))
+                cg:DefineVertex(p10); cg:DefineNormal(p10.normalized); cg:DefineColor(colC); cg:DefineTexCoord(Vector2(0.1, 0))
+            end
+        end
+    end
+    cg:Commit()
+
+    local haloRgb = nd.meta and nd.meta.glowRgb or (isJade and { 0.65, 0.88, 0.69 } or { 0.90, 0.79, 0.58 })
+    local halo, haloMat = makeHaloSphere(grp, 0.48, haloRgb)
+    halo.scale = Vector3(sh.ax * 0.48, sh.ay * 0.48, sh.az * 0.48)
+    nd.halo = halo
+    nd.haloMat = haloMat
+    nd.haloRgb = haloRgb
+
+    if nd.meta and nd.meta.tier >= 1 then
+        nd.seep, nd.seepMat = M.BuildSeepGlow(grp, Vector3(0, 0, 0), nd.r, nd.meta.glowRgb)
+    end
+
+    if isJade then
+        cg:SetMaterial(JadeMat.BoulderMaterial(rough))
+    else
+        local rm = RockMat.Create({ scale = 8.0, bump = 0.25, rough = 0.58, sparkle = 1.6 })
+        cg:SetMaterial(rm.opaque)
+        local sp = Species.SPECIES[rough.species]
+        local tipMat = Gfx.MatPBR(sp.tint, 0.05, 0.08)
+        tipMat:SetShaderParameter("MatEmissiveColor", Variant(Color(sp.tint[1] * 0.16, sp.tint[2] * 0.16, sp.tint[3] * 0.16)))
+        local cnt = 3 + (rough.seed % 3)
+        for k = 1, cnt do
+            local tip = grp:CreateChild("Tip" .. k)
+            local tx = sin(k * 2.4 + rough.seed) * 0.68
+            local ty = cos(k * 1.7 + rough.seed * 0.13) * 0.58
+            if sh.notch and tx > 0.1 and ty > 0.1 then tx = -tx end
+            local dir = Vector3(tx, ty, -0.78).normalized
+            tip.position = Vector3(dir.x * sh.ax, dir.y * sh.ay, dir.z * sh.az) * (baseR * 0.72)
+            local q = Quaternion()
+            q:FromRotationTo(Vector3(0, 1, 0), dir)
+            tip.rotation = q * Quaternion(((k % 3) - 1) * 10, k * 37, ((k % 2) * 2 - 1) * 8)
+
+            local tcg = tip:CreateComponent("CustomGeometry")
+            local tr = nd.r * (0.11 + 0.035 * (k % 2))
+            local bodyH = tr * 1.55
+            local peakH = bodyH + tr * 1.05
+            local apex = Vector3(0, peakH, 0)
+            local bot, top = {}, {}
+            for s = 0, 5 do
+                local ang = (s / 6) * PI * 2
+                local cx, cz = cos(ang) * tr, sin(ang) * tr
+                bot[s] = Vector3(cx * 1.08, 0, cz * 1.08)
+                top[s] = Vector3(cx, bodyH, cz)
+            end
+            tcg:SetNumGeometries(1)
+            tcg:BeginGeometry(0, TRIANGLE_LIST)
+            ---@param a Vector3
+            ---@param b Vector3
+            ---@param c Vector3
+            local function pushTri(a, b, c)
+                local e1, e2 = b - a, c - a
+                ---@type Vector3
+                local n = e1:CrossProduct(e2)
+                if n:LengthSquared() < 1e-12 then return end
+                n = n.normalized
+                local cen = (a + b + c) * (1.0 / 3.0)
+                if n:DotProduct(cen - Vector3(0, bodyH * 0.35, 0)) < 0 then
+                    b, c = c, b
+                    n = -n
+                end
+                tcg:DefineVertex(a); tcg:DefineNormal(n)
+                tcg:DefineVertex(b); tcg:DefineNormal(n)
+                tcg:DefineVertex(c); tcg:DefineNormal(n)
+            end
+            for s = 0, 5 do
+                local sn = (s + 1) % 6
+                pushTri(bot[s], top[s], top[sn])
+                pushTri(bot[s], top[sn], bot[sn])
+                pushTri(top[s], apex, top[sn])
+            end
+            tcg:Commit()
+            tcg:SetMaterial(tipMat)
+        end
+    end
+    cg.castShadows = false
+    return grp
 end
 
 -- 岩缝渗光：高阶矿瘤/晶洞将露未露时极柔和呼吸微光

@@ -13,6 +13,7 @@ local Field = require("Rock/Field")
 local RockMat = require("Rock/RockMat")
 local Rough = require("Gem/Rough")
 local Gem = require("Gem/Gem")
+local GemMat = require("Gem/GemMat")
 local Cuts = require("Data/Cuts")
 local Poly = require("Gem/Poly")
 local Species = require("Data/Species")
@@ -38,17 +39,17 @@ local function makeCrystal(rough)
     Pack.InitRoughShape(rough)
     local sh = Pack.Shape3D(rough.shapeId)
     local r = Judge.Rng((rough.seed * 13 + 1) & 0xFFFFFFFF)
-    local planes = Cuts.CrystalHabit(rough.habit, r)
-    local sc = (rough.size or 1.0) * 0.76 * (sh.cryScale or 1.0)
+    local planes = Cuts.NaturalRough(rough.habit, rough.shapeId, r)
+    local sc = (rough.size or 1.0) * 0.72 * (sh.cryScale or 1.0)
     local scaled = {}
     for _, p in ipairs(planes) do
-        scaled[#scaled + 1] = { n = p.n, d = p.d * sc, polish = 0.55, tier = p.tier }
+        scaled[#scaled + 1] = { n = p.n, d = p.d * sc, polish = 0.14, tier = p.tier }
     end
-    local rot = Poly.Mat4Euler(r() * 6.28, r() * 6.28, r() * 6.28)
+    local rot = Poly.Mat4Euler((r() - 0.5) * 0.44, r() * 6.28, (r() - 0.5) * 0.44)
     local rotated = Poly.TransformPlanes(scaled, rot)
     local bx = sh.notch and -0.14 or 0.0
     local by = sh.notch and -0.14 or 0.0
-    local off = Poly.Mat4Translation(bx + (r() - 0.5) * 0.18, by + (r() - 0.5) * 0.14, (r() - 0.5) * 0.18)
+    local off = Poly.Mat4Translation(bx + (r() - 0.5) * 0.14, by + (r() - 0.5) * 0.12, (r() - 0.5) * 0.14)
     local res = Poly.TransformPlanes(rotated, off)
     local check = Poly.BuildPolytope(res)
     if #check.faces < 6 or Poly.VolumeOf(check) < 0.05 then
@@ -249,7 +250,9 @@ local function takeOut()
     S.field.node:SetEnabled(false)
     S.debris:Burst(Vector3(0, 0.2, 0), 18, { speed = 2.4, up = 2.2, scale = 1.0 })
     S.dust:Emit(Vector3(0, 0.2, 0), 18, { speed = 1.0, up = 0.3, life = 1.8 })
-    S.gem:SetPolishAll(0.70)
+    S.gem:SetPolishAll(0.22)
+    S.gem.gm.cloud = 0.22
+    GemMat.SyncParams(S.gem.gm)
 
     local sp = Species.SPECIES[S.rough.species]
     local xtal = {}
@@ -586,6 +589,7 @@ function M.Enter(data)
         species = rough.species,
         sat = rough.sat,
         clarity = rough.clarity,
+        cloud = 0.22,
         seed = rough.seed,
         planes = planes,
     })

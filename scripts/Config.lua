@@ -48,6 +48,12 @@ M.UPGRADES = {
         costs = { 1000, 2400, 5000 },
         descs = { "体力+4·名贵增", "体力+8·翡翠增", "体力+12·出极品" },
     },
+    headlamp = {
+        name = "矿工头灯",
+        max = 3,
+        costs = { 800, 1900, 3800 },
+        descs = { "照亮+20%·微光早现", "广角强光·深层透亮", "探矿强灯·透脉明晰" },
+    },
     backpack = {
         name = "行囊矿篓",
         max = 2,
@@ -130,6 +136,18 @@ end
 
 function M.MineRareBonus(st)
     return M.UpgradeLevel(st, "license")
+end
+
+local HEADLAMP_TIERS = {
+    [0] = { lv = 0, fov = 64, brightness = 6.2, range = 28, ambientMul = 1.00, keyI = 0.36, rimI = 0.56, seepExp = 0.06 },
+    [1] = { lv = 1, fov = 72, brightness = 7.4, range = 30, ambientMul = 1.22, keyI = 0.44, rimI = 0.65, seepExp = 0.04 },
+    [2] = { lv = 2, fov = 80, brightness = 8.6, range = 32, ambientMul = 1.45, keyI = 0.52, rimI = 0.74, seepExp = 0.025 },
+    [3] = { lv = 3, fov = 88, brightness = 9.8, range = 36, ambientMul = 1.68, keyI = 0.62, rimI = 0.84, seepExp = 0.015 },
+}
+
+function M.MineHeadlamp(st)
+    local lv = math.max(0, math.min(3, math.floor(M.UpgradeLevel(st, "headlamp"))))
+    return HEADLAMP_TIERS[lv] or HEADLAMP_TIERS[0]
 end
 
 function M.SaleMultiplier(st)

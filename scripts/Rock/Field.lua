@@ -113,27 +113,34 @@ function Field:Pos(i, j, k)
     return self.ox + i * self.cell, self.oy + j * self.cell, self.oz + k * self.cell
 end
 
-function Field:Fill(fn)
+function Field:FillSlice(k, fn)
     local nx, ny, nz = self.nx, self.ny, self.nz
-    local d, m = self.d, self.m
-    for k = 0, nz - 1 do
-        local z = self.oz + k * self.cell
-        for j = 0, ny - 1 do
-            local y = self.oy + j * self.cell
-            for i = 0, nx - 1 do
+    if k < 0 or k >= nz then return end
+    local d, m, wet = self.d, self.m, self.wet
+    local z = self.oz + k * self.cell
+    local kBoundary = (k == 0 or k == nz - 1)
+    for j = 0, ny - 1 do
+        local y = self.oy + j * self.cell
+        local jBoundary = kBoundary or (j == 0 or j == ny - 1)
+        for i = 0, nx - 1 do
+            local id = 1 + i + nx * (j + ny * k)
+            if jBoundary or i == 0 or i == nx - 1 then
+                d[id] = -1.0
+                m[id] = 0
+            else
                 local x = self.ox + i * self.cell
-                local id = 1 + i + nx * (j + ny * k)
-                if i == 0 or j == 0 or k == 0 or i == nx - 1 or j == ny - 1 or k == nz - 1 then
-                    d[id] = -1.0
-                    m[id] = 0
-                else
-                    local dv, mv, wv = fn(x, y, z, i, j, k)
-                    d[id] = dv
-                    m[id] = mv or 0
-                    self.wet[id] = wv or 0.0
-                end
+                local dv, mv, wv = fn(x, y, z, i, j, k)
+                d[id] = dv
+                m[id] = mv or 0
+                wet[id] = wv or 0.0
             end
         end
+    end
+end
+
+function Field:Fill(fn)
+    for k = 0, self.nz - 1 do
+        self:FillSlice(k, fn)
     end
 end
 
@@ -460,7 +467,7 @@ local function buildChunk(self, cx, cy, cz, cg)
     if self.mat then cg:SetMaterial(self.mat) end
 end
 
-function Field:Attach(parentNode, mat, colorFn, wetFn, ao, alphaFn, castShadows)
+function Field:AttachDeferred(parentNode, mat, colorFn, wetFn, ao, alphaFn, castShadows)
     self.mat = mat
     self.colorFn = colorFn
     self.wetFn = wetFn
@@ -480,6 +487,11 @@ function Field:Attach(parentNode, mat, colorFn, wetFn, ao, alphaFn, castShadows)
         end
     end
     self:MarkAllDirty()
+    return self.node
+end
+
+function Field:Attach(parentNode, mat, colorFn, wetFn, ao, alphaFn, castShadows)
+    self:AttachDeferred(parentNode, mat, colorFn, wetFn, ao, alphaFn, castShadows)
     self:RebuildDirty(9999)
     return self.node
 end

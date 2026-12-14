@@ -264,8 +264,8 @@ function M.GenerateDailyMarket(day)
         r.ask = max(480, min(4200, r.ask))
         list[i] = r
     end
-    -- 破产兜底：身无余金且矿篓为空时，摊主免费让一块试手毛料
-    if (Store.state.money or 0) < 480 and #(Store.state.haul or {}) == 0 then
+    -- 破产兜底：身无余金且仓囊皆空时，摊主免费让一块试手毛料
+    if (Store.state.money or 0) < 480 and #(Store.state.warehouse or {}) == 0 and #(Store.state.haul or {}) == 0 then
         local rescue = JadeData.MakeJadeRough(day * 43 + 7, { zhong = 0.48, hue = "green", colorAmt = 0.42 })
         rescue.ask = 0
         rescue.rescue = true
@@ -357,7 +357,7 @@ function M.EnsureDaily()
     if Store.state.marketDay ~= day or not Store.state.market or #Store.state.market == 0 then
         M.GenerateDailyMarket(day)
         Store.MarkDirty()
-    elseif (Store.state.money or 0) < 480 and #(Store.state.haul or {}) == 0 and not Store.state.market[1].rescue then
+    elseif (Store.state.money or 0) < 480 and #(Store.state.warehouse or {}) == 0 and #(Store.state.haul or {}) == 0 and not Store.state.market[1].rescue then
         M.GenerateDailyMarket(day)
     end
 
@@ -472,16 +472,10 @@ function M.BuyAuctionLot()
     if not M.IsAuctionDay() then return false, "未到拍卖日" end
     local auc = M.EnsureAuction()
     if auc.bought then return false, "本期拍品已买走" end
-    local cols, rows = Config.BackpackGrid(Store.state)
-    Store.state.haul = Store.state.haul or {}
-    Pack.EnsurePacked(Store.state.haul, cols, rows)
-    if Pack.FindSpot(Store.state.haul, cols, rows, auc.lot.rough) == nil then
-        return false, "行囊空间不足，先整理或开石"
-    end
     local cost = auc.lot.price or 2400
     if (Store.state.money or 0) < cost then return false, "金币不足" end
     Store.state.money = Store.state.money - cost
-    Pack.TryAdd(Store.state.haul, cols, rows, auc.lot.rough)
+    Store.AddWarehouseRough(auc.lot.rough)
     auc.bought = true
     Store.MarkDirty()
     Store.Flush()

@@ -1,4 +1,4 @@
--- 极简地下矿洞网格矿囊（大网格占绝对主导 · 全未解带皮毛料 · 拖放整理与满包取舍）
+-- 地下矿洞网格矿囊（方案二翡翠玉润镶金风 · 单线共享格 · 零黑屏切3D · 拖放整理）
 local UI = require("urhox-libs/UI")
 local Theme = require("Gui/Theme")
 local Draw = require("Gui/Draw")
@@ -22,10 +22,11 @@ local state = {
     open = false,
     mode = "cabinet", -- "mine" | "overflow" | "choose" | "cabinet"
     pending = nil,
-    selTarget = nil,  -- "pending" | table (item in haul)
-    drag = nil,       -- { isPending, item, origGx, origGy, origRot, previewGx, previewGy, previewRot, valid, ptrX, ptrY }
-    gridRect = nil,   -- { x0, y0, cs, cols, rows }
-    pendRect = nil,   -- { x, y, w, h }
+    selTarget = nil,
+    drag = nil,
+    gridRect = nil,
+    pendRect = nil,
+    prev3d = nil,
     onPlaced = nil,
     onReject = nil,
     onOpenStone = nil,
@@ -78,12 +79,12 @@ local function refreshSelectionUI()
     if state.mode == "overflow" and state.pending then
         Pack.InitRoughShape(state.pending)
         titleLbl:SetText("矿囊将满")
-        capLbl:SetText(string.format("%d/%d", used, total))
-        capLbl:SetStyle({ fontColor = { 224, 184, 110, 255 } })
+        capLbl:SetText(string.format("%d/%d", floor(used), floor(total)))
+        capLbl:SetStyle({ fontColor = C.gold })
     else
         titleLbl:SetText("矿囊")
-        capLbl:SetText(string.format("%d/%d", used, total))
-        capLbl:SetStyle({ fontColor = { 164, 174, 184, 255 } })
+        capLbl:SetText(string.format("%d/%d", floor(used), floor(total)))
+        capLbl:SetStyle({ fontColor = C.jade })
     end
 
     local sel = state.selTarget == "pending" and state.pending or state.selTarget
@@ -99,7 +100,7 @@ local function refreshSelectionUI()
         Pack.InitRoughShape(sel)
         local cnt = Pack.CellCount(sel.shapeId)
         local tag = (sel == state.pending) and "新料 · " or ""
-        detailLbl:SetText(string.format("%s%s · %d格", tag, Pack.DisplayLabel(sel), cnt))
+        detailLbl:SetText(string.format("%s%s · %d格", tag, Pack.DisplayLabel(sel), floor(cnt)))
     else
         detailLbl:SetText("矿囊空空")
     end
@@ -143,7 +144,6 @@ local function tryFinishOverflow(item, gx, gy, rot)
         haul[#haul + 1] = item
         Store.MarkDirty()
         Audio.Play("pop", 0.9)
-        Kit.ShowToast("已收入矿囊")
         local cb = state.onPlaced
         closeModal()
         notifyChanged()
@@ -252,12 +252,9 @@ local function strokeSeg(vg, x1, y1, x2, y2, col, width)
     nvgStroke(vg)
 end
 
--- 绘制多格统一外框（消除内部格线切割，保持选中高亮连续完整）
-local function drawUnifiedItem(vg, x0, y0, cs, item, gx, gy, rot, isSelected)
-    local cells, bw, bh = Pack.RotateCells(item.shapeId, rot or 0)
-    local gap = 3
-    local half = gap * 0.5
-    local sz = cs - gap
+-- 绘制占格底色与原石图标（拆分为底色层 + 图标层，保证单线网格不切穿原石轮廓且跨格无缝）
+local function drawItemFill(vg, x0, y0, cs, item, gx, gy, rot, isSelected)
+    local cells = Pack.RotateCells(item.shapeId, rot or 0)
     local has = {}
     for _, c in ipairs(cells) do
         local cx, cy = c[1], c[2]
@@ -267,68 +264,58 @@ local function drawUnifiedItem(vg, x0, y0, cs, item, gx, gy, rot, isSelected)
     local function occupied(cx, cy)
         return has[cx] and has[cx][cy] == true
     end
-
-    local fillCol = isSelected and nvgRGBA(48, 44, 34, 240) or nvgRGBA(33, 38, 44, 238)
-    nvgBeginPath(vg)
+    local fillCol = isSelected and nvgRGBA(42, 48, 36, 255) or nvgRGBA(24, 34, 30, 255)
     for _, c in ipairs(cells) do
         local cx, cy = c[1], c[2]
-        local px = x0 + (gx + cx) * cs + half
-        local py = y0 + (gy + cy) * cs + half
-        nvgRect(vg, px, py, sz, sz)
-        if occupied(cx + 1, cy) then
-            nvgRect(vg, px + sz, py, gap, sz)
-        end
-        if occupied(cx, cy + 1) then
-            nvgRect(vg, px, py + sz, sz, gap)
-        end
-        if occupied(cx + 1, cy) and occupied(cx, cy + 1) and occupied(cx + 1, cy + 1) then
-            nvgRect(vg, px + sz, py + sz, gap, gap)
-        end
+        local rx = x0 + (gx + cx) * cs
+        local ry = y0 + (gy + cy) * cs
+        local rw = occupied(cx + 1, cy) and (cs + 1.0) or cs
+        local rh = occupied(cx, cy + 1) and (cs + 1.0) or cs
+        nvgBeginPath(vg)
+        nvgRect(vg, rx, ry, rw, rh)
+        nvgFillColor(vg, fillCol)
+        nvgFill(vg)
     end
-    nvgFillColor(vg, fillCol)
-    nvgFill(vg)
+end
 
-    -- 仅沿真实外边界描边（跳过内部邻接边）
-    local function traceBoundary(col, strokeW)
-        for _, c in ipairs(cells) do
-            local cx, cy = c[1], c[2]
-            local px = x0 + (gx + cx) * cs + half
-            local py = y0 + (gy + cy) * cs + half
-            if not occupied(cx, cy - 1) then
-                local rx = px + sz + ((occupied(cx + 1, cy) and not occupied(cx + 1, cy - 1)) and gap or 0)
-                strokeSeg(vg, px, py, rx, py, col, strokeW)
-            end
-            if not occupied(cx, cy + 1) then
-                local rx = px + sz + ((occupied(cx + 1, cy) and not occupied(cx + 1, cy + 1)) and gap or 0)
-                strokeSeg(vg, px, py + sz, rx, py + sz, col, strokeW)
-            end
-            if not occupied(cx - 1, cy) then
-                local by = py + sz + ((occupied(cx, cy + 1) and not occupied(cx - 1, cy + 1)) and gap or 0)
-                strokeSeg(vg, px, py, px, by, col, strokeW)
-            end
-            if not occupied(cx + 1, cy) then
-                local by = py + sz + ((occupied(cx, cy + 1) and not occupied(cx + 1, cy + 1)) and gap or 0)
-                strokeSeg(vg, px + sz, py, px + sz, by, col, strokeW)
-            end
-        end
-    end
-
-    if isSelected then
-        traceBoundary(nvgRGBA(224, 184, 110, 46), 4.5)
-        traceBoundary(nvgRGBA(224, 184, 110, 248), 1.7)
-    else
-        traceBoundary(nvgRGBA(122, 132, 142, 165), 1.1)
-    end
-
+local function drawItemSprite(vg, x0, y0, cs, item, gx, gy, rot)
+    local _, bw, bh = Pack.RotateCells(item.shapeId, rot or 0)
     local bx = x0 + (gx + bw * 0.5) * cs
     local by = y0 + (gy + bh * 0.5) * cs
-    local drawn = Draw.ImageBox(vg, item.sprite, bx, by, bw * cs - 6, bh * cs - 6, rot or 0, 1.0, nil, 1.04)
+    local drawn = Draw.ImageBox(vg, item.sprite, bx, by, bw * cs - 8, bh * cs - 8, rot or 0, 1.0, nil, 1.04)
     if not drawn then
         Draw.RoundRect(vg, bx - cs * 0.28, by - cs * 0.28, cs * 0.56, cs * 0.56, 6, Theme.Nvg(C.gold, 200))
     end
 end
 
-local function makeSlateBtn(text, variant, onClick, flexGrow, width)
+local function drawSelectedOutline(vg, x0, y0, cs, item, gx, gy, rot)
+    local cells = Pack.RotateCells(item.shapeId, rot or 0)
+    local has = {}
+    for _, c in ipairs(cells) do
+        local cx, cy = c[1], c[2]
+        has[cx] = has[cx] or {}
+        has[cx][cy] = true
+    end
+    local function occupied(cx, cy)
+        return has[cx] and has[cx][cy] == true
+    end
+    local function trace(col, strokeW)
+        for _, c in ipairs(cells) do
+            local cx, cy = c[1], c[2]
+            local px = x0 + (gx + cx) * cs + 0.5
+            local py = y0 + (gy + cy) * cs + 0.5
+            local sz = cs - 1.0
+            if not occupied(cx, cy - 1) then strokeSeg(vg, px, py, px + sz, py, col, strokeW) end
+            if not occupied(cx, cy + 1) then strokeSeg(vg, px, py + sz, px + sz, py + sz, col, strokeW) end
+            if not occupied(cx - 1, cy) then strokeSeg(vg, px, py, px, py + sz, col, strokeW) end
+            if not occupied(cx + 1, cy) then strokeSeg(vg, px + sz, py, px + sz, py + sz, col, strokeW) end
+        end
+    end
+    trace(nvgRGBA(223, 193, 134, 48), 4.2)
+    trace(nvgRGBA(223, 193, 134, 245), 1.6)
+end
+
+local function makeActionBtn(text, variant, onClick, flexGrow, width)
     local kv = (variant == "gold") and "gold" or "secondary"
     return Kit.Btn {
         text = text,
@@ -349,16 +336,17 @@ function M.EnsureBuilt()
     titleLbl = UI.Label {
         text = "矿囊",
         fontSize = 15,
-        fontFamily = Theme.Family("矿囊", "sans"),
+        fontFamily = Theme.Family("矿囊", "serif"),
         fontWeight = "bold",
-        fontColor = { 236, 232, 224, 255 },
+        fontColor = C.gold,
         whiteSpace = "nowrap",
     }
     capLbl = UI.Label {
         text = "0/16",
         fontSize = 13.5,
         fontFamily = Theme.Family("0/16", "sans"),
-        fontColor = { 164, 174, 184, 255 },
+        fontWeight = "bold",
+        fontColor = C.jade,
         whiteSpace = "nowrap",
     }
     local closeBtn = Kit.Btn {
@@ -394,16 +382,16 @@ function M.EnsureBuilt()
     detailLbl = UI.Label {
         text = "矿囊空空",
         fontSize = 13,
-        fontFamily = Theme.Family("矿囊空空", "sans"),
+        fontFamily = Theme.Family("矿囊空空", "serif"),
         fontWeight = "bold",
-        fontColor = { 234, 230, 222, 255 },
+        fontColor = C.paper,
         whiteSpace = "nowrap",
     }
 
-    rotBtn = makeSlateBtn("旋转", "slate", tryRotateSelected, 1)
-    dropBtn = makeSlateBtn("丢弃", "slate", dropSelected, 1)
-    actBtn = makeSlateBtn("装入", "gold", doPrimaryAction, 1.05)
-    cancelBtn = makeSlateBtn("放弃", "quiet", handleDismiss, nil, 54)
+    rotBtn = makeActionBtn("旋转", "secondary", tryRotateSelected, 1)
+    dropBtn = makeActionBtn("丢弃", "secondary", dropSelected, 1)
+    actBtn = makeActionBtn("装入", "gold", doPrimaryAction, 1.05)
+    cancelBtn = makeActionBtn("放弃", "secondary", handleDismiss, nil, 54)
 
     local dockControls = UI.Panel {
         position = "absolute",
@@ -450,44 +438,84 @@ function M.EnsureBuilt()
                     local gridBoxH = h - dockH - gapY
                     local dockY = gridBoxH + gapY
 
-                    -- 1. 主体大网格区（占 ~70% 版面）
-                    Draw.RoundRect(vg, 0, 0, w, gridBoxH, 10, nvgRGBA(18, 22, 26, 244), nvgRGBA(120, 130, 140, 82), 1)
-                    local cs = min(floor((w - 18) / cols), floor((gridBoxH - 18) / rows))
-                    cs = max(36, min(80, cs))
+                    -- 1. 主体大网格区（方案二翡翠镶金面板 + 严格单线共享网格）
+                    Draw.NineSlice(vg, "Textures/UI/panel_jade_modal.png", 0, 0, w, gridBoxH, { dstX = 20, dstY = 20, srcX = 46, srcY = 46 }, 0.99)
+                    local cs = min(floor((w - 28) / cols), floor((gridBoxH - 28) / rows))
+                    cs = max(36, min(78, cs))
                     local gw = cs * cols
                     local gh = cs * rows
                     local x0 = floor((w - gw) * 0.5)
                     local y0 = floor((gridBoxH - gh) * 0.5)
                     state.gridRect = { x0 = x0, y0 = y0, cs = cs, cols = cols, rows = rows }
 
-                    for gy = 0, rows - 1 do
+                    -- 统一深玉墨底面 + 建立占格归属表
+                    Draw.RoundRect(vg, x0, y0, gw, gh, 4, nvgRGBA(13, 19, 17, 238))
+                    local owner = {}
+                    for gx = 0, cols - 1 do owner[gx] = {} end
+                    for _, it in ipairs(haul) do
+                        if it.gx ~= nil and it.gy ~= nil and not (state.drag and state.drag.item == it) then
+                            local cells = Pack.RotateCells(it.shapeId, it.rot or 0)
+                            for _, c in ipairs(cells) do
+                                local px, py = it.gx + c[1], it.gy + c[2]
+                                if px >= 0 and px < cols and py >= 0 and py < rows then
+                                    owner[px][py] = it
+                                end
+                            end
+                        end
+                    end
+
+                    -- 2. 占格底色层
+                    for _, it in ipairs(haul) do
+                        if it.gx ~= nil and it.gy ~= nil and not (state.drag and state.drag.item == it) then
+                            drawItemFill(vg, x0, y0, cs, it, it.gx, it.gy, it.rot or 0, it == state.selTarget)
+                        end
+                    end
+
+                    -- 3. 严格单线共享分隔线：仅在相邻两格不属同一块原石时绘制 1 条 1px 金线
+                    local lineCol = nvgRGBA(223, 193, 134, 70)
+                    for gx = 1, cols - 1 do
+                        local lx = x0 + gx * cs + 0.5
+                        for gy = 0, rows - 1 do
+                            local a, b = owner[gx - 1][gy], owner[gx][gy]
+                            if a == nil or a ~= b then
+                                strokeSeg(vg, lx, y0 + gy * cs, lx, y0 + (gy + 1) * cs, lineCol, 1.0)
+                            end
+                        end
+                    end
+                    for gy = 1, rows - 1 do
+                        local ly = y0 + gy * cs + 0.5
                         for gx = 0, cols - 1 do
-                            local cx = x0 + gx * cs + 1.5
-                            local cy = y0 + gy * cs + 1.5
-                            Draw.RoundRect(vg, cx, cy, cs - 3, cs - 3, 4, nvgRGBA(24, 29, 34, 236), nvgRGBA(74, 82, 90, 92), 1)
+                            local a, b = owner[gx][gy - 1], owner[gx][gy]
+                            if a == nil or a ~= b then
+                                strokeSeg(vg, x0 + gx * cs, ly, x0 + (gx + 1) * cs, ly, lineCol, 1.0)
+                            end
+                        end
+                    end
+                    -- 网格单外框
+                    Draw.RoundRect(vg, x0, y0, gw, gh, 4, nil, nvgRGBA(223, 193, 134, 155), 1.2)
+
+                    -- 4. 原石图标层（浮于单线分隔之上，避免空位线切穿 sL3 等异形轮廓）
+                    for _, it in ipairs(haul) do
+                        if it.gx ~= nil and it.gy ~= nil and not (state.drag and state.drag.item == it) then
+                            drawItemSprite(vg, x0, y0, cs, it, it.gx, it.gy, it.rot or 0)
                         end
                     end
 
-                    -- 未选中先画，选中的后画以保证金边不被压住
+                    -- 5. 选中原石精确金线轮廓（浮于最上层）
                     for _, it in ipairs(haul) do
-                        if it.gx ~= nil and it.gy ~= nil and it ~= state.selTarget and not (state.drag and state.drag.item == it) then
-                            drawUnifiedItem(vg, x0, y0, cs, it, it.gx, it.gy, it.rot or 0, false)
-                        end
-                    end
-                    for _, it in ipairs(haul) do
-                        if it.gx ~= nil and it.gy ~= nil and it == state.selTarget and not (state.drag and state.drag.item == it) then
-                            drawUnifiedItem(vg, x0, y0, cs, it, it.gx, it.gy, it.rot or 0, true)
+                        if it == state.selTarget and it.gx ~= nil and it.gy ~= nil and not (state.drag and state.drag.item == it) then
+                            drawSelectedOutline(vg, x0, y0, cs, it, it.gx, it.gy, it.rot or 0)
                         end
                     end
 
-                    -- 2. 底部紧凑控制栏（左图位 + 点阵，右标题与单排按钮由 dockControls 承载）
-                    Draw.RoundRect(vg, 0, dockY, w, dockH, 10, nvgRGBA(22, 26, 30, 244), nvgRGBA(120, 130, 140, 82), 1)
+                    -- 2. 底部翡翠铭牌控制栏
+                    Draw.NineSlice(vg, "Textures/UI/card_jade_item.png", 0, dockY, w, dockH, { dstX = 12, dstY = 12, srcX = 24, srcY = 24 }, 0.99)
                     local sx, sy, sw, sh = 8, dockY + 8, 88, dockH - 16
                     local pSel = (state.selTarget == "pending")
                     Draw.RoundRect(
                         vg, sx, sy, sw, sh, 8,
-                        nvgRGBA(28, 33, 38, 240),
-                        pSel and nvgRGBA(224, 184, 110, 235) or nvgRGBA(92, 102, 112, 95),
+                        nvgRGBA(14, 20, 18, 236),
+                        pSel and nvgRGBA(223, 193, 134, 235) or nvgRGBA(223, 193, 134, 85),
                         pSel and 1.5 or 1.0
                     )
 
@@ -515,23 +543,23 @@ function M.EnsureBuilt()
                         for _, c in ipairs(cells) do
                             nvgBeginPath(vg)
                             nvgCircle(vg, mx0 + (c[1] + 0.5) * step, my0 + (c[2] + 0.5) * step, dotR)
-                            nvgFillColor(vg, nvgRGBA(218, 178, 108, 225))
+                            nvgFillColor(vg, Theme.Nvg(C.gold, 230))
                             nvgFill(vg)
                         end
                     end
 
-                    -- 3. 拖拽实时落位预览与随手跟图
+                    -- 3. 拖拽实时落位预览
                     local dg = state.drag
                     if dg then
                         if dg.previewGx ~= nil and dg.previewGy ~= nil then
                             local cells = Pack.RotateCells(dg.item.shapeId, dg.previewRot or 0)
-                            local fc = dg.valid and nvgRGBA(64, 152, 92, 138) or nvgRGBA(175, 54, 48, 148)
+                            local fc = dg.valid and nvgRGBA(66, 196, 138, 125) or nvgRGBA(196, 62, 52, 135)
                             local sc = dg.valid and nvgRGBA(130, 232, 160, 230) or nvgRGBA(240, 110, 100, 230)
                             for _, c in ipairs(cells) do
-                                local px = x0 + (dg.previewGx + c[1]) * cs + 2
-                                local py = y0 + (dg.previewGy + c[2]) * cs + 2
+                                local px = x0 + (dg.previewGx + c[1]) * cs + 1
+                                local py = y0 + (dg.previewGy + c[2]) * cs + 1
                                 if dg.previewGx + c[1] >= 0 and dg.previewGx + c[1] < cols and dg.previewGy + c[2] >= 0 and dg.previewGy + c[2] < rows then
-                                    Draw.RoundRect(vg, px, py, cs - 4, cs - 4, 4, fc, sc, 1.5)
+                                    Draw.RoundRect(vg, px, py, cs - 2, cs - 2, 3, fc, sc, 1.2)
                                 end
                             end
                         end
@@ -650,7 +678,7 @@ function M.EnsureBuilt()
         top = 0,
         width = "100%",
         height = "100%",
-        backgroundColor = { 6, 8, 10, 224 },
+        backgroundColor = { 6, 9, 8, 226 },
         justifyContent = "center",
         alignItems = "center",
         visible = false,
@@ -671,12 +699,18 @@ end
 function M.Open(opts)
     opts = opts or {}
     M.EnsureBuilt()
-    if state.prev3d == nil then
-        state.prev3d = Gfx.Is3DActive()
+    local mode = opts.mode or "cabinet"
+    -- 矿洞内开背包不熄灭 3D 场景，避免返回时黑屏与暴露状态错乱
+    if mode ~= "mine" and mode ~= "overflow" then
+        if state.prev3d == nil then
+            state.prev3d = Gfx.Is3DActive()
+        end
+        Gfx.Set3DActive(false)
+    else
+        state.prev3d = nil
     end
-    Gfx.Set3DActive(false)
     state.open = true
-    state.mode = opts.mode or "cabinet"
+    state.mode = mode
     state.pending = opts.pending
     state.onPlaced = opts.onPlaced
     state.onReject = opts.onReject

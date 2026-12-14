@@ -9,7 +9,7 @@ local Economy = require("Core/Economy")
 local JadeData = require("Data/JadeData")
 local Audio = require("Core/Audio")
 local Gfx = require("Core/Gfx")
-local Backpack = require("Gui/Backpack")
+local Warehouse = require("Gui/Warehouse")
 local App = require("App")
 
 local M = {}
@@ -17,7 +17,7 @@ local C = Theme.C
 
 local floor, max, min, ceil, sqrt = math.floor, math.max, math.min, math.ceil, math.sqrt
 
-local UPGRADE_ORDER = { "faceting", "backpack", "stripping", "saw", "setting", "cabinet", "license" }
+local UPGRADE_ORDER = { "headlamp", "faceting", "backpack", "stripping", "saw", "setting", "cabinet", "license" }
 local CUT_MASTERY_LIST = {
     { id = "round", label = "圆形" },
     { id = "princess", label = "公主" },
@@ -35,9 +35,9 @@ local upgCards = {}
 local upgPageLbl, upgPrevBtn, upgNextBtn
 
 local function refreshOpenBtn()
-    local n = #(Store.state.haul or {})
+    local n = #(Store.state.warehouse or {})
     if openBtn then
-        openBtn:SetText(n > 0 and string.format("开石(%d)", n) or "开石加工")
+        openBtn:SetText(n > 0 and string.format("原石仓库(%d)", n) or "原石仓库")
     end
 end
 
@@ -113,17 +113,19 @@ local function refreshUpgradeModal()
     upgNextBtn:SetDisabled(S.upgPage >= totalPages)
 end
 
-local function openHaulBench()
-    local haul = Store.state.haul or {}
-    if #haul == 0 then
-        Kit.ShowToast("行囊空，可下矿或选料盘", true)
+local function openWarehouseBench()
+    Store.DepositHaulToWarehouse()
+    local list = Store.state.warehouse or {}
+    if #list == 0 then
+        Kit.ShowToast("仓库暂空，可下矿或选料盘", true)
         return
     end
-    Backpack.Open({
-        mode = "cabinet",
+    Warehouse.Open({
         onOpenStone = function(r)
             if not r then return end
-            if r.kind == "jade" then
+            if r.preStripped then
+                App.Goto("plan", { rough = r })
+            elseif r.kind == "jade" then
                 App.Goto("jadecut", { rough = r })
             else
                 App.Goto("strip", { rough = r })
@@ -156,13 +158,13 @@ function M.Build()
     }
 
     openBtn = Kit.Btn {
-        text = "开石加工",
+        text = "原石仓库",
         variant = "gold",
         flexGrow = 1.2,
         flexBasis = 0,
         height = 46,
         fontSize = 14,
-        onClick = openHaulBench,
+        onClick = openWarehouseBench,
     }
     local mineBtn = Kit.Btn {
         text = "下矿寻料",
@@ -331,7 +333,7 @@ function M.Build()
 
             Draw.TextFit(vg, w * 0.5, 62, string.format("匠心工坊 · 第 %d 天", Store.state.day or 1), w - 32, 12.5, C.gold, "c", "m", "serif", "bold", 0.5)
 
-            local haulN = #(Store.state.haul or {})
+            local haulN = #(Store.state.warehouse or {})
             local mkt = Store.state.market or {}
             local availMkt = 0
             for _, r in ipairs(mkt) do
@@ -369,12 +371,12 @@ function M.Build()
             local tx3, ty3 = ox + dw * 0.36, oy + dh * 0.615
             local px3 = clampPlaqueX(ox + dw * 0.22, pw, w)
             local py3 = floor(min(h - 74 - ph, oy + dh * 0.765))
-            local openSub = haulN > 0 and string.format("行囊 %d 块", haulN) or "行囊暂空"
+            local openSub = haulN > 0 and string.format("存料 %d 块", haulN) or "仓库暂空"
             local r3 = Draw.CalloutPlaque(vg, {
                 x = px3, y = py3, w = pw, h = ph,
                 tx = tx3, ty = ty3,
                 bx = px3 + pw * 0.5, by = ty3 + 22,
-                title = "开石加工",
+                title = "原石仓库",
                 sub = openSub,
                 showDot = haulN > 0,
                 dotColor = C.jade,
@@ -406,7 +408,7 @@ function M.Build()
                     elseif hs.act == "upgrade" then
                         openUpgradeModal()
                     else
-                        openHaulBench()
+                        openWarehouseBench()
                     end
                     return
                 end
@@ -436,6 +438,7 @@ end
 
 function M.Enter(data)
     data = data or {}
+    Store.DepositHaulToWarehouse()
     Economy.EnsureDaily()
     Gfx.Set3DActive(false)
     Gfx.SetBgColor(0.028, 0.020, 0.016)
@@ -448,6 +451,8 @@ function M.Enter(data)
         openStallModal()
     elseif data.modal == "upgrade" then
         openUpgradeModal()
+    elseif data.modal == "warehouse" then
+        openWarehouseBench()
     end
 end
 

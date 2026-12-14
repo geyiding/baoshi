@@ -1,0 +1,424 @@
+-- 工坊原石仓库（方案二翡翠玉润镶金风 · 3x3 纯图单线分页网格 · 支持带皮毛料与已剥皮副晶直切）
+local UI = require("urhox-libs/UI")
+local Theme = require("Gui/Theme")
+local Draw = require("Gui/Draw")
+local Kit = require("Gui/Kit")
+local Store = require("Core/Store")
+local Pack = require("Core/Pack")
+local Species = require("Data/Species")
+local Audio = require("Core/Audio")
+
+local M = {}
+local C = Theme.C
+
+local floor, max, min, ceil = math.floor, math.max, math.min, math.ceil
+
+local overlay = nil
+local titleLbl, capLbl, detailLbl, pageLbl
+local prevBtn, nextBtn, dropBtn, openBtn
+
+local state = {
+    open = false,
+    page = 1,
+    selIdx = 1,
+    gridRect = nil,
+    onOpenStone = nil,
+    onChanged = nil,
+}
+
+local function notifyChanged()
+    if state.onChanged then pcall(state.onChanged) end
+end
+
+local function closeModal()
+    state.open = false
+    if overlay then overlay:SetVisible(false) end
+end
+
+local function itemLabel(it)
+    if not it then return "仓库空空" end
+    if it.preStripped then
+        local sp = Species.SPECIES[it.species or "ruby"]
+        local name = (sp and sp.name) or "宝石"
+        return string.format("%s原晶 · %.2fct", name, tonumber(it.roughCt) or 0)
+    end
+    Pack.InitRoughShape(it)
+    return string.format("%s · %d格", Pack.DisplayLabel(it), floor(Pack.CellCount(it.shapeId)))
+end
+
+local function refreshUI()
+    if not overlay then return end
+    local list = Store.state.warehouse or {}
+    local n = #list
+    local totalPages = max(1, ceil(n / 9))
+    state.page = max(1, min(totalPages, state.page or 1))
+    if n == 0 then
+        state.selIdx = 0
+    else
+        state.selIdx = max(1, min(n, state.selIdx or 1))
+    end
+
+    titleLbl:SetText("原石仓库")
+    capLbl:SetText(string.format("%d 块", floor(n)))
+    pageLbl:SetText(string.format("%d / %d", floor(state.page), floor(totalPages)))
+    prevBtn:SetDisabled(state.page <= 1)
+    nextBtn:SetDisabled(state.page >= totalPages)
+
+    local sel = (state.selIdx >= 1 and list[state.selIdx]) or nil
+    detailLbl:SetText(itemLabel(sel))
+    dropBtn:SetDisabled(sel == nil)
+    openBtn:SetDisabled(sel == nil)
+    openBtn:SetText((sel and sel.preStripped) and "设计切工" or "开石加工")
+end
+
+local function drawPreStrippedCrystal(vg, cx, cy, sz, it)
+    local sp = Species.SPECIES[it.species or "ruby"]
+    local tint = (sp and sp.tint) or { 0.85, 0.25, 0.35 }
+    local r8 = floor(min(255, tint[1] * 255))
+    local g8 = floor(min(255, tint[2] * 255))
+    local b8 = floor(min(255, tint[3] * 255))
+    if nvgRadialGradient and nvgFillPaint then
+        local pnt = nvgRadialGradient(vg, cx, cy, 4, sz * 0.56, nvgRGBA(r8, g8, b8, 120), nvgRGBA(r8, g8, b8, 0))
+        nvgBeginPath(vg)
+        nvgCircle(vg, cx, cy, sz * 0.56)
+        nvgFillPaint(vg, pnt)
+        nvgFill(vg)
+    end
+    local r = sz * 0.30
+    nvgBeginPath(vg)
+    nvgMoveTo(vg, cx, cy - r * 1.15)
+    nvgLineTo(vg, cx + r * 0.88, cy - r * 0.32)
+    nvgLineTo(vg, cx + r * 0.62, cy + r * 0.92)
+    nvgLineTo(vg, cx - r * 0.72, cy + r * 0.98)
+    nvgLineTo(vg, cx - r * 0.92, cy - r * 0.24)
+    nvgClosePath(vg)
+    nvgFillColor(vg, nvgRGBA(floor(r8 * 0.72), floor(g8 * 0.72), floor(b8 * 0.72), 230))
+    nvgFill(vg)
+    nvgStrokeColor(vg, nvgRGBA(min(255, r8 + 70), min(255, g8 + 70), min(255, b8 + 70), 220))
+    nvgStrokeWidth(vg, 1.3)
+    nvgStroke(vg)
+end
+
+local function strokeSeg(vg, x1, y1, x2, y2, col, width)
+    nvgBeginPath(vg)
+    nvgMoveTo(vg, x1, y1)
+    nvgLineTo(vg, x2, y2)
+    nvgStrokeColor(vg, col)
+    nvgStrokeWidth(vg, width)
+    nvgStroke(vg)
+end
+
+local function dropSelected()
+    local list = Store.state.warehouse or {}
+    local sel = list[state.selIdx]
+    if not sel then return end
+    table.remove(list, state.selIdx)
+    Store.MarkDirty()
+    Audio.Play("drop", 0.7)
+    refreshUI()
+    notifyChanged()
+end
+
+local function openSelected()
+    local list = Store.state.warehouse or {}
+    local sel = list[state.selIdx]
+    if not sel then return end
+    table.remove(list, state.selIdx)
+    Store.MarkDirty()
+    local cb = state.onOpenStone
+    closeModal()
+    notifyChanged()
+    if cb then cb(sel) end
+end
+
+function M.EnsureBuilt()
+    if overlay then return overlay end
+
+    titleLbl = UI.Label {
+        text = "原石仓库",
+        fontSize = 15,
+        fontFamily = Theme.Family("原石仓库", "serif"),
+        fontWeight = "bold",
+        fontColor = C.gold,
+        whiteSpace = "nowrap",
+    }
+    capLbl = UI.Label {
+        text = "0 块",
+        fontSize = 13,
+        fontFamily = Theme.Family("0 块", "sans"),
+        fontWeight = "bold",
+        fontColor = C.jade,
+        whiteSpace = "nowrap",
+    }
+    local closeBtn = Kit.Btn {
+        text = "×",
+        variant = "secondary",
+        width = 32,
+        height = 30,
+        fontSize = 15,
+        paddingHorizontal = 2,
+        onClick = closeModal,
+    }
+
+    local headerBar = Kit.SkinPanel {
+        skin = "card",
+        width = "100%",
+        height = 42,
+        flexShrink = 0,
+        flexDirection = "row",
+        justifyContent = "space-between",
+        alignItems = "center",
+        paddingHorizontal = 12,
+        children = {
+            UI.Panel {
+                flexDirection = "row",
+                alignItems = "center",
+                gap = 8,
+                children = { titleLbl, capLbl },
+            },
+            closeBtn,
+        },
+    }
+
+    prevBtn = Kit.Btn {
+        text = "上页",
+        variant = "secondary",
+        width = 70,
+        height = 32,
+        fontSize = 12,
+        onClick = function()
+            state.page = max(1, (state.page or 1) - 1)
+            local base = (state.page - 1) * 9 + 1
+            state.selIdx = base
+            refreshUI()
+        end,
+    }
+    pageLbl = UI.Label {
+        text = "1 / 1",
+        fontSize = 12.5,
+        fontFamily = "sans",
+        fontWeight = "bold",
+        fontColor = C.text2,
+    }
+    nextBtn = Kit.Btn {
+        text = "下页",
+        variant = "secondary",
+        width = 70,
+        height = 32,
+        fontSize = 12,
+        onClick = function()
+            local totalPages = max(1, ceil(#(Store.state.warehouse or {}) / 9))
+            state.page = min(totalPages, (state.page or 1) + 1)
+            state.selIdx = (state.page - 1) * 9 + 1
+            refreshUI()
+        end,
+    }
+
+    detailLbl = UI.Label {
+        text = "仓库空空",
+        fontSize = 13,
+        fontFamily = Theme.Family("仓库空空", "serif"),
+        fontWeight = "bold",
+        fontColor = C.paper,
+        whiteSpace = "nowrap",
+    }
+    dropBtn = Kit.Btn {
+        text = "丢弃",
+        variant = "secondary",
+        flexGrow = 0.75,
+        flexBasis = 0,
+        height = 36,
+        fontSize = 12.5,
+        onClick = dropSelected,
+    }
+    openBtn = Kit.Btn {
+        text = "开石加工",
+        variant = "gold",
+        flexGrow = 1.25,
+        flexBasis = 0,
+        height = 36,
+        fontSize = 12.5,
+        onClick = openSelected,
+    }
+
+    local pageRow = UI.Panel {
+        position = "absolute",
+        left = 14,
+        right = 14,
+        bottom = 104,
+        height = 34,
+        flexDirection = "row",
+        justifyContent = "space-between",
+        alignItems = "center",
+        pointerEvents = "box-none",
+        children = { prevBtn, pageLbl, nextBtn },
+    }
+
+    local dockControls = UI.Panel {
+        position = "absolute",
+        left = 104,
+        right = 10,
+        bottom = 8,
+        height = 76,
+        justifyContent = "space-between",
+        pointerEvents = "box-none",
+        children = {
+            UI.Panel {
+                width = "100%",
+                height = 28,
+                overflow = "hidden",
+                justifyContent = "center",
+                children = { detailLbl },
+            },
+            UI.Panel {
+                width = "100%",
+                height = 36,
+                flexDirection = "row",
+                alignItems = "center",
+                gap = 8,
+                children = { dropBtn, openBtn },
+            },
+        },
+    }
+
+    local mainBody = UI.Panel {
+        width = "100%",
+        height = 468,
+        flexShrink = 0,
+        position = "relative",
+        pointerEvents = "auto",
+        children = {
+            Kit.Canvas {
+                onDraw = function(vg, _, _, w, h)
+                    local list = Store.state.warehouse or {}
+                    local dockH = 92
+                    local gapY = 10
+                    local gridBoxH = h - dockH - gapY
+                    local dockY = gridBoxH + gapY
+
+                    Draw.NineSlice(vg, "Textures/UI/panel_jade_modal.png", 0, 0, w, gridBoxH, { dstX = 20, dstY = 20, srcX = 46, srcY = 46 }, 0.99)
+                    local availH = gridBoxH - 54
+                    local cs = min(floor((w - 28) / 3), floor((availH - 12) / 3))
+                    cs = max(62, min(104, cs))
+                    local gw, gh = cs * 3, cs * 3
+                    local x0 = floor((w - gw) * 0.5)
+                    local y0 = floor((availH - gh) * 0.5) + 12
+                    state.gridRect = { x0 = x0, y0 = y0, cs = cs }
+
+                    Draw.RoundRect(vg, x0, y0, gw, gh, 4, nvgRGBA(13, 19, 17, 238))
+                    local startIdx = ((state.page or 1) - 1) * 9
+
+                    for slot = 0, 8 do
+                        local idx = startIdx + slot + 1
+                        local it = list[idx]
+                        local gx = slot % 3
+                        local gy = floor(slot / 3)
+                        local cx = x0 + gx * cs
+                        local cy = y0 + gy * cs
+                        local isSel = (it ~= nil and idx == state.selIdx)
+                        if it then
+                            nvgBeginPath(vg)
+                            nvgRect(vg, cx, cy, cs, cs)
+                            nvgFillColor(vg, isSel and nvgRGBA(42, 48, 36, 232) or nvgRGBA(24, 34, 30, 224))
+                            nvgFill(vg)
+                            if it.preStripped then
+                                drawPreStrippedCrystal(vg, cx + cs * 0.5, cy + cs * 0.5, cs * 0.86, it)
+                            else
+                                Pack.InitRoughShape(it)
+                                Draw.ImageBox(vg, it.sprite, cx + cs * 0.5, cy + cs * 0.5, cs - 12, cs - 12, 0, 1.0, nil, 1.02)
+                            end
+                        end
+                    end
+
+                    -- 严格单线共享分隔线
+                    local lineCol = nvgRGBA(223, 193, 134, 72)
+                    for i = 1, 2 do
+                        strokeSeg(vg, x0 + i * cs + 0.5, y0, x0 + i * cs + 0.5, y0 + gh, lineCol, 1.0)
+                        strokeSeg(vg, x0, y0 + i * cs + 0.5, x0 + gw, y0 + i * cs + 0.5, lineCol, 1.0)
+                    end
+                    Draw.RoundRect(vg, x0, y0, gw, gh, 4, nil, nvgRGBA(223, 193, 134, 155), 1.2)
+
+                    -- 选中槽金边高亮
+                    local selSlot = state.selIdx - startIdx - 1
+                    if state.selIdx >= 1 and list[state.selIdx] and selSlot >= 0 and selSlot < 9 then
+                        local sgx, sgy = selSlot % 3, floor(selSlot / 3)
+                        Draw.RoundRect(vg, x0 + sgx * cs + 1, y0 + sgy * cs + 1, cs - 2, cs - 2, 2, nil, nvgRGBA(223, 193, 134, 245), 1.8)
+                    end
+
+                    -- 底部详情与操控底板
+                    Draw.NineSlice(vg, "Textures/UI/card_jade_item.png", 0, dockY, w, dockH, { dstX = 12, dstY = 12, srcX = 24, srcY = 24 }, 0.99)
+                    local sx, sy, sw, sh = 8, dockY + 8, 88, dockH - 16
+                    Draw.RoundRect(vg, sx, sy, sw, sh, 8, nvgRGBA(14, 20, 18, 236), nvgRGBA(223, 193, 134, 120), 1.1)
+                    local sel = list[state.selIdx]
+                    if sel then
+                        if sel.preStripped then
+                            drawPreStrippedCrystal(vg, sx + sw * 0.5, sy + sh * 0.5, 62, sel)
+                        else
+                            Pack.InitRoughShape(sel)
+                            Draw.ImageBox(vg, sel.sprite, sx + sw * 0.5, sy + sh * 0.5, 58, 58, 0, 1.0, nil, 1.02)
+                        end
+                    end
+                end,
+                onUp = function(x, y)
+                    local gr = state.gridRect
+                    if not gr then return end
+                    local gx = floor((x - gr.x0) / gr.cs)
+                    local gy = floor((y - gr.y0) / gr.cs)
+                    if gx >= 0 and gx < 3 and gy >= 0 and gy < 3 then
+                        local idx = ((state.page or 1) - 1) * 9 + gy * 3 + gx + 1
+                        local list = Store.state.warehouse or {}
+                        if list[idx] then
+                            state.selIdx = idx
+                            Audio.Play("click", 0.55)
+                            refreshUI()
+                        end
+                    end
+                end,
+            },
+            pageRow,
+            dockControls,
+        },
+    }
+
+    overlay = UI.Panel {
+        id = "warehouseOverlay",
+        position = "absolute",
+        left = 0,
+        top = 0,
+        width = "100%",
+        height = "100%",
+        backgroundColor = { 6, 9, 8, 226 },
+        justifyContent = "center",
+        alignItems = "center",
+        visible = false,
+        zIndex = 80,
+        pointerEvents = "auto",
+        children = {
+            UI.Panel {
+                width = "94%",
+                maxWidth = 410,
+                gap = 8,
+                children = { headerBar, mainBody },
+            },
+        },
+    }
+    return overlay
+end
+
+function M.Open(opts)
+    opts = opts or {}
+    M.EnsureBuilt()
+    state.open = true
+    state.page = 1
+    state.selIdx = 1
+    state.onOpenStone = opts.onOpenStone
+    state.onChanged = opts.onChanged
+    refreshUI()
+    overlay:SetVisible(true)
+end
+
+function M.Close()
+    closeModal()
+end
+
+return M

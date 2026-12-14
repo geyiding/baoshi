@@ -5,6 +5,8 @@ local Canvas = require("Gui/Canvas")
 local Kit = require("Gui/Kit")
 local Modals = require("Gui/Modals")
 local Backpack = require("Gui/Backpack")
+local Warehouse = require("Gui/Warehouse")
+local MinePreload = require("Stages/MinePreload")
 local DevConsole = require("Gui/DevConsole")
 local App = require("App")
 local Gfx = require("Core/Gfx")
@@ -141,6 +143,7 @@ function Start()
     end
 
     pages[#pages + 1] = Backpack.EnsureBuilt()
+    pages[#pages + 1] = Warehouse.EnsureBuilt()
 
     local devList = DevConsole.Build()
     for _, d in ipairs(devList) do
@@ -208,6 +211,7 @@ function HandleUpdate(_, eventData)
     safeCall("syncHost", syncHost)
     safeCall("Task", Task.Update, dt)
     safeCall("App", App.Update, dt)
+    safeCall("MinePreload", MinePreload.Tick, dt)
     safeCall("Toast", Kit.UpdateToast, dt)
     safeCall("Store", Store.Tick, dt)
 end

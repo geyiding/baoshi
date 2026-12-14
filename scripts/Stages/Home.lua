@@ -172,7 +172,7 @@ function M.Build()
 
             local cap = Config.CabinetCapacity(Store.state)
             local pieceCnt = #(Store.state.pieces or {})
-            local haulCnt = #(Store.state.haul or {})
+            local haulCnt = #(Store.state.warehouse or {})
             local needMarketDot = Economy.HasDeliverableOrder() or Economy.IsAuctionDay()
 
             local pw, ph = 116, 44

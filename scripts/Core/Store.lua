@@ -144,6 +144,7 @@ local function freshState()
         trips = 0,
         tripsToday = 0,
         haul = {},
+        warehouse = {},
         pieces = {},
         upgrades = {},
         mastery = { round = 0, oval = 0, emerald = 0, princess = 0, jade = 0 },
@@ -170,6 +171,13 @@ local function normalizeState(d)
     st.trips = math.max(0, math.floor(tonumber(d.trips) or 0))
     st.tripsToday = math.max(0, math.floor(tonumber(d.tripsToday) or 0))
     st.haul = type(d.haul) == "table" and d.haul or {}
+    st.warehouse = type(d.warehouse) == "table" and d.warehouse or {}
+    if #st.haul > 0 and #st.warehouse == 0 then
+        for _, it in ipairs(st.haul) do
+            st.warehouse[#st.warehouse + 1] = it
+        end
+        st.haul = {}
+    end
     st.pieces = (type(d.pieces) == "table" and #d.pieces > 0) and d.pieces or st.pieces
     st.upgrades = type(d.upgrades) == "table" and d.upgrades or {}
     local dm = type(d.mastery) == "table" and d.mastery or {}
@@ -194,6 +202,11 @@ local function normalizeState(d)
         end
     end
     for _, r in ipairs(st.haul) do
+        if type(r) == "table" and r.kind == "jade" then
+            if not r.stone or not JadeData.STONES[r.stone] then r.stone = "jade" end
+        end
+    end
+    for _, r in ipairs(st.warehouse) do
         if type(r) == "table" and r.kind == "jade" then
             if not r.stone or not JadeData.STONES[r.stone] then r.stone = "jade" end
         end
@@ -316,6 +329,7 @@ local function packCloudData()
         upgrades = st.upgrades,
         mastery = st.mastery,
         haul = st.haul,
+        warehouse = st.warehouse,
         orders = st.orders,
         market = st.market,
         auction = st.auction,
@@ -458,6 +472,7 @@ function M.FetchCloud(cb)
                             upgrades = cProg and cProg.upgrades,
                             mastery = cProg and cProg.mastery,
                             haul = cProg and cProg.haul,
+                            warehouse = cProg and cProg.warehouse,
                             orders = cProg and cProg.orders,
                             market = cProg and cProg.market,
                             auction = cProg and cProg.auction,
@@ -563,6 +578,30 @@ function M.Reset()
         M.SaveCloud("reset")
     end
     notifyStatus()
+end
+
+function M.DepositHaulToWarehouse()
+    local haul = M.state.haul
+    if type(haul) ~= "table" or #haul == 0 then return 0 end
+    M.state.warehouse = M.state.warehouse or {}
+    local moved = #haul
+    for i = #haul, 1, -1 do
+        local it = haul[i]
+        it.gx, it.gy, it.rot = nil, nil, nil
+        table.insert(M.state.warehouse, 1, it)
+    end
+    M.state.haul = {}
+    M.MarkDirty()
+    return moved
+end
+
+function M.AddWarehouseRough(r)
+    if not r then return nil end
+    M.state.warehouse = M.state.warehouse or {}
+    r.gx, r.gy, r.rot = nil, nil, nil
+    table.insert(M.state.warehouse, 1, r)
+    M.MarkDirty()
+    return r
 end
 
 function M.ShopName()

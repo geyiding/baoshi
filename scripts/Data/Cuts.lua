@@ -403,6 +403,81 @@ function M.CrystalHabit(kind, rnd)
     return planes
 end
 
+local ROUGH_AXES = {
+    s1x1 = { 0.92, 0.88, 0.90, false },
+    s1x2 = { 0.72, 1.32, 0.74, false },
+    s1x3 = { 0.64, 1.56, 0.68, false },
+    s2x2 = { 1.06, 0.96, 1.02, false },
+    sL3  = { 1.04, 0.98, 0.96, true },
+    s2x3 = { 0.98, 1.34, 0.96, false },
+}
+
+-- 不规则天然矿物原晶：剥开岩壳后呈现磨砂粗粝、解理起伏且贴合占格形态的毛坯（13~17 面）
+function M.NaturalRough(habit, shapeId, rnd)
+    rnd = rnd or math.random
+    local ax = ROUGH_AXES[shapeId] or ROUGH_AXES.s2x2
+    local sx, sy, sz, hasNotch = ax[1], ax[2], ax[3], ax[4]
+
+    local function jit(a) return 1.0 + (rnd() - 0.5) * a end
+    local function buildAttempt(tightness)
+        local planes = {}
+        local function push(nx, ny, nz, d)
+            planes[#planes + 1] = Poly.Plane(V(nx, ny, nz), d, "xtal")
+        end
+
+        -- 6~7 道歪斜柱面/围岩解理面，保留晶系倾向但打破规整对称
+        local sideN = (habit == "hexprism" or habit == "quartz" or habit == "barrel") and 6 or 7
+        local basePhi = rnd() * 6.28318
+        for k = 0, sideN - 1 do
+            local a = basePhi + k * (6.28318 / sideN) + (rnd() - 0.5) * 0.34
+            local tilt = (rnd() - 0.5) * 0.42
+            local d = (0.70 + (rnd() - 0.5) * 0.22) * tightness
+            push(cos(a), tilt, sin(a), d)
+        end
+
+        -- 顶底天然断口（不平齐）
+        push((rnd() - 0.5) * 0.42, 1.0, (rnd() - 0.5) * 0.42, (0.76 + (rnd() - 0.5) * 0.16) * tightness)
+        push((rnd() - 0.5) * 0.46, -1.0, (rnd() - 0.5) * 0.46, (0.74 + (rnd() - 0.5) * 0.16) * tightness)
+
+        -- 4 道斜向解理断茬，形成凹凸错落的原始晶棱
+        for _ = 1, 4 do
+            local theta = rnd() * 6.28318
+            local py = (rnd() < 0.5 and 1 or -1) * (0.48 + rnd() * 0.42)
+            local d = (0.78 + rnd() * 0.18) * tightness
+            push(cos(theta) * 0.85, py, sin(theta) * 0.85, d)
+        end
+
+        -- 崩角料（sL3）：右上角追加一道较大的斜向崩缺面，与矿壁/背包缺角一致
+        if hasNotch then
+            push(0.68 + (rnd() - 0.5) * 0.12, 0.56 + (rnd() - 0.5) * 0.12, 0.34, 0.58 * tightness)
+        end
+
+        local scaled = Poly.TransformPlanes(planes, Poly.Mat4Scale(sx, sy, sz))
+        local poly = Poly.BuildPolytope(scaled)
+        local vol = Poly.VolumeOf(poly)
+        if #poly.faces >= 6 and vol >= 0.08 then
+            local b = Poly.BoundsOf(poly)
+            local c = b.center
+            return Poly.TransformPlanes(scaled, Poly.MatTranslation(-c.x, -c.y, -c.z))
+        end
+        return nil
+    end
+
+    local out = buildAttempt(1.0) or buildAttempt(1.08)
+    if out then return out end
+
+    -- 安全兜底：12 面微扰八面体+轴面，确保永远合法闭合
+    local fallback = {}
+    local dirs = {
+        { 1, 0, 0 }, { -1, 0, 0 }, { 0, 1, 0 }, { 0, -1, 0 }, { 0, 0, 1 }, { 0, 0, -1 },
+        { 0.7, 0.7, 0.3 }, { -0.7, 0.6, -0.4 }, { 0.5, -0.7, 0.5 }, { -0.6, -0.6, -0.5 },
+    }
+    for _, dv in ipairs(dirs) do
+        fallback[#fallback + 1] = Poly.Plane(V(dv[1], dv[2], dv[3]), 0.82 * jit(0.14), "xtal")
+    end
+    return Poly.TransformPlanes(fallback, Poly.Mat4Scale(sx, sy, sz))
+end
+
 M.HABIT_OF = {
     diamond = "octahedron",
     spinel = "octahedron",

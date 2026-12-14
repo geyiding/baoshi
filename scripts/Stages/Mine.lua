@@ -1,4 +1,4 @@
--- 下矿采石：多层深潜 + 体素矿壁 + 3D光学爆宝 + 奇遇事件（狗头金/灯油补给/震岩火石/隐藏晶洞/深层暗道）
+-- 下矿采石：后台4层预加载 + 矿工头灯照明 + 体素矿壁 + 3D光学爆宝 + 收工入仓
 local UI = require("urhox-libs/UI")
 local Theme = require("Gui/Theme")
 local Draw = require("Gui/Draw")
@@ -10,14 +10,11 @@ local Gfx = require("Core/Gfx")
 local Tex = require("Core/Tex")
 local Fx = require("Core/Fx")
 local Field = require("Rock/Field")
-local RockMat = require("Rock/RockMat")
-local Rough = require("Gem/Rough")
 local Pack = require("Core/Pack")
 local Backpack = require("Gui/Backpack")
-local Species = require("Data/Species")
-local JadeMat = require("Jade/JadeMat")
 local MineData = require("Data/MineData")
 local MineFx = require("Stages/MineFx")
+local MinePreload = require("Stages/MinePreload")
 local App = require("App")
 
 local M = {}
@@ -31,195 +28,11 @@ local S = nil
 ---@type table|nil
 local page, doneBtn, bagBtn, diveBtn
 
-local function ridge(x, y, s)
-    return 1.0 - abs(Field.Fbm(x, y, 0.5, 3, s)) * 2.0
-end
-
-local function surfZ(x, y)
-    local z = -0.45 * Field.Fbm(x * 0.24, y * 0.24, 0.5, 3, 3)
-    z = z - 0.24 * ridge(x * 0.55, y * 0.55, 5)
-    local layer = y * 0.65 + 0.88 * Field.Fbm(x * 0.26, y * 0.26, 1.5, 2, 7)
-    local f = layer - floor(layer)
-    z = z - (0.28 * (f ^ 3) - 0.12)
-    z = z - 0.10 * Field.Fbm(x * 1.4, y * 1.4, 2.5, 2, 9)
-    local side = max(0, min(1, (abs(x) - 1.35) / 1.4)) ^ 1.5
-    local top = max(0, min(1, (y - 2.35) / 1.4)) ^ 1.5
-    z = z - 1.05 * side - 0.85 * top
-    return max(-1.30, min(0.90, z))
-end
-
 local function emitGemSparks(pos, n, rgb, opts)
     if not S or not S.gemSparks then return end
     rgb = rgb or { 1.0, 0.82, 0.42 }
     S.gemSparks.color = Color(min(1, rgb[1]), min(1, rgb[2]), min(1, rgb[3]), 1.0)
     S.gemSparks:Emit(pos, n, opts)
-end
-
--- 生成简化多面体矿瘤（翡翠圆砾 / 宝石皮壳 + 露尖晶粒 + 珍品岩缝渗光）
-local function buildNoduleMesh(parent, nd)
-    local grp = parent:CreateChild("Nodule")
-    grp.position = nd.pos
-    local rough = nd.rough
-    Pack.InitRoughShape(rough)
-    local sh = Pack.Shape3D(rough.shapeId)
-    local isJade = rough.kind == "jade"
-
-    local cg = grp:CreateComponent("CustomGeometry")
-    local segU, segV = 16, 12
-    ---@type Vector3[][]
-    local verts = {}
-    local col = isJade and { 1, 1, 1 } or Rough.RindColor(rough)
-    if not isJade then
-        col = { min(1.0, col[1] * 1.32), min(1.0, col[2] * 1.32), min(1.0, col[3] * 1.32) }
-    end
-
-    local seedMod = rough.seed % 97
-    local baseR = 0.42
-    for i = 0, segV do
-        local phi = (i / segV) * PI
-        verts[i] = {}
-        for j = 0, segU do
-            local theta = (j / segU) * PI * 2
-            local dx = sin(phi) * cos(theta)
-            local dy = cos(phi)
-            local dz = sin(phi) * sin(theta)
-            local k = isJade and (1 + 0.09 * Field.Fbm(dx * 1.6, dy * 1.6, dz * 1.6, 2, seedMod))
-                or (1 + 0.14 * Field.Fbm(dx * 2.1, dy * 2.1, dz * 2.1, 3, seedMod))
-            if sh.notch then
-                k = max(0.32, k - Pack.CornerNotch(dx, dy) * 0.92)
-            end
-            verts[i][j] = Vector3(dx * sh.ax * baseR * k, dy * sh.ay * baseR * k, dz * sh.az * baseR * k)
-        end
-    end
-
-    cg:SetNumGeometries(1)
-    cg:BeginGeometry(0, TRIANGLE_LIST)
-    local colC = isJade and Color(1.0, 1.0, 1.0, 0.0) or Color(col[1], col[2], col[3], 1.0)
-    for i = 0, segV - 1 do
-        for j = 0, segU - 1 do
-            local p00, p10, p01, p11 = verts[i][j], verts[i + 1][j], verts[i][j + 1], verts[i + 1][j + 1]
-            local n = (p00 + p10 + p01).normalized
-            local cpx = (p10.y - p00.y) * (p01.z - p00.z) - (p10.z - p00.z) * (p01.y - p00.y)
-            local cpy = (p10.z - p00.z) * (p01.x - p00.x) - (p10.x - p00.x) * (p01.z - p00.z)
-            local cpz = (p10.x - p00.x) * (p01.y - p00.y) - (p10.y - p00.y) * (p01.x - p00.x)
-            if cpx * n.x + cpy * n.y + cpz * n.z >= 0 then
-                cg:DefineVertex(p00); cg:DefineNormal(p00.normalized); cg:DefineColor(colC); cg:DefineTexCoord(Vector2(0.1, 0))
-                cg:DefineVertex(p10); cg:DefineNormal(p10.normalized); cg:DefineColor(colC); cg:DefineTexCoord(Vector2(0.1, 0))
-                cg:DefineVertex(p01); cg:DefineNormal(p01.normalized); cg:DefineColor(colC); cg:DefineTexCoord(Vector2(0.1, 0))
-                cg:DefineVertex(p01); cg:DefineNormal(p01.normalized); cg:DefineColor(colC); cg:DefineTexCoord(Vector2(0.1, 0))
-                cg:DefineVertex(p10); cg:DefineNormal(p10.normalized); cg:DefineColor(colC); cg:DefineTexCoord(Vector2(0.1, 0))
-                cg:DefineVertex(p11); cg:DefineNormal(p11.normalized); cg:DefineColor(colC); cg:DefineTexCoord(Vector2(0.1, 0))
-            else
-                cg:DefineVertex(p00); cg:DefineNormal(p00.normalized); cg:DefineColor(colC); cg:DefineTexCoord(Vector2(0.1, 0))
-                cg:DefineVertex(p01); cg:DefineNormal(p01.normalized); cg:DefineColor(colC); cg:DefineTexCoord(Vector2(0.1, 0))
-                cg:DefineVertex(p10); cg:DefineNormal(p10.normalized); cg:DefineColor(colC); cg:DefineTexCoord(Vector2(0.1, 0))
-                cg:DefineVertex(p01); cg:DefineNormal(p01.normalized); cg:DefineColor(colC); cg:DefineTexCoord(Vector2(0.1, 0))
-                cg:DefineVertex(p11); cg:DefineNormal(p11.normalized); cg:DefineColor(colC); cg:DefineTexCoord(Vector2(0.1, 0))
-                cg:DefineVertex(p10); cg:DefineNormal(p10.normalized); cg:DefineColor(colC); cg:DefineTexCoord(Vector2(0.1, 0))
-            end
-        end
-    end
-    cg:Commit()
-
-    local haloRgb = nd.meta and nd.meta.glowRgb or (isJade and { 0.65, 0.88, 0.69 } or { 0.90, 0.79, 0.58 })
-    local haloMat = Gfx.MatAlpha(haloRgb, 0.0, 1.0)
-    haloMat:SetShaderParameter("MatEmissiveColor", Variant(Color(0, 0, 0)))
-    local halo = grp:CreateChild("Halo")
-    halo.scale = Vector3(sh.ax * 0.48, sh.ay * 0.48, sh.az * 0.48)
-    local hcg = halo:CreateComponent("CustomGeometry")
-    hcg:SetNumGeometries(1)
-    hcg:BeginGeometry(0, TRIANGLE_LIST)
-    for i = 0, 7 do
-        local phi0, phi1 = (i / 8) * PI, ((i + 1) / 8) * PI
-        for j = 0, 11 do
-            local th0, th1 = (j / 12) * PI * 2, ((j + 1) / 12) * PI * 2
-            local function spPt(ph, th)
-                return Vector3(sin(ph) * cos(th), cos(ph), sin(ph) * sin(th))
-            end
-            local a, b, c2, d2 = spPt(phi0, th0), spPt(phi1, th0), spPt(phi0, th1), spPt(phi1, th1)
-            hcg:DefineVertex(a); hcg:DefineNormal(a)
-            hcg:DefineVertex(b); hcg:DefineNormal(b)
-            hcg:DefineVertex(c2); hcg:DefineNormal(c2)
-            hcg:DefineVertex(c2); hcg:DefineNormal(c2)
-            hcg:DefineVertex(b); hcg:DefineNormal(b)
-            hcg:DefineVertex(d2); hcg:DefineNormal(d2)
-        end
-    end
-    hcg:Commit()
-    hcg:SetMaterial(haloMat)
-    halo:SetEnabled(false)
-    nd.halo = halo
-    nd.haloMat = haloMat
-    nd.haloRgb = haloRgb
-
-    if nd.meta and nd.meta.tier >= 1 then
-        nd.seep, nd.seepMat = MineFx.BuildSeepGlow(grp, Vector3(0, 0, 0), nd.r, nd.meta.glowRgb)
-    end
-
-    if isJade then
-        cg:SetMaterial(JadeMat.BoulderMaterial(rough))
-    else
-        local rm = RockMat.Create({ scale = 8.0, bump = 0.25, rough = 0.58, sparkle = 1.6 })
-        cg:SetMaterial(rm.opaque)
-        local sp = Species.SPECIES[rough.species]
-        local tipMat = Gfx.MatPBR(sp.tint, 0.05, 0.08)
-        tipMat:SetShaderParameter("MatEmissiveColor", Variant(Color(sp.tint[1] * 0.16, sp.tint[2] * 0.16, sp.tint[3] * 0.16)))
-        local cnt = 3 + (rough.seed % 3)
-        for k = 1, cnt do
-            local tip = grp:CreateChild("Tip" .. k)
-            local tx = sin(k * 2.4 + rough.seed) * 0.68
-            local ty = cos(k * 1.7 + rough.seed * 0.13) * 0.58
-            if sh.notch and tx > 0.1 and ty > 0.1 then tx = -tx end
-            local dir = Vector3(tx, ty, -0.78).normalized
-            tip.position = Vector3(dir.x * sh.ax, dir.y * sh.ay, dir.z * sh.az) * (baseR * 0.72)
-            local q = Quaternion()
-            q:FromRotationTo(Vector3(0, 1, 0), dir)
-            tip.rotation = q * Quaternion(((k % 3) - 1) * 10, k * 37, ((k % 2) * 2 - 1) * 8)
-
-            local tcg = tip:CreateComponent("CustomGeometry")
-            local tr = nd.r * (0.11 + 0.035 * (k % 2))
-            local bodyH = tr * 1.55
-            local peakH = bodyH + tr * 1.05
-            local apex = Vector3(0, peakH, 0)
-            local bot, top = {}, {}
-            for s = 0, 5 do
-                local ang = (s / 6) * PI * 2
-                local cx, cz = cos(ang) * tr, sin(ang) * tr
-                bot[s] = Vector3(cx * 1.08, 0, cz * 1.08)
-                top[s] = Vector3(cx, bodyH, cz)
-            end
-            tcg:SetNumGeometries(1)
-            tcg:BeginGeometry(0, TRIANGLE_LIST)
-            ---@param a Vector3
-            ---@param b Vector3
-            ---@param c Vector3
-            local function pushTri(a, b, c)
-                local e1, e2 = b - a, c - a
-                ---@type Vector3
-                local n = e1:CrossProduct(e2)
-                if n:LengthSquared() < 1e-12 then return end
-                n = n.normalized
-                local cen = (a + b + c) * (1.0 / 3.0)
-                if n:DotProduct(cen - Vector3(0, bodyH * 0.35, 0)) < 0 then
-                    b, c = c, b
-                    n = -n
-                end
-                tcg:DefineVertex(a); tcg:DefineNormal(n)
-                tcg:DefineVertex(b); tcg:DefineNormal(n)
-                tcg:DefineVertex(c); tcg:DefineNormal(n)
-            end
-            for s = 0, 5 do
-                local sn = (s + 1) % 6
-                pushTri(bot[s], top[s], top[sn])
-                pushTri(bot[s], top[sn], bot[sn])
-                pushTri(top[s], apex, top[sn])
-            end
-            tcg:Commit()
-            tcg:SetMaterial(tipMat)
-        end
-    end
-    cg.castShadows = false
-    return grp
 end
 
 local function makeBoxBeam(parent, sx, sy, sz, pos, rotZ, mat)
@@ -268,15 +81,6 @@ local function computeExposure(pos, rad)
         end
     end
     return open / tot
-end
-
-local function openStoneProcess(r)
-    if not r then return end
-    if r.kind == "jade" then
-        App.Goto("jadecut", { rough = r })
-    else
-        App.Goto("strip", { rough = r })
-    end
 end
 
 local function refreshMineButtons()
@@ -388,19 +192,15 @@ end
 
 local function refreshExposures(silent)
     if not S then return end
+    local seepThresh = (S.lampCfg and S.lampCfg.seepExp) or 0.06
     for _, nd in ipairs(S.nodules) do
         if not nd.taken then
             nd.exp = computeExposure(nd.pos, nd.r)
             if nd.node then
                 nd.node:SetEnabled(nd.starterPeek or nd.exp >= 0.04 or nd.found)
             end
-            if nd.seep and nd.exp >= 0.06 and not nd.found then
-                nd.seep:SetEnabled(true)
-            end
             if not nd.found and nd.exp >= 0.32 then
                 nd.found = true
-                if nd.seep then nd.seep:SetEnabled(false) end
-                if nd.halo then nd.halo:SetEnabled(true) end
                 local meta = nd.meta or { tier = 0, glowRgb = { 0.90, 0.79, 0.58 } }
                 if not silent then
                     if meta.tier >= 2 then
@@ -421,6 +221,10 @@ local function refreshExposures(silent)
                     end
                 end
             end
+            if nd.halo then nd.halo:SetEnabled(nd.found and true or false) end
+            if nd.seep then nd.seep:SetEnabled((not nd.found) and (nd.exp >= seepThresh) or false) end
+        elseif nd.node then
+            nd.node:SetEnabled(false)
         end
     end
 
@@ -430,13 +234,8 @@ local function refreshExposures(silent)
             if sp.node then
                 sp.node:SetEnabled(sp.exp >= 0.04 or sp.found)
             end
-            if sp.seep and sp.exp >= 0.06 and not sp.found then
-                sp.seep:SetEnabled(true)
-            end
             if not sp.found and sp.exp >= 0.28 then
                 sp.found = true
-                if sp.seep then sp.seep:SetEnabled(false) end
-                if sp.halo then sp.halo:SetEnabled(true) end
                 if not silent then
                     if sp.kind == "geode" then
                         Audio.Play("reveal")
@@ -453,6 +252,10 @@ local function refreshExposures(silent)
                     S.crackFound = true
                 end
             end
+            if sp.halo then sp.halo:SetEnabled(sp.found and true or false) end
+            if sp.seep then sp.seep:SetEnabled((not sp.found) and (sp.exp >= seepThresh) or false) end
+        elseif sp.node then
+            sp.node:SetEnabled(false)
         end
     end
 end
@@ -560,25 +363,20 @@ local function collectSpecial(sp)
     refreshMineButtons()
 end
 
-local function flushTripStats()
+local function flushTripToWarehouse()
     if not S then return end
     if (S.hauledThisTrip or 0) > 0 then
         Store.state.trips = (Store.state.trips or 0) + 1
         Store.state.stats.mined = (Store.state.stats.mined or 0) + S.hauledThisTrip
         S.hauledThisTrip = 0
-        Store.MarkDirty()
-        Store.Flush()
     end
+    Store.DepositHaulToWarehouse()
+    Store.Flush()
 end
 
-local function openChooseModal()
-    flushTripStats()
-    Backpack.Open({
-        mode = "choose",
-        onOpenStone = openStoneProcess,
-        onCabinet = function() App.Goto("home", {}) end,
-        onChanged = refreshMineButtons,
-    })
+local function finishToWorkshop()
+    flushTripToWarehouse()
+    App.Goto("workshop", { modal = "warehouse" })
 end
 
 ---@param wPos Vector3
@@ -612,7 +410,6 @@ local function strikeAt(wPos, wNorm)
     S.debris:Burst(wPos + wNorm * 0.1, (isCrit and 12 or 6) + min(8, floor(removed * 0.6)), { speed = isCrit and 3.3 or 2.6, up = 2.4, dir = wNorm })
     S.dust:Emit(wPos + wNorm * 0.15, isCrit and 16 or 10, { speed = 0.9, up = 0.25, life = 1.6, dir = wNorm })
 
-    -- 靠近宝物只给金属回响 + 宝石星芒闪点，不飘廉价文字
     local nearRgb = nil
     for _, nd in ipairs(S.nodules) do
         if not nd.taken and (wPos - nd.pos):Length() < nd.r + 0.52 then
@@ -636,7 +433,6 @@ local function strikeAt(wPos, wNorm)
 
     refreshExposures(false)
 
-    -- 第 3 层起岩壁稳固度消耗，归零安全携宝撤离
     local drain = S.stratum.stabDrain or 0
     if drain > 0 then
         S.stability = max(0, S.stability - drain * (isCrit and 1.35 or 1.0))
@@ -647,7 +443,7 @@ local function strikeAt(wPos, wNorm)
             Audio.Play("crumble", 0.95)
             S.debris:Burst(Vector3(0, 1.8, -0.5), 26, { speed = 3.2, up = 1.0 })
             S.dust:Emit(Vector3(0, 0.5, -0.5), 24, { speed = 1.4, up = 0.2, life = 2.0 })
-            S.overlay:TriggerBanner("撤", "岩层塌方 · 安全脱身", "所获珍料已保入行囊", { 0.94, 0.46, 0.36 }, true)
+            S.overlay:TriggerBanner("撤", "岩层塌方 · 安全脱身", "所获珍料已送入仓库", { 0.94, 0.46, 0.36 }, true)
             refreshMineButtons()
             return
         end
@@ -671,208 +467,41 @@ buildFloor = function(floorNum)
     if S.field then S.field:Destroy(); S.field = nil end
     if S.floorRoot then S.floorRoot:Remove(); S.floorRoot = nil end
 
+    local rareBonus = Config.MineRareBonus(Store.state)
+    local job = MinePreload.TakeFloor(floorNum, S.root, rareBonus)
     S.floor = floorNum
-    S.stratum = MineData.GetStratum(floorNum)
+    S.stratum = (job and job.stratum) or MineData.GetStratum(floorNum)
     S.stability = 100
     S.floorHits = 0
     S.floorCollected = 0
     S.crackFound = false
     S.collapsing = false
     S.collapseTimer = 0
-    S.nodules = {}
-    S.specials = {}
-    S.floorRoot = S.root:CreateChild("Floor" .. tostring(floorNum))
-    S.seed = (S.baseSeed + floorNum * 313) % 1000
+    S.floorRoot = job and job.floorRoot
+    S.field = job and job.field
+    S.nodules = (job and job.nodules) or {}
+    S.specials = (job and job.specials) or {}
 
     local st = S.stratum
+    local lamp = S.lampCfg or Config.MineHeadlamp(Store.state)
     Gfx.SetBgColor(st.bgColor[1], st.bgColor[2], st.bgColor[3])
-    if S.headLight then
-        S.headLight.color = Color(st.lampColor[1], st.lampColor[2], st.lampColor[3])
+    if Gfx.zone then
+        local amb = 0.095 * lamp.ambientMul
+        Gfx.zone.ambientColor = Color(amb, amb * 0.96, amb * 0.98)
     end
+    if Gfx.keyLight then Gfx.keyLight.brightness = lamp.keyI end
     if Gfx.rimLight then
+        Gfx.rimLight.brightness = lamp.rimI
         Gfx.rimLight.color = Color(st.rimColor[1], st.rimColor[2], st.rimColor[3])
     end
-
-    local placed = {}
-    local function tryPlace(xMin, xMax, yMin, yMax, r, depthMin, depthMax, pad, mustPlace)
-        for attempt = 1, (mustPlace and 90 or 45) do
-            local useFull = mustPlace and attempt > 45
-            local ax0 = useFull and -1.28 or xMin
-            local ax1 = useFull and 1.28 or xMax
-            local ay0 = useFull and -2.05 or yMin
-            local ay1 = useFull and 2.05 or yMax
-            local usePad = useFull and 0.10 or (pad or 0.34)
-            local x = ax0 + math.random() * (ax1 - ax0)
-            local y = ay0 + math.random() * (ay1 - ay0)
-            local depth = depthMin + math.random() * (depthMax - depthMin)
-            local pos = Vector3(x, y, min(1.02, surfZ(x, y) + r + depth))
-            local ok = true
-            for _, q in ipairs(placed) do
-                if (q.pos - pos):Length() <= q.r + r + usePad then
-                    ok = false
-                    break
-                end
-            end
-            if ok then
-                placed[#placed + 1] = { pos = pos, r = r }
-                return pos
-            end
-        end
-        if mustPlace then
-            local x = (xMin + xMax) * 0.5
-            local y = (yMin + yMax) * 0.5
-            local pos = Vector3(x, y, min(1.02, surfZ(x, y) + r + depthMin))
-            placed[#placed + 1] = { pos = pos, r = r }
-            return pos
-        end
-        return nil
+    if S.headLight then
+        S.headLight.color = Color(st.lampColor[1], st.lampColor[2], st.lampColor[3])
+        S.headLight.brightness = lamp.brightness
+        S.headLight.fov = lamp.fov
+        S.headLight.range = lamp.range
     end
 
-    local rareBonus = Config.MineRareBonus(Store.state)
-    for i = 1, 5 do
-        local r = 0.36 + math.random() * 0.11
-        local pos
-        if floorNum == 1 and i == 1 then
-            pos = tryPlace(-0.55, 0.55, -0.2, 0.8, r, 0.02, 0.04, 0.35)
-        else
-            pos = tryPlace(-1.25, 1.25, -2.0, 2.0, r, 0.22, 0.56, 0.34)
-        end
-        if pos then
-            local rs = ((S.baseSeed * 31 + floorNum * 1301 + i * 7919) % 99991) + 1
-            local rough = MineData.MakeFloorRough(rs, floorNum, rareBonus)
-            local nr = Pack.NoduleRadius(rough)
-            local meta = MineData.ClassifyRough(rough)
-            S.nodules[#S.nodules + 1] = {
-                pos = pos,
-                r = nr,
-                rough = rough,
-                meta = meta,
-                starterPeek = (floorNum == 1 and i == 1),
-                exp = 0,
-                found = false,
-                taken = false,
-            }
-        end
-    end
-
-    local function addSpecial(kind, rad, pos, extra)
-        if not pos then return end
-        local built
-        local seedVal = (S.baseSeed + floorNum * 173 + #S.specials * 59)
-        if kind == "supply" then
-            built = MineFx.BuildSupplyFlask(S.floorRoot, pos, seedVal)
-        elseif kind == "gold" then
-            built = MineFx.BuildGoldNugget(S.floorRoot, pos, seedVal)
-        elseif kind == "blast" then
-            built = MineFx.BuildBlastCrystal(S.floorRoot, pos, seedVal)
-        elseif kind == "geode" then
-            built = MineFx.BuildGeodeCluster(S.floorRoot, pos, extra.glowRgb, seedVal)
-        elseif kind == "crack" then
-            built = MineFx.BuildDescentCrack(S.floorRoot, pos)
-        end
-        if not built then return end
-        local sp = {
-            kind = kind,
-            pos = pos,
-            r = rad,
-            node = built.node,
-            halo = built.halo,
-            haloMat = built.haloMat,
-            seep = built.seep,
-            seepMat = built.seepMat,
-            glowRgb = built.glowRgb,
-            goldAmt = extra and extra.goldAmt or 0,
-            exp = 0,
-            found = false,
-            taken = false,
-        }
-        S.specials[#S.specials + 1] = sp
-    end
-
-    addSpecial("supply", 0.30, tryPlace(-1.2, 1.2, -1.6, 1.8, 0.30, 0.22, 0.42, 0.24, true), {})
-    local goldCount = (floorNum >= 4 and math.random() < 0.5) and 2 or 1
-    for gi = 1, goldCount do
-        local gAmt = math.random(st.goldMin, st.goldMax)
-        addSpecial("gold", 0.28, tryPlace(-1.25, 1.25, -1.9, 1.9, 0.28, 0.24, 0.46, 0.24, gi == 1), { goldAmt = gAmt })
-    end
-    local spawnGeode = math.random() < st.geodeChance or (floorNum >= 3 and not S.seenGeodeYet)
-    if spawnGeode then
-        S.seenGeodeYet = true
-        local gPos = tryPlace(-1.05, 1.05, -1.3, 1.5, 0.44, 0.28, 0.54, 0.26, true)
-        if gPos then
-            local gSample = MineData.MakeFloorRough(S.baseSeed + floorNum * 991, floorNum + 1, rareBonus, { minTier = 2 })
-            addSpecial("geode", 0.44, gPos, { glowRgb = MineData.RoughGlowRgb(gSample) })
-        end
-    end
-    if math.random() < 0.45 then
-        addSpecial("blast", 0.30, tryPlace(-1.15, 1.15, -1.5, 1.5, 0.30, 0.22, 0.40, 0.24, false), {})
-    end
-    local cX = (math.random() < 0.5 and -1 or 1) * (0.45 + math.random() * 0.65)
-    addSpecial("crack", 0.36, tryPlace(cX - 0.35, cX + 0.35, -2.0, -0.7, 0.36, 0.20, 0.36, 0.22, true), {})
-
-    local veinSources = {}
-    for _, nd in ipairs(S.nodules) do
-        if nd.meta and nd.meta.tier >= 1 then
-            veinSources[#veinSources + 1] = { pos = nd.pos, r2 = (nd.r * 2.1) ^ 2 }
-        end
-    end
-    for _, sp in ipairs(S.specials) do
-        if sp.kind == "geode" or sp.kind == "gold" then
-            veinSources[#veinSources + 1] = { pos = sp.pos, r2 = (sp.r * 2.0) ^ 2 }
-        end
-    end
-
-    local field = Field.new(32, 44, 18, 0.19, -2.95, -4.08, -1.45)
-    field:Fill(function(x, y, z)
-        local d = (z - surfZ(x, y)) * 2.0 + 0.28 * Field.Fbm(x * 0.9, y * 0.9, z * 0.9, 3, S.seed)
-        if y < -3.05 then
-            d = min(d, (-3.05 - y) * 2.0 + (z - (surfZ(x, y) - 0.8)))
-        end
-        for _, nd in ipairs(S.nodules) do
-            local dist = (Vector3(x, y, z) - nd.pos):Length()
-            if dist < nd.r * 1.5 then
-                d = min(d, (dist - nd.r * 1.02) * 3.0)
-            end
-        end
-        for _, sp in ipairs(S.specials) do
-            local dist = (Vector3(x, y, z) - sp.pos):Length()
-            if dist < sp.r * 1.4 then
-                d = min(d, (dist - sp.r * 1.0) * 3.0)
-            end
-        end
-        local mv = 0
-        for _, vs in ipairs(veinSources) do
-            local dx, dy, dz = x - vs.pos.x, y - vs.pos.y, z - vs.pos.z
-            if dx * dx + dy * dy + dz * dz < vs.r2 then
-                mv = 4
-                break
-            end
-        end
-        if mv == 0 then
-            local v = Field.Fbm(x * 0.3 + 3.1, y * 0.3, z * 0.3, 3, S.seed + 5)
-            if abs(v) < 0.018 then mv = 1
-            elseif Field.Fbm(x * 0.5, y * 0.5, z * 0.5, 2, S.seed + 8) > 0.35 then mv = 2
-            elseif sin(y * 1.1 + Field.Fbm(x * 0.3, y * 0.3, z * 0.3, 2, S.seed) * 3) > 0.88 then mv = 3
-            end
-        end
-        return d, mv, 0.82
-    end)
-
-    local wallMat = RockMat.Create({ scale = 3.4, bump = 0.52, rough = 0.78, wetDarken = 0.52, sparkle = 0.55 })
-    local wColors = st.wallColors
-    field:Attach(S.floorRoot, wallMat.opaque, function(x, y, z, mid)
-        local c = wColors[mid] or wColors[0]
-        local k = 0.82 + 0.28 * Field.VNoise(x * 2.1, y * 2.1, z * 2.1, 4)
-        local dark = y < -3.0 and 0.6 or 1.0
-        return c[1] * k * dark, c[2] * k * dark, c[3] * k * dark
-    end, function() return 0.85 end, 0.80, nil, false)
-    S.field = field
-
-    for _, nd in ipairs(S.nodules) do
-        nd.node = buildNoduleMesh(S.floorRoot, nd)
-    end
     refreshExposures(true)
-
     S.hintMain = ""
     S.hintWarn = false
     refreshMineButtons()
@@ -882,7 +511,7 @@ function M.Build()
     local topbar = Kit.Topbar {
         backText = "大厅",
         onBack = function()
-            flushTripStats()
+            flushTripToWarehouse()
             App.Goto("home", {})
         end,
     }
@@ -917,28 +546,27 @@ function M.Build()
     }
 
     doneBtn = Kit.Btn {
-        text = "收工开石",
+        text = "收工入仓",
         variant = "primary",
         width = 102,
         height = 46,
         paddingHorizontal = 4,
         fontSize = 13,
         disabled = true,
-        onClick = openChooseModal,
+        onClick = finishToWorkshop,
     }
 
     local canvas = Kit.Canvas {
         onDraw = function(vg, _, _, w, h)
             if not S then return end
             if nvgRadialGradient and nvgFillPaint then
-                local pnt = nvgRadialGradient(vg, w * 0.5, h * 0.48, min(w, h) * 0.32, max(w, h) * 0.72, nvgRGBA(0, 0, 0, 0), nvgRGBA(4, 3, 3, 175))
+                local pnt = nvgRadialGradient(vg, w * 0.5, h * 0.48, min(w, h) * 0.36, max(w, h) * 0.76, nvgRGBA(0, 0, 0, 0), nvgRGBA(4, 3, 3, 145))
                 nvgBeginPath(vg)
                 nvgRect(vg, 0, 0, w, h)
                 nvgFillPaint(vg, pnt)
                 nvgFill(vg)
             end
 
-            -- 顶部地层与体力铭牌
             local pw = min(w - 28, 266)
             Draw.PlaqueBox(vg, w * 0.5 - pw * 0.5, 54, pw, 66, 10)
             local stName = S.stratum and S.stratum.name or "浅岩砾层"
@@ -966,11 +594,11 @@ function M.Build()
                 Draw.Text(vg, w * 0.5, 106, string.format("体力 %d / %d", floor(S.stamina), floor(S.maxStamina)), 11.5, C.text2, "c", "m", "sans", "bold")
             end
 
-            -- 仅在危急状态显示 4 字短警报，平时底部保持干净留白
             if S.hintMain and S.hintMain ~= "" then
                 Draw.Hint(vg, w * 0.5, h - 146, S.hintMain, nil, S.hintWarn, 1.0)
             end
 
+            -- 方案二翡翠玉润迷你矿囊缩略图（单线分割）
             local cols, rows = Config.BackpackGrid(Store.state)
             local haul = Store.state.haul or {}
             local cs = min(9, floor(46 / rows))
@@ -978,7 +606,7 @@ function M.Build()
             local gx0 = floor(w * 0.5 - gw * 0.5)
             local gy0 = h - 78 - gh - 6
             S.miniBagRect = { x = gx0 - 6, y = gy0 - 4, w = gw + 12, h = gh + 8 }
-            Draw.RoundRect(vg, gx0 - 5, gy0 - 4, gw + 10, gh + 8, 6, nvgRGBA(20, 15, 12, 215), nvgRGBA(168, 134, 86, 110), 1)
+            Draw.RoundRect(vg, gx0 - 5, gy0 - 4, gw + 10, gh + 8, 6, nvgRGBA(16, 22, 20, 232), nvgRGBA(223, 193, 134, 150), 1.1)
             for r = 0, rows - 1 do
                 for c = 0, cols - 1 do
                     local occ = Pack.ItemAtCell(haul, c, r) ~= nil
@@ -989,7 +617,7 @@ function M.Build()
                         cs - 2,
                         cs - 2,
                         1.5,
-                        occ and Theme.Nvg(C.gold, 220) or nvgRGBA(45, 36, 30, 180)
+                        occ and Theme.Nvg(C.gold, 225) or nvgRGBA(32, 42, 38, 195)
                     )
                 end
             end
@@ -1071,26 +699,26 @@ function M.Build()
 end
 
 function M.Enter()
+    Gfx.Set3DActive(true)
+    -- 每次下矿从空矿囊 0/16 出发，残留石料先收入工坊仓库
+    Store.DepositHaulToWarehouse()
+    Store.state.haul = {}
+
     local root = Gfx.scene:CreateChild("MineStage")
-    local baseSeed = (os.time() * 97 + math.random(1, 999)) % 99999
     local maxStam = Config.MineStamina(Store.state)
-    local cols, rows = Config.BackpackGrid(Store.state)
-    Store.state.haul = Store.state.haul or {}
-    Pack.EnsurePacked(Store.state.haul, cols, rows)
+    local lampCfg = Config.MineHeadlamp(Store.state)
 
     S = {
         root = root,
         floorRoot = nil,
-        baseSeed = baseSeed,
-        seed = baseSeed % 1000,
         carveSeed = 1,
         floor = 1,
         stratum = MineData.GetStratum(1),
+        lampCfg = lampCfg,
         stability = 100,
         floorHits = 0,
         floorCollected = 0,
         crackFound = false,
-        seenGeodeYet = false,
         geodesOpened = 0,
         goldEarned = 0,
         collapsing = false,
@@ -1115,20 +743,21 @@ function M.Enter()
 
     Gfx.SetBloom(0.45, 1.20, 4.0)
     if Gfx.zone then
-        Gfx.zone.ambientColor = Color(0.032, 0.036, 0.046)
-        Gfx.zone.fogStart = 10
-        Gfx.zone.fogEnd = 24
+        local amb = 0.095 * lampCfg.ambientMul
+        Gfx.zone.ambientColor = Color(amb, amb * 0.96, amb * 0.98)
+        Gfx.zone.fogStart = 12
+        Gfx.zone.fogEnd = 28
     end
     if Gfx.cameraNode and Gfx.camera then
         Gfx.cameraNode.position = Vector3(0, 0.1, -9.2)
         Gfx.cameraNode:LookAt(Vector3(0, -0.1, 0))
         Gfx.camera.fov = 48.0
     end
-    if Gfx.keyLight then Gfx.keyLight.brightness = 0.04 end
+    if Gfx.keyLight then Gfx.keyLight.brightness = lampCfg.keyI end
     if Gfx.rimNode and Gfx.rimLight then
         Gfx.rimNode.position = Vector3(-3.0, -2.0, -5.0)
         Gfx.rimNode:LookAt(Vector3(0, 0, 0))
-        Gfx.rimLight.brightness = 0.30
+        Gfx.rimLight.brightness = lampCfg.rimI
     end
 
     local headNode = root:CreateChild("Headlamp")
@@ -1137,9 +766,9 @@ function M.Enter()
     local headLight = headNode:CreateComponent("Light")
     headLight.lightType = LIGHT_SPOT
     headLight.color = Color(1.0, 0.94, 0.84)
-    headLight.brightness = 4.6
-    headLight.range = 24.0
-    headLight.fov = 44.0
+    headLight.brightness = lampCfg.brightness
+    headLight.range = lampCfg.range
+    headLight.fov = lampCfg.fov
     headLight.castShadows = false
     S.headNode = headNode
     S.headLight = headLight
@@ -1195,6 +824,10 @@ end
 
 function M.Update(dt)
     if not S then return end
+    if Backpack.IsOpen() then
+        if S.overlay then S.overlay:Update(dt) end
+        return
+    end
     if S.hitstop > 0 then
         S.hitstop = max(0, S.hitstop - dt)
         if S.overlay then S.overlay:Update(dt) end
@@ -1211,7 +844,7 @@ function M.Update(dt)
         S.collapseTimer = S.collapseTimer - dt
         if S.collapseTimer <= 0 then
             S.collapsing = false
-            openChooseModal()
+            finishToWorkshop()
             return
         end
     end
@@ -1224,7 +857,6 @@ function M.Update(dt)
         S.lantern.brightness = 4.0 + sin(S.t * 11) * 0.32 + (math.random() - 0.5) * 0.35
     end
 
-    -- 已露出珍品/奇遇每隔 1.2~2.4s 触发一次极克制晶芒闪点
     S.glintTimer = (S.glintTimer or 1.5) - dt
     if S.glintTimer <= 0 then
         S.glintTimer = 1.2 + math.random() * 1.2
@@ -1292,6 +924,9 @@ end
 function M.Exit()
     Kit.SetToastY(98)
     Audio.Loop("cave", 0)
+    if Backpack.IsOpen() then Backpack.Close() end
+    flushTripToWarehouse()
+    MinePreload.ResetForNextTrip()
     if Gfx.keyLight then Gfx.keyLight.brightness = 1.6 end
     if Gfx.rimLight then
         Gfx.rimLight.brightness = 0.85

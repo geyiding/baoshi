@@ -176,15 +176,13 @@ function M.Build()
         visible = false,
         children = {
             actionBtn("塞宝石料", function()
-                local s = (os.time() * 31 + #Store.state.haul) % 90000 + 11
-                Store.state.haul[#Store.state.haul + 1] = Rough.MakeRough(s, { force = "ruby" })
-                Store.MarkDirty()
-            end, "已放入红宝石毛料"),
+                local s = (os.time() * 31 + #(Store.state.warehouse or {})) % 90000 + 11
+                Store.AddWarehouseRough(Rough.MakeRough(s, { force = "ruby" }))
+            end, "已放入工坊仓库"),
             actionBtn("塞翡翠料", function()
-                local s = (os.time() * 17 + #Store.state.haul) % 90000 + 23
-                Store.state.haul[#Store.state.haul + 1] = JadeData.MakeJadeRough(s)
-                Store.MarkDirty()
-            end, "已放入翡翠原石"),
+                local s = (os.time() * 17 + #(Store.state.warehouse or {})) % 90000 + 23
+                Store.AddWarehouseRough(JadeData.MakeJadeRough(s))
+            end, "已放入工坊仓库"),
             actionBtn("赠臻品蓝宝", function()
                 Store.AddPiece({
                     kind = "gem", species = "sapphire", cut = "round", sat = 1.05, clarity = 0.02,
