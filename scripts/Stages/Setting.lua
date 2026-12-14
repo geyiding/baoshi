@@ -208,8 +208,8 @@ end
 
 function M.Build()
     local topbar = Kit.Topbar {
-        backText = "返回",
-        onBack = function() App.Goto("cabinet", {}) end,
+        backText = "工坊",
+        onBack = function() App.Goto("workshop", {}) end,
     }
 
     local function makeChip(cat, val, label)
@@ -231,17 +231,14 @@ function M.Build()
         return b
     end
 
-    choosePanel = UI.Panel {
+    choosePanel = Kit.SkinPanel {
+        skin = "card",
         position = "absolute",
         left = 14,
         right = 14,
         bottom = 78,
-        padding = 10,
+        padding = 12,
         gap = 6,
-        backgroundColor = { 22, 17, 14, 232 },
-        borderRadius = 12,
-        borderWidth = 1,
-        borderColor = C.line2,
         pointerEvents = "auto",
         children = {
             UI.Panel { width = "100%", flexDirection = "row", gap = 6, children = { makeChip("kind", "ring", "戒指"), makeChip("kind", "pendant", "吊坠"), makeChip("prongs", 4, "四爪"), makeChip("prongs", 6, "六爪") } },

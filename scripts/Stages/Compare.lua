@@ -229,8 +229,8 @@ end
 
 function M.Build()
     local topbar = Kit.Topbar {
-        backText = "展柜",
-        onBack = function() App.Goto("cabinet", {}) end,
+        backText = "大厅",
+        onBack = function() App.Goto("home", {}) end,
     }
 
     catGemBtn = Kit.Btn {

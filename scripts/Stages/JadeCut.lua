@@ -240,8 +240,8 @@ end
 
 function M.Build()
     local topbar = Kit.Topbar {
-        backText = "展柜",
-        onBack = function() App.Goto("cabinet", {}) end,
+        backText = "工坊",
+        onBack = function() App.Goto("workshop", {}) end,
     }
 
     local function toolBtn(id, label, onTap)

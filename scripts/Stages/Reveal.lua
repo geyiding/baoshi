@@ -55,8 +55,8 @@ end
 
 function M.Build()
     local topbar = Kit.Topbar {
-        backText = "展柜",
-        onBack = function() App.Goto("cabinet", {}) end,
+        backText = "大厅",
+        onBack = function() App.Goto("home", {}) end,
     }
 
     prevPieceBtn = Kit.Btn {
@@ -138,7 +138,7 @@ function M.Build()
             Audio.Play("coin")
             Kit.RefreshChrome()
             Kit.ShowToast(string.format("售得 %d 金", price))
-            App.Goto("cabinet", {})
+            App.Goto("home", {})
         end,
     }
 

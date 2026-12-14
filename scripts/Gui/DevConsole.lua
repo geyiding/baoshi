@@ -146,7 +146,8 @@ function M.Build()
     }
 
     local stageJump = {
-        { "展柜", "cabinet" }, { "下矿", "mine" }, { "开石", "strip" }, { "设计", "plan" },
+        { "大厅", "home" }, { "工坊", "workshop" }, { "展柜", "cabinet" }, { "图鉴", "codex" },
+        { "下矿", "mine" }, { "开石", "strip" }, { "设计", "plan" },
         { "刻面", "facet" }, { "抛光", "polish" }, { "镶嵌", "setting" }, { "切玉", "jadecut" },
         { "取料", "jadeplan" }, { "成型", "jadeshape" }, { "揭晓", "reveal" }, { "品相", "compare" },
         { "经营", "market" },
@@ -204,7 +205,7 @@ function M.Build()
             actionBtn("强制存本地", function() Store.SaveLocal(false) end, "本地已保存"),
             actionBtn("强制存云端", function() Store.SaveCloud("admin") end, "已发起云保存"),
             actionBtn("模拟云错框", function() M.Toggle(); Modals.ShowCloudError() end),
-            actionBtn("清空重开", function() Store.Reset(); App.Goto("cabinet", {}, true) end, "已清档重开"),
+            actionBtn("清空重开", function() Store.Reset(); App.Goto("home", {}, true) end, "已清档重开"),
         },
     }
 

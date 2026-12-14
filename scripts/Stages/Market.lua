@@ -1,11 +1,11 @@
--- 2D 经营总览：原石摊 / 客户委托 / 逢七拍卖 / 工坊升级 / 宝石翡翠图鉴
+-- 经营前厅（纯 2D 第一人称接待桌）：客人委托 / 逢七夜市拍卖
 local UI = require("urhox-libs/UI")
 local Theme = require("Gui/Theme")
+local Draw = require("Gui/Draw")
 local Kit = require("Gui/Kit")
+local PieceIcon2D = require("Gui/PieceIcon2D")
 local Store = require("Core/Store")
-local Config = require("Config")
 local Economy = require("Core/Economy")
-local JadeData = require("Data/JadeData")
 local Judge = require("Core/Judge")
 local Audio = require("Core/Audio")
 local Gfx = require("Core/Gfx")
@@ -14,42 +14,66 @@ local App = require("App")
 local M = {}
 local C = Theme.C
 
-local floor, max, min, ceil = math.floor, math.max, math.min, math.ceil
+local floor, max, min = math.floor, math.max, math.min
 
-local UPGRADE_ORDER = { "backpack", "faceting", "stripping", "saw", "setting", "cabinet", "license" }
-local TAB_NAMES = { "原石", "委托", "拍卖", "工坊", "图鉴" }
+-- 6 家主顾角色立绘配置（原生透明半身像）
+local CLIENT_PROFILES = {
+    ["街口银楼"] = { id = "silver_merchant", role = "银楼掌柜", portrait = "Textures/Clients/silver_merchant.png" },
+    ["南市玉器行"] = { id = "jade_boss", role = "玉器行东", portrait = "Textures/Clients/jade_boss.png" },
+    ["林家绣楼"] = { id = "embroidery_lady", role = "绣楼东家", portrait = "Textures/Clients/embroidery_lady.png" },
+    ["沈氏婚庆"] = { id = "noble_madam", role = "大宅贵妇", portrait = "Textures/Clients/noble_madam.png" },
+    ["茶馆古玩客"] = { id = "tea_scholar", role = "古玩雅士", portrait = "Textures/Clients/tea_scholar.png" },
+    ["城东藏家"] = { id = "eastern_collector", role = "名流藏家", portrait = "Textures/Clients/eastern_collector.png" },
+}
+
+local TAB_NAMES = { "客人委托", "夜市拍卖" }
 
 ---@type table|nil
-local page, statusLbl, dayBtn, pickMask
----@type table[]
-local tabBtns = {}
----@type table[]
-local tabPanels = {}
+local page, orderTabBtn, aucTabBtn, aucDot, pickMask
+---@type table|nil
+local dockOrdIdxLbl, dockSubLbl, dockPrimaryBtn, dockSecondaryBtn, dockNextBtn
+---@type table|nil
+local orderDock, auctionDock, aucBuyBtn, aucSellBtn, aucSkipBtn, aucLogLbl
 ---@type table[]
 local pickRows = {}
 
--- 各页动态控件引用
-local stallCards = {}
-local orderCards = {}
-local aucStateLbl, aucLotTitle, aucLotSub, aucLotBtn, aucConsignBtn, aucLogLbl, aucSkipBtn
-local upgCards = {}
-local upgPageLbl, upgPrevBtn, upgNextBtn
-local codexStatLbl, codexPageLbl, codexPrevBtn, codexNextBtn, codexGemBtn, codexJadeBtn
-local codexCards = {}
-
 local st = {
     tab = 1,
-    upgPage = 1,
-    codexCat = "gem",
-    codexPage = 1,
-    pickMode = nil,
-    pickOrdIdx = nil,
+    ordIdx = 1,
     lastAucLogs = {},
+    onPick = nil,
 }
 
 local refreshAll
 
-local function openPiecePicker(title, candidates, onPick)
+local function orderPieceSpec(ord)
+    if not ord then return nil end
+    if ord.kind == "jade" then
+        local sk = ord.stone or "jade"
+        local defHue = sk == "tianhuang" and "juhuang" or (sk == "jixue" and "dahong" or (sk == "hetian" and "yangzhi" or "green"))
+        return {
+            kind = "jade",
+            stone = sk,
+            product = ord.product or "buckle",
+            hue = defHue,
+            zhong = 0.78,
+            green = 0.80,
+            grade = ord.minGrade or 2,
+        }
+    else
+        return {
+            kind = "gem",
+            species = ord.species or "amethyst",
+            cut = ord.cut or "round",
+            mount = ord.mount or "ring",
+            metal = ord.metal or "gold",
+            sat = 1.0,
+            grade = ord.minGrade or 2,
+        }
+    end
+end
+
+local function openPiecePicker(candidates, onPick)
     st.onPick = onPick
     for i = 1, 6 do
         local row = pickRows[i]
@@ -67,100 +91,73 @@ local function openPiecePicker(title, candidates, onPick)
         end
     end
     if #candidates == 0 then
-        Kit.ShowToast("展柜中暂无可交付藏品", true)
+        Kit.ShowToast("展柜暂无可交付藏品", true)
         return
     end
     pickMask:SetVisible(true)
 end
 
-local function switchTab(idx)
-    st.tab = idx
-    for i, b in ipairs(tabBtns) do
-        b:SetStyle({ borderColor = i == idx and C.gold or C.line2 })
-    end
-    for i, p in ipairs(tabPanels) do
-        p:SetVisible(i == idx)
-    end
-    if refreshAll then refreshAll() end
-end
-
-local function refreshStatus()
-    local rank, nextR = Economy.GetRank(Store.state.fame)
-    local nextStr = nextR and string.format(" · 距%s还差%d", nextR.name, max(0, nextR.minFame - (Store.state.fame or 0))) or " · 已登顶"
-    statusLbl:SetText(string.format("第 %d 天 · %s%s", Store.state.day or 1, rank.name, nextStr))
-end
-
-local function refreshMarketTab()
-    Economy.EnsureDaily()
-    local mkt = Store.state.market or {}
-    for i = 1, 3 do
-        local card = stallCards[i]
-        local r = mkt[i]
-        if card then
-            if r then
-                local rind = (JadeData.RINDS[r.rind] or JadeData.RINDS.huangsha).name
-                local sName = JadeData.StoneName(r.stone)
-                local clue = r.rescue and "摊主让给学徒试手" or ((r.songhua and "带色花" or "") .. (r.mang and " 见皮脉" or ""))
-                if clue == "" then clue = "皮壳紧致，未见明示" end
-                card.title:SetText(r.rescue and "学徒试手料" or (sName .. "毛料 · " .. rind))
-                card.sub:SetText(clue)
-                local cost = floor(r.ask or 0)
-                if r.bought then
-                    card.btn:SetText("已开切")
-                    card.btn:SetDisabled(true)
-                else
-                    card.btn:SetText(cost <= 0 and "免费取料" or string.format("买下 %d金", cost))
-                    card.btn:SetDisabled((Store.state.money or 0) < cost)
-                end
-                card.root:SetVisible(true)
-            else
-                card.root:SetVisible(false)
-            end
+local function deliverCurrentOrder()
+    local orders = Store.state.orders or {}
+    local ord = orders[st.ordIdx]
+    if not ord then return end
+    local cands = Economy.FindMatchingPieces(ord)
+    if #cands == 1 then
+        local ok, rew, fg = Economy.DeliverOrder(st.ordIdx, cands[1].id)
+        if ok then
+            Audio.Play("coin")
+            refreshAll()
+            Kit.ShowToast(string.format("成交 +%d金 +%d声望", rew, fg))
         end
+    elseif #cands > 1 then
+        openPiecePicker(cands, function(p)
+            local ok, rew, fg = Economy.DeliverOrder(st.ordIdx, p.id)
+            if ok then
+                Audio.Play("coin")
+                refreshAll()
+                Kit.ShowToast(string.format("成交 +%d金 +%d声望", rew, fg))
+            end
+        end)
     end
 end
 
-local function refreshOrdersTab()
+local function refreshOrderDock()
     Economy.EnsureDaily()
     local orders = Store.state.orders or {}
-    for i = 1, 3 do
-        local card = orderCards[i]
-        local ord = orders[i]
-        if card and ord then
-            card.title:SetText(string.format("%s · %s", ord.client, ord.title))
-            card.sub:SetText(string.format("赏金 %d 金 · +%d 声望", ord.reward or 0, ord.fame or 10))
-            local matches = Economy.FindMatchingPieces(ord)
-            if #matches > 0 then
-                card.btn:SetText(string.format("交付(%d)", #matches))
-                card.btn:SetDisabled(false)
-            else
-                card.btn:SetText("暂无匹配")
-                card.btn:SetDisabled(true)
-            end
-        end
+    local count = max(1, #orders)
+    st.ordIdx = max(1, min(count, st.ordIdx or 1))
+    local ord = orders[st.ordIdx]
+    if not ord then return end
+    dockOrdIdxLbl:SetText(string.format("来客 %d/%d · %s", st.ordIdx, count, ord.title))
+    local matches = Economy.FindMatchingPieces(ord)
+    local matchStr = #matches > 0 and string.format("可交 %d 件", #matches) or "暂无成件"
+    dockSubLbl:SetText(string.format("赏金 %d金 · +%d声望 · %s", ord.reward or 0, ord.fame or 10, matchStr))
+
+    if #matches > 0 then
+        dockPrimaryBtn:SetText(string.format("交付(%d)", #matches))
+        dockPrimaryBtn:SetVisible(true)
+        dockSecondaryBtn:SetVisible(false)
+        dockNextBtn:SetVisible(true)
+    else
+        dockPrimaryBtn:SetVisible(false)
+        dockSecondaryBtn:SetVisible(true)
+        dockNextBtn:SetVisible(true)
     end
 end
 
-local function refreshAuctionTab()
+local function refreshAuctionDock()
     local isDay = Economy.IsAuctionDay()
     if isDay then
         local auc = Economy.EnsureAuction()
-        aucStateLbl:SetText(string.format("第 %d 天夜市开拍中", Store.state.day or 7))
-        aucLotTitle:SetText(auc.lot and auc.lot.title or "稀罕原石")
         local cost = auc.lot and floor(auc.lot.price or 2400) or 2400
-        aucLotSub:SetText(string.format("拍场一口价 %d 金", cost))
-        aucLotBtn:SetText(auc.bought and "已拍得" or string.format("拍下 %d金", cost))
-        aucLotBtn:SetDisabled(auc.bought or (Store.state.money or 0) < cost)
-        aucLotBtn:SetVisible(true)
-        aucConsignBtn:SetVisible(true)
+        aucBuyBtn:SetText(auc.bought and "已拍得" or string.format("拍下 %d金", cost))
+        aucBuyBtn:SetDisabled(auc.bought or (Store.state.money or 0) < cost)
+        aucBuyBtn:SetVisible(true)
+        aucSellBtn:SetVisible(true)
         aucSkipBtn:SetVisible(false)
     else
-        local rem = Economy.DaysToAuction()
-        aucStateLbl:SetText(string.format("每周日开拍 · 距开拍剩 %d 天", rem))
-        aucLotTitle:SetText("拍卖会尚未开场")
-        aucLotSub:SetText("先备好珍品与高档珠宝再上拍")
-        aucLotBtn:SetVisible(false)
-        aucConsignBtn:SetVisible(false)
+        aucBuyBtn:SetVisible(false)
+        aucSellBtn:SetVisible(false)
         aucSkipBtn:SetVisible(true)
     end
     if #st.lastAucLogs > 0 then
@@ -171,102 +168,63 @@ local function refreshAuctionTab()
     end
 end
 
-local function refreshUpgradesTab()
-    local totalPages = ceil(#UPGRADE_ORDER / 3)
-    st.upgPage = max(1, min(totalPages, st.upgPage))
-    local startIdx = (st.upgPage - 1) * 3
-    for slot = 1, 3 do
-        local key = UPGRADE_ORDER[startIdx + slot]
-        local card = upgCards[slot]
-        if card and key then
-            local u = Config.UPGRADES[key]
-            local lv = floor(Config.UpgradeLevel(Store.state, key))
-            card.title:SetText(string.format("%s  Lv.%d/%d", u.name, lv, u.max))
-            local nextLv = min(u.max, lv + 1)
-            local eff = u.descs[nextLv] or "已达极境"
-            local maxEff = u.descs[u.max] or ""
-            card.sub:SetText(lv >= u.max and ("满级：" .. maxEff) or ("下级：" .. eff))
-            if lv >= u.max then
-                card.btn:SetText("已满级")
-                card.btn:SetDisabled(true)
-            else
-                local cost = u.costs[lv + 1] or 0
-                card.btn:SetText(string.format("升级 %d金", cost))
-                card.btn:SetDisabled((Store.state.money or 0) < cost)
-            end
-            card.key = key
-            card.root:SetVisible(true)
-        elseif card then
-            card.root:SetVisible(false)
-        end
-    end
-    upgPageLbl:SetText(string.format("%d / %d 页", st.upgPage, totalPages))
-    upgPrevBtn:SetDisabled(st.upgPage <= 1)
-    upgNextBtn:SetDisabled(st.upgPage >= totalPages)
-end
-
-local function refreshCodexTab()
-    local got, total = Economy.CodexStats()
-    codexStatLbl:SetText(string.format("馆藏图鉴 · 已收录 %d / %d", got, total))
-    codexGemBtn:SetStyle({ borderColor = st.codexCat == "gem" and C.gold or C.line2 })
-    codexJadeBtn:SetStyle({ borderColor = st.codexCat == "jade" and C.gold or C.line2 })
-
-    local entries = Economy.GetCodexEntries(st.codexCat)
-    local perPage = 6
-    local totalPages = max(1, ceil(#entries / perPage))
-    st.codexPage = max(1, min(totalPages, st.codexPage))
-    local startIdx = (st.codexPage - 1) * perPage
-
-    for slot = 1, 6 do
-        local card = codexCards[slot]
-        local item = entries[startIdx + slot]
-        if card then
-            if item then
-                card.title:SetText(item.title)
-                if item.grade ~= nil then
-                    local g = Judge.GRADES[item.grade] or Judge.GRADES[2]
-                    card.badge:SetText(g.name)
-                    card.badge:SetStyle({ fontColor = C.gold })
-                else
-                    card.badge:SetText("未收录")
-                    card.badge:SetStyle({ fontColor = C.text3 })
-                end
-                card.root:SetVisible(true)
-            else
-                card.root:SetVisible(false)
-            end
-        end
-    end
-    codexPageLbl:SetText(string.format("%d / %d 页", st.codexPage, totalPages))
-    codexPrevBtn:SetDisabled(st.codexPage <= 1)
-    codexNextBtn:SetDisabled(st.codexPage >= totalPages)
-end
-
 refreshAll = function()
     if not page then return end
-    refreshStatus()
-    refreshMarketTab()
-    refreshOrdersTab()
-    refreshAuctionTab()
-    refreshUpgradesTab()
-    refreshCodexTab()
+    if orderTabBtn then orderTabBtn:SetStyle({ borderColor = st.tab == 1 and C.gold or C.line2 }) end
+    if aucTabBtn then aucTabBtn:SetStyle({ borderColor = st.tab == 2 and C.gold or C.line2 }) end
+    if aucDot then aucDot:SetVisible(Economy.IsAuctionDay()) end
+    if orderDock then orderDock:SetVisible(st.tab == 1) end
+    if auctionDock then auctionDock:SetVisible(st.tab == 2) end
+    refreshOrderDock()
+    refreshAuctionDock()
     Kit.RefreshChrome()
+end
+
+local function switchTab(idx)
+    st.tab = (idx == 2) and 2 or 1
+    refreshAll()
 end
 
 function M.Build()
     local topbar = Kit.Topbar {
-        backText = "展柜",
-        onBack = function() App.Goto("cabinet", {}) end,
+        backText = "大厅",
+        onBack = function() App.Goto("home", {}) end,
     }
 
-    statusLbl = UI.Label { text = "第 1 天 · 学徒", fontSize = 12, fontColor = C.text2, fontFamily = "serif", whiteSpace = "nowrap", flexShrink = 1 }
-    dayBtn = Kit.Btn {
+    orderTabBtn = Kit.Btn {
+        text = TAB_NAMES[1],
+        variant = "secondary",
+        flexGrow = 1,
+        flexBasis = 0,
+        height = 36,
+        fontSize = 12.5,
+        onClick = function() switchTab(1) end,
+    }
+    aucDot = UI.Panel {
+        width = 8, height = 8, borderRadius = 4,
+        backgroundColor = C.danger,
+        position = "absolute", right = 4, top = 4,
+        visible = false, pointerEvents = "none",
+    }
+    aucTabBtn = Kit.Btn {
+        text = TAB_NAMES[2],
+        variant = "secondary",
+        width = "100%",
+        height = 36,
+        fontSize = 12.5,
+        onClick = function() switchTab(2) end,
+    }
+    local aucWrap = UI.Panel {
+        flexGrow = 1, flexBasis = 0, position = "relative", overflow = "visible",
+        children = { aucTabBtn, aucDot },
+    }
+    local dayBtn = Kit.Btn {
         text = "明日",
         variant = "secondary",
-        height = 30,
-        minWidth = 64,
-        fontSize = 12,
-        paddingHorizontal = 10,
+        width = 72,
+        height = 36,
+        fontSize = 12.5,
+        paddingHorizontal = 6,
         onClick = function()
             local d = Economy.AdvanceDay()
             Audio.Play("click")
@@ -275,125 +233,85 @@ function M.Build()
         end,
     }
 
-    tabBtns = {}
-    for i, t in ipairs(TAB_NAMES) do
-        tabBtns[i] = Kit.Btn {
-            text = t,
-            variant = "secondary",
-            flexGrow = 1,
-            height = 36,
-            fontSize = 12,
-            paddingHorizontal = 4,
-            onClick = function() switchTab(i) end,
-        }
-    end
-
-    -- Tab 1: 原石摊
-    stallCards = {}
-    local stallRows = {}
-    for i = 1, 3 do
-        local t = UI.Label { text = "翡翠毛料", fontSize = 15, fontFamily = "serif", fontWeight = "bold", fontColor = C.paper }
-        local sub = UI.Label { text = "线索", fontSize = 12, fontColor = C.text2 }
-        local b = Kit.Btn {
-            text = "买下",
-            variant = "gold",
-            height = 40,
-            minWidth = 104,
-            fontSize = 12.5,
-            onClick = function()
-                local r = Store.state.market and Store.state.market[i]
-                if not r or r.bought then return end
-                local cost = floor(r.ask or 0)
-                if (Store.state.money or 0) < cost then Kit.ShowToast("金币不足", true); return end
-                Store.state.money = Store.state.money - cost
-                r.bought = true
-                Store.MarkDirty()
-                Store.Flush()
-                Audio.Play("coin")
-                App.Goto("jadecut", { rough = r })
-            end,
-        }
-        local card = UI.Panel {
-            width = "100%", padding = 12, gap = 6,
-            backgroundColor = { 26, 20, 16, 240 },
-            borderRadius = 12, borderWidth = 1, borderColor = C.line2,
-            children = {
-                UI.Panel {
-                    width = "100%", flexDirection = "row", justifyContent = "space-between", alignItems = "center", gap = 8,
-                    children = {
-                        UI.Panel { flexGrow = 1, flexShrink = 1, gap = 3, children = { t, sub } },
-                        b,
-                    },
-                },
-            },
-        }
-        stallCards[i] = { root = card, title = t, sub = sub, btn = b }
-        stallRows[i] = card
-    end
-    tabPanels[1] = UI.Panel { width = "100%", gap = 10, children = stallRows }
-
-    -- Tab 2: 委托
-    orderCards = {}
-    local orderRows = {}
-    for i = 1, 3 do
-        local t = UI.Label { text = "客户委托", fontSize = 14.5, fontFamily = "serif", fontWeight = "bold", fontColor = C.paper }
-        local sub = UI.Label { text = "赏金", fontSize = 12, fontColor = C.gold }
-        local b = Kit.Btn {
-            text = "交付",
-            variant = "primary",
-            height = 40,
-            minWidth = 96,
-            fontSize = 12.5,
-            onClick = function()
-                local ord = Store.state.orders and Store.state.orders[i]
-                if not ord then return end
-                local cands = Economy.FindMatchingPieces(ord)
-                if #cands == 1 then
-                    local ok, rew, fg = Economy.DeliverOrder(i, cands[1].id)
-                    if ok then
-                        Audio.Play("coin")
-                        refreshAll()
-                        Kit.ShowToast(string.format("交付成功 +%d金 +%d声望", rew, fg))
-                    end
-                elseif #cands > 1 then
-                    openPiecePicker("选一件交付委托", cands, function(p)
-                        local ok, rew, fg = Economy.DeliverOrder(i, p.id)
-                        if ok then
-                            Audio.Play("coin")
-                            refreshAll()
-                            Kit.ShowToast(string.format("交付成功 +%d金 +%d声望", rew, fg))
-                        end
-                    end)
-                end
-            end,
-        }
-        local card = UI.Panel {
-            width = "100%", padding = 12, gap = 6,
-            backgroundColor = { 26, 20, 16, 240 },
-            borderRadius = 12, borderWidth = 1, borderColor = C.line2,
-            children = {
-                UI.Panel {
-                    width = "100%", flexDirection = "row", justifyContent = "space-between", alignItems = "center", gap = 8,
-                    children = {
-                        UI.Panel { flexGrow = 1, flexShrink = 1, gap = 3, children = { t, sub } },
-                        b,
-                    },
-                },
-            },
-        }
-        orderCards[i] = { root = card, title = t, sub = sub, btn = b }
-        orderRows[i] = card
-    end
-    tabPanels[2] = UI.Panel { width = "100%", gap = 10, visible = false, children = orderRows }
-
-    -- Tab 3: 拍卖
-    aucStateLbl = UI.Label { text = "拍卖行", fontSize = 13, fontColor = C.gold, fontWeight = "bold" }
-    aucLotTitle = UI.Label { text = "拍品", fontSize = 15.5, fontFamily = "serif", fontWeight = "bold", fontColor = C.paper }
-    aucLotSub = UI.Label { text = "估价", fontSize = 12, fontColor = C.text2 }
-    aucLotBtn = Kit.Btn {
-        text = "拍下",
+    -- 客人委托桌面底座
+    dockOrdIdxLbl = UI.Label { text = "来客 1/3", fontSize = 13.5, fontFamily = "serif", fontWeight = "bold", fontColor = C.gold, whiteSpace = "nowrap", flexShrink = 1 }
+    dockSubLbl = UI.Label { text = "赏金", fontSize = 12, fontColor = C.paper, whiteSpace = "nowrap" }
+    dockPrimaryBtn = Kit.Btn {
+        text = "交付成件",
         variant = "gold",
-        width = "100%",
+        flexGrow = 1.2,
+        flexBasis = 0,
+        height = 44,
+        fontSize = 13.5,
+        onClick = deliverCurrentOrder,
+    }
+    dockSecondaryBtn = Kit.Btn {
+        text = "去工坊",
+        variant = "jade",
+        flexGrow = 1.2,
+        flexBasis = 0,
+        height = 44,
+        fontSize = 13.5,
+        visible = false,
+        onClick = function() App.Goto("workshop", {}) end,
+    }
+    dockNextBtn = Kit.Btn {
+        text = "下一位",
+        variant = "secondary",
+        flexGrow = 1,
+        flexBasis = 0,
+        height = 44,
+        fontSize = 13,
+        onClick = function()
+            local n = max(1, #(Store.state.orders or {}))
+            st.ordIdx = (st.ordIdx % n) + 1
+            refreshAll()
+        end,
+    }
+
+    orderDock = UI.Panel {
+        width = "100%", height = 138, padding = 14, gap = 6,
+        justifyContent = "center",
+        children = {
+            UI.Panel {
+                width = "100%", flexDirection = "row", justifyContent = "space-between", alignItems = "center", gap = 6,
+                children = {
+                    Kit.Btn {
+                        text = "‹", variant = "secondary", width = 36, height = 32, paddingHorizontal = 4,
+                        onClick = function()
+                            local n = max(1, #(Store.state.orders or {}))
+                            st.ordIdx = ((st.ordIdx - 2) % n) + 1
+                            refreshAll()
+                        end,
+                    },
+                    dockOrdIdxLbl,
+                    Kit.Btn {
+                        text = "›", variant = "secondary", width = 36, height = 32, paddingHorizontal = 4,
+                        onClick = function()
+                            local n = max(1, #(Store.state.orders or {}))
+                            st.ordIdx = (st.ordIdx % n) + 1
+                            refreshAll()
+                        end,
+                    },
+                },
+            },
+            dockSubLbl,
+            UI.Panel {
+                width = "100%", flexDirection = "row", gap = 8,
+                children = { dockPrimaryBtn, dockSecondaryBtn, dockNextBtn },
+            },
+        },
+    }
+
+    -- 夜市拍卖桌面底座
+    aucLogLbl = UI.Label { text = "", height = 20, fontSize = 11.5, fontColor = C.gold, whiteSpace = "nowrap", visible = false }
+    aucBuyBtn = Kit.Btn {
+        text = "拍下珍料",
+        variant = "gold",
+        flexGrow = 1,
+        flexBasis = 0,
+        height = 44,
+        fontSize = 13,
         onClick = function()
             local ok, res = Economy.BuyAuctionLot()
             if ok then
@@ -405,16 +323,19 @@ function M.Build()
             end
         end,
     }
-    aucConsignBtn = Kit.Btn {
+    aucSellBtn = Kit.Btn {
         text = "选件送拍",
         variant = "primary",
-        width = "100%",
+        flexGrow = 1,
+        flexBasis = 0,
+        height = 44,
+        fontSize = 13,
         onClick = function()
             local cands = {}
             for _, p in ipairs(Store.state.pieces or {}) do
                 if not p.master then cands[#cands + 1] = p end
             end
-            openPiecePicker("挑一件送拍", cands, function(p)
+            openPiecePicker(cands, function(p)
                 local ok, res = Economy.ConsignAuction(p.id)
                 if ok and type(res) == "table" then
                     st.lastAucLogs = {}
@@ -432,9 +353,11 @@ function M.Build()
         end,
     }
     aucSkipBtn = Kit.Btn {
-        text = "歇业至下次拍卖日",
+        text = "歇业待拍",
         variant = "secondary",
         width = "100%",
+        height = 44,
+        fontSize = 13.5,
         onClick = function()
             local rem = max(1, Economy.DaysToAuction())
             for _ = 1, rem do Economy.AdvanceDay() end
@@ -443,110 +366,16 @@ function M.Build()
             Kit.ShowToast(string.format("第 %d 天夜市拍卖开场", Store.state.day or 7))
         end,
     }
-    aucLogLbl = UI.Label { text = "", fontSize = 12, fontColor = C.gold, whiteSpace = "wrap", visible = false }
 
-    tabPanels[3] = UI.Panel {
-        width = "100%", gap = 10, visible = false,
+    auctionDock = UI.Panel {
+        width = "100%", height = 138, padding = 14, gap = 8,
+        justifyContent = "center", visible = false,
         children = {
-            aucStateLbl,
-            UI.Panel {
-                width = "100%", padding = 14, gap = 8,
-                backgroundColor = { 26, 20, 16, 240 },
-                borderRadius = 12, borderWidth = 1, borderColor = C.line2,
-                children = { aucLotTitle, aucLotSub, aucLotBtn, aucConsignBtn, aucSkipBtn },
-            },
             aucLogLbl,
-        },
-    }
-
-    -- Tab 4: 工坊（3项/页，显式上下翻页）
-    upgCards = {}
-    local upgRows = {}
-    for slot = 1, 3 do
-        local t = UI.Label { text = "工坊", fontSize = 14.5, fontFamily = "serif", fontWeight = "bold", fontColor = C.paper }
-        local sub = UI.Label { text = "效果", fontSize = 12, fontColor = C.text2 }
-        local card = { key = "" }
-        local b = Kit.Btn {
-            text = "升级",
-            variant = "gold",
-            height = 40,
-            minWidth = 98,
-            fontSize = 12.5,
-            onClick = function()
-                local ok, msg = Economy.BuyUpgrade(card.key)
-                if ok then
-                    Audio.Play("coin")
-                    refreshAll()
-                    Kit.ShowToast(msg)
-                else
-                    Kit.ShowToast(msg or "无法升级", true)
-                end
-            end,
-        }
-        card.title, card.sub, card.btn = t, sub, b
-        card.root = UI.Panel {
-            width = "100%", padding = 12, gap = 6,
-            backgroundColor = { 26, 20, 16, 240 },
-            borderRadius = 12, borderWidth = 1, borderColor = C.line2,
-            children = {
-                UI.Panel {
-                    width = "100%", flexDirection = "row", justifyContent = "space-between", alignItems = "center", gap = 8,
-                    children = {
-                        UI.Panel { flexGrow = 1, flexShrink = 1, gap = 3, children = { t, sub } },
-                        b,
-                    },
-                },
-            },
-        }
-        upgCards[slot] = card
-        upgRows[slot] = card.root
-    end
-    upgPageLbl = UI.Label { text = "1 / 2 页", fontSize = 12, fontColor = C.text2 }
-    upgPrevBtn = Kit.Btn { text = "上页", variant = "secondary", width = 76, height = 36, fontSize = 12, onClick = function() st.upgPage = max(1, st.upgPage - 1); refreshUpgradesTab() end }
-    upgNextBtn = Kit.Btn { text = "下页", variant = "secondary", width = 76, height = 36, fontSize = 12, onClick = function() st.upgPage = st.upgPage + 1; refreshUpgradesTab() end }
-    tabPanels[4] = UI.Panel {
-        width = "100%", gap = 10, visible = false,
-        children = {
-            upgRows[1], upgRows[2], upgRows[3],
-            UI.Panel { width = "100%", flexDirection = "row", justifyContent = "space-between", alignItems = "center", children = { upgPrevBtn, upgPageLbl, upgNextBtn } },
-        },
-    }
-
-    -- Tab 5: 图鉴（6项/页，显式上下翻页）
-    codexStatLbl = UI.Label { text = "图鉴", fontSize = 13, fontColor = C.gold, fontWeight = "bold" }
-    codexGemBtn = Kit.Btn { text = "宝石(56)", variant = "secondary", flexGrow = 1, height = 34, fontSize = 12, onClick = function() st.codexCat = "gem"; st.codexPage = 1; refreshCodexTab() end }
-    codexJadeBtn = Kit.Btn { text = "名玉(12)", variant = "secondary", flexGrow = 1, height = 34, fontSize = 12, onClick = function() st.codexCat = "jade"; st.codexPage = 1; refreshCodexTab() end }
-    codexCards = {}
-    local codexNodes = {}
-    for slot = 1, 6 do
-        local t = UI.Label { text = "图鉴", fontSize = 13, fontFamily = "serif", fontWeight = "bold", fontColor = C.paper }
-        local bg = UI.Label { text = "未收录", fontSize = 11.5, fontColor = C.text3, fontWeight = "bold" }
-        local node = UI.Panel {
-            width = "48%", padding = 10, gap = 4,
-            backgroundColor = { 26, 20, 16, 240 },
-            borderRadius = 10, borderWidth = 1, borderColor = C.line2,
-            children = { t, bg },
-        }
-        codexCards[slot] = { root = node, title = t, badge = bg }
-        codexNodes[slot] = node
-    end
-    codexPageLbl = UI.Label { text = "1 / 5 页", fontSize = 12, fontColor = C.text2 }
-    codexPrevBtn = Kit.Btn { text = "上页", variant = "secondary", width = 76, height = 36, fontSize = 12, onClick = function() st.codexPage = max(1, st.codexPage - 1); refreshCodexTab() end }
-    codexNextBtn = Kit.Btn { text = "下页", variant = "secondary", width = 76, height = 36, fontSize = 12, onClick = function() st.codexPage = st.codexPage + 1; refreshCodexTab() end }
-
-    tabPanels[5] = UI.Panel {
-        width = "100%", gap = 8, visible = false,
-        children = {
             UI.Panel {
-                width = "100%", flexDirection = "row", justifyContent = "space-between", alignItems = "center",
-                children = {
-                    codexStatLbl,
-                    Kit.Btn { text = "全馆图鉴", variant = "gold", height = 32, minWidth = 88, fontSize = 12, paddingHorizontal = 8, onClick = function() App.Goto("codex", {}) end },
-                },
+                width = "100%", flexDirection = "row", gap = 8,
+                children = { aucBuyBtn, aucSellBtn, aucSkipBtn },
             },
-            UI.Panel { width = "100%", flexDirection = "row", gap = 8, children = { codexGemBtn, codexJadeBtn } },
-            UI.Panel { width = "100%", flexDirection = "row", flexWrap = "wrap", gap = 8, justifyContent = "space-between", children = codexNodes },
-            UI.Panel { width = "100%", flexDirection = "row", justifyContent = "space-between", alignItems = "center", children = { codexPrevBtn, codexPageLbl, codexNextBtn } },
         },
     }
 
@@ -571,16 +400,14 @@ function M.Build()
         pickBtnList[i] = b
     end
     pickMask = UI.Panel {
-        position = "absolute",
-        left = 0, top = 0, width = "100%", height = "100%",
+        position = "absolute", left = 0, top = 0, width = "100%", height = "100%",
         backgroundColor = { 0, 0, 0, 175 },
         justifyContent = "center", alignItems = "center",
         visible = false, zIndex = 60, pointerEvents = "auto",
         children = {
-            UI.Panel {
-                width = "88%", maxWidth = 360, padding = 16, gap = 8,
-                backgroundColor = { 24, 19, 16, 248 },
-                borderRadius = 14, borderWidth = 1, borderColor = C.gold,
+            Kit.SkinPanel {
+                skin = "modal",
+                width = "90%", maxWidth = 390, padding = 20, gap = 8,
                 children = {
                     UI.Label { text = "选择展柜成件", fontSize = 16, fontFamily = "serif", fontWeight = "bold", fontColor = C.gold, alignSelf = "center" },
                     pickBtnList[1], pickBtnList[2], pickBtnList[3], pickBtnList[4], pickBtnList[5], pickBtnList[6],
@@ -590,28 +417,169 @@ function M.Build()
         },
     }
 
+    local parlorCanvas = Kit.Canvas {
+        onDraw = function(vg, _, _, w, h)
+            local ox, oy, dw, dh = Draw.ImageCover(vg, "Textures/Scenes/parlor_desk_bg.png", 0, 0, w, h, 0.5)
+
+            local topGrad = nvgLinearGradient(vg, 0, 0, 0, 128, nvgRGBA(8, 6, 5, 210), nvgRGBA(8, 6, 5, 0))
+            nvgBeginPath(vg)
+            nvgRect(vg, 0, 0, w, 128)
+            nvgFillPaint(vg, topGrad)
+            nvgFill(vg)
+
+            local rank = Economy.GetRank(Store.state.fame)
+            Draw.TextFit(vg, w * 0.5, 108, string.format("前厅接待 · 第 %d 天 · %s", Store.state.day or 1, rank.name), w - 32, 12, C.gold, "c", "m", "serif", "bold", 0.5)
+
+            -- 柜台木沿顶线 & 红绒桌台面中心
+            local deskRearY = oy + dh * 0.600
+            local deskY = min(oy + dh * 0.658, h - 190)
+
+            -- 下方操作底座方案二墨玉镶金框（替换旧版红木框）
+            local dockH = 138
+            local dockY = h - 14 - dockH
+            Draw.RoundRect(vg, 14, dockY + 3, w - 28, dockH - 2, 10, nvgRGBA(0, 0, 0, 115))
+            Draw.NineSlice(vg, "Textures/UI/panel_jade_modal.png", 12, dockY, w - 24, dockH, { dstX = 20, dstY = 18, srcX = 46, srcY = 46 }, 0.98)
+
+            if st.tab == 1 then
+                local orders = Store.state.orders or {}
+                local ord = orders[st.ordIdx]
+                if ord then
+                    local prof = CLIENT_PROFILES[ord.client]
+                    local pHandle, iw, ih = 0, 0, 0
+                    if prof and prof.portrait then
+                        pHandle, iw, ih = Draw.GetImage(vg, prof.portrait)
+                    end
+                    local hasPortrait = (pHandle and pHandle > 0 and iw > 16 and ih > 16)
+                    local pH = min(dh * 0.35, w * 0.54, max(168, deskRearY - 122))
+                    if hasPortrait then
+                        local pW = pH * iw / ih
+                        local px = floor(max(pW * 0.48 + 4, min(w * 0.28, ox + dw * 0.26)))
+                        nvgSave(vg)
+                        if nvgIntersectScissor then
+                            nvgIntersectScissor(vg, 0, 0, w, deskRearY)
+                        end
+                        Draw.ImageBox(vg, prof.portrait, px, deskRearY - pH * 0.5 + 7, pW, pH, 0, 1.0)
+                        nvgRestore(vg)
+                    end
+
+                    -- 质感仿古宣纸委托卡：置于右上平静护墙板区，完全不挡客人脸部与桌面
+                    local bw = hasPortrait and max(168, w - floor(w * 0.47) - 12) or min(312, w - 36)
+                    local bh = 86
+                    local bx = hasPortrait and (w - bw - 12) or floor((w - bw) * 0.5)
+                    local by = floor(max(124, deskRearY - pH * 0.94))
+
+                    if hasPortrait then
+                        local pinX = floor(bx - 16)
+                        local pinY = floor(by + bh * 0.52)
+                        nvgSave(vg)
+                        if nvgLineCap and NVG_ROUND then nvgLineCap(vg, NVG_ROUND) end
+                        nvgBeginPath(vg)
+                        nvgMoveTo(vg, bx + 4, pinY)
+                        nvgLineTo(vg, pinX, pinY)
+                        nvgStrokeColor(vg, nvgRGBA(10, 14, 12, 185))
+                        nvgStrokeWidth(vg, 2.6)
+                        nvgStroke(vg)
+                        nvgBeginPath(vg)
+                        nvgMoveTo(vg, bx + 4, pinY)
+                        nvgLineTo(vg, pinX, pinY)
+                        nvgStrokeColor(vg, nvgRGBA(226, 200, 144, 232))
+                        nvgStrokeWidth(vg, 1.3)
+                        nvgStroke(vg)
+                        nvgRestore(vg)
+                        Draw.ImageBox(vg, "Textures/UI/pin_jade_gold.png", pinX, pinY, 16, 16, 0, 1.0)
+                    end
+
+                    Draw.RoundRect(vg, bx + 3, by + 4, bw - 6, bh - 4, 8, nvgRGBA(0, 0, 0, 115))
+                    Draw.NineSlice(vg, "Textures/UI/card_paper_ivory.png", bx, by, bw, bh, { dstX = 12, dstY = 12, srcX = 24, srcY = 24 }, 1.0)
+                    local roleTag = prof and prof.role or "主顾"
+                    Draw.TextFit(vg, bx + 14, by + 23, ord.client .. " · " .. roleTag, bw - 28, 11.5, { 156, 34, 42, 255 }, "l", "m", "serif", "bold")
+                    Draw.TextFit(vg, bx + 14, by + 46, "求制：" .. ord.title, bw - 28, 13.5, { 40, 26, 18, 255 }, "l", "m", "serif", "bold")
+                    Draw.TextFit(vg, bx + 14, by + 67, string.format("赏金 %d 金 · +%d 声望", ord.reward or 0, ord.fame or 10), bw - 28, 11, { 118, 86, 46, 255 }, "l", "m", "serif", "bold")
+
+                    -- 红绒桌正中陈列客人所求款式 2D 实物
+                    local spec = orderPieceSpec(ord)
+                    if spec then
+                        local sw = nvgRadialGradient and nvgRadialGradient(vg, w * 0.5, deskY + 26, 6, 42, nvgRGBA(0, 0, 0, 125), nvgRGBA(0, 0, 0, 0))
+                        if sw then
+                            nvgBeginPath(vg)
+                            nvgEllipse(vg, w * 0.5, deskY + 26, 38, 12)
+                            nvgFillPaint(vg, sw)
+                            nvgFill(vg)
+                        end
+                        PieceIcon2D.Draw(vg, spec, w * 0.5, deskY - 6, 86, 86)
+                    end
+                end
+            else
+                -- 夜市拍卖视图（质感红木金边拍牌 + 细金指引线）
+                local isDay = Economy.IsAuctionDay()
+                local pw = min(296, w - 40)
+                local ph = 78
+                local px = floor((w - pw) * 0.5)
+                local py = floor(max(134, deskY - 168))
+
+                if isDay then
+                    local tx, ty = w * 0.5, deskY - 4
+                    nvgSave(vg)
+                    if nvgLineCap and NVG_ROUND then nvgLineCap(vg, NVG_ROUND) end
+                    nvgBeginPath(vg)
+                    nvgMoveTo(vg, w * 0.5, py + ph - 2)
+                    nvgLineTo(vg, tx, ty - 42)
+                    nvgStrokeColor(vg, nvgRGBA(10, 14, 12, 185))
+                    nvgStrokeWidth(vg, 2.6)
+                    nvgStroke(vg)
+                    nvgBeginPath(vg)
+                    nvgMoveTo(vg, w * 0.5, py + ph - 2)
+                    nvgLineTo(vg, tx, ty - 42)
+                    nvgStrokeColor(vg, nvgRGBA(226, 200, 144, 232))
+                    nvgStrokeWidth(vg, 1.3)
+                    nvgStroke(vg)
+                    nvgRestore(vg)
+                    Draw.ImageBox(vg, "Textures/UI/pin_jade_gold.png", tx, ty - 42, 16, 16, 0, 1.0)
+                end
+
+                Draw.RoundRect(vg, px + 3, py + 4, pw - 6, ph - 4, 8, nvgRGBA(0, 0, 0, 115))
+                Draw.NineSlice(vg, "Textures/UI/panel_jade_modal.png", px, py, pw, ph, { dstX = 20, dstY = 18, srcX = 46, srcY = 46 }, 0.98)
+                if isDay then
+                    local auc = Economy.EnsureAuction()
+                    local cost = auc.lot and floor(auc.lot.price or 2400) or 2400
+                    Draw.TextFit(vg, w * 0.5, py + 24, auc.lot and auc.lot.title or "稀罕拍品", pw - 28, 15, C.gold, "c", "m", "serif", "bold")
+                    Draw.TextFit(vg, w * 0.5, py + 52, string.format("夜市一口价 %d 金", cost), pw - 28, 12.5, C.paper, "c", "m", "serif")
+
+                    local tex = (auc.lot and auc.lot.kind == "jade") and "Textures/Compare/jade.png" or "Textures/Compare/sapphire.png"
+                    if nvgRadialGradient then
+                        local gp = nvgRadialGradient(vg, w * 0.5, deskY - 4, 8, 56, nvgRGBA(235, 195, 118, 95), nvgRGBA(235, 195, 118, 0))
+                        nvgBeginPath(vg)
+                        nvgCircle(vg, w * 0.5, deskY - 4, 56)
+                        nvgFillPaint(vg, gp)
+                        nvgFill(vg)
+                    end
+                    Draw.ImageBox(vg, tex, w * 0.5, deskY - 4, 78, 78, 0, 1.0)
+                else
+                    local rem = Economy.DaysToAuction()
+                    Draw.TextFit(vg, w * 0.5, py + 25, "拍卖会尚未开场", pw - 28, 15, C.gold, "c", "m", "serif", "bold")
+                    Draw.TextFit(vg, w * 0.5, py + 53, string.format("每周日开拍 · 距开拍剩 %d 天", rem), pw - 24, 12, C.text2, "c", "m", "serif")
+                end
+            end
+        end,
+    }
+
     page = UI.Panel {
         id = "marketPage",
         width = "100%", height = "100%",
-        visible = false,
-        backgroundColor = { 16, 12, 10, 255 },
-        pointerEvents = "auto",
+        visible = false, pointerEvents = "auto",
         children = {
+            parlorCanvas,
             topbar,
             UI.Panel {
-                width = "100%",
-                paddingHorizontal = 14,
-                paddingTop = 6,
-                gap = 10,
-                children = {
-                    UI.Panel { width = "100%", flexDirection = "row", justifyContent = "space-between", alignItems = "center", children = { statusLbl, dayBtn } },
-                    UI.Panel { width = "100%", flexDirection = "row", gap = 5, children = tabBtns },
-                    tabPanels[1],
-                    tabPanels[2],
-                    tabPanels[3],
-                    tabPanels[4],
-                    tabPanels[5],
-                },
+                position = "absolute", left = 12, right = 12, top = 56,
+                flexDirection = "row", alignItems = "center", gap = 6,
+                pointerEvents = "box-none",
+                children = { orderTabBtn, aucWrap, dayBtn },
+            },
+            UI.Panel {
+                position = "absolute", left = 12, right = 12, bottom = 14,
+                pointerEvents = "box-none",
+                children = { orderDock, auctionDock },
             },
             pickMask,
         },
@@ -623,17 +591,18 @@ end
 function M.Enter(data)
     data = data or {}
     Gfx.Set3DActive(false)
-    Gfx.SetBgColor(0.043, 0.035, 0.031)
+    Gfx.SetBgColor(0.032, 0.024, 0.020)
     pickMask:SetVisible(false)
     Economy.EnsureDaily()
-    switchTab(tonumber(data.tab) or 1)
+    st.ordIdx = tonumber(data.ordIdx) or 1
+    switchTab(tonumber(data.tab) == 2 and 2 or 1)
 end
 
 function M.Update(_)
 end
 
 function M.Exit()
-    if M._root then M._root:Remove(); M._root = nil end
+    if pickMask then pickMask:SetVisible(false) end
 end
 
 return M

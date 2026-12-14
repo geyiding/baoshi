@@ -272,8 +272,8 @@ end
 
 function M.Build()
     local topbar = Kit.Topbar {
-        backText = "放弃",
-        onBack = function() App.Goto("cabinet", {}) end,
+        backText = "工坊",
+        onBack = function() App.Goto("workshop", {}) end,
     }
 
     toolBtns = {

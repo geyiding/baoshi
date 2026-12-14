@@ -5,6 +5,7 @@ local Kit = require("Gui/Kit")
 local Audio = require("Core/Audio")
 local Store = require("Core/Store")
 local UpdateNotes = require("Core/UpdateNotes")
+local App = require("App")
 
 local M = {}
 local C = Theme.C
@@ -41,15 +42,12 @@ local function openUpdateNotes()
 end
 
 local function buildModalBox(title, children, maxW)
-    return UI.Panel {
-        width = "88%",
-        maxWidth = maxW or 336,
-        padding = 18,
+    return Kit.SkinPanel {
+        skin = "modal",
+        width = "90%",
+        maxWidth = maxW or 390,
+        padding = 20,
         gap = 12,
-        backgroundColor = { 24, 19, 16, 248 },
-        borderRadius = 14,
-        borderWidth = 1.2,
-        borderColor = C.line2,
         pointerEvents = "auto",
         children = {
             UI.Label {
@@ -101,14 +99,11 @@ local function buildNotesCards()
             }
         end
 
-        rows[#rows + 1] = UI.Panel {
+        rows[#rows + 1] = Kit.SkinPanel {
+            skin = "card",
             width = "100%",
             padding = 12,
             gap = 6,
-            backgroundColor = idx == 1 and { 42, 32, 24, 240 } or { 30, 23, 19, 220 },
-            borderRadius = 10,
-            borderWidth = 1,
-            borderColor = idx == 1 and C.gold or C.line,
             children = {
                 UI.Panel {
                     width = "100%",
@@ -149,8 +144,15 @@ function M.Build(opts)
     soundToggle = UI.Toggle {
         value = Audio.IsEnabled(),
         label = "游戏音效",
+        labelTextColor = C.text,
         labelFontColor = C.text,
         labelFontSize = 14,
+        trackBg = { 21, 29, 27, 240 },
+        trackBorderColor = C.line2,
+        trackCheckedBgColor = { 46, 146, 98, 245 },
+        trackCheckedBorderColor = C.gold,
+        thumbColor = { 176, 186, 178, 255 },
+        thumbCheckedColor = { 126, 236, 176, 255 },
         onChange = function(_, v)
             Audio.SetEnabled(v)
             Store.prefs.sound = v
@@ -219,14 +221,11 @@ function M.Build(opts)
         children = {
             buildModalBox("设置与存档", {
                 soundToggle,
-                UI.Panel {
+                Kit.SkinPanel {
+                    skin = "card",
                     width = "100%",
                     padding = 10,
                     gap = 4,
-                    backgroundColor = { 18, 14, 12, 220 },
-                    borderRadius = 8,
-                    borderWidth = 1,
-                    borderColor = C.line,
                     children = {
                         UI.Label { text = "自动存档：本地30秒 · 云120秒", fontSize = 11, fontColor = C.text3 },
                         localStatLbl,
@@ -282,6 +281,18 @@ function M.Build(opts)
                     },
                 },
                 codeFeedbackLbl,
+                Kit.Btn {
+                    text = "品相对照",
+                    variant = "jade",
+                    width = "100%",
+                    height = 42,
+                    onClick = function()
+                        settingsMask:SetVisible(false)
+                        local first = Store.state.pieces and Store.state.pieces[1]
+                        local sp = (first and first.kind == "jade") and "jade" or (first and first.species) or "sapphire"
+                        App.Goto("compare", { species = sp })
+                    end,
+                },
                 UI.Panel {
                     width = "100%",
                     flexDirection = "row",

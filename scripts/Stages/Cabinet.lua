@@ -10,7 +10,6 @@ local Audio = require("Core/Audio")
 local Config = require("Config")
 local Gfx = require("Core/Gfx")
 local Judge = require("Core/Judge")
-local Backpack = require("Gui/Backpack")
 local Bench = require("Stages/Bench")
 local Piece = require("Stages/Piece")
 local App = require("App")
@@ -23,23 +22,11 @@ local floor, min, max, sqrt = math.floor, math.min, math.max, math.sqrt
 ---@type table|nil
 local S = nil
 ---@type table|nil
-local page, processBtn, inspectPanel, nameMask, nameInput, shelfBar, shelfLbl
+local page, inspectPanel, shelfBar, shelfLbl
 ---@type table|nil
-local certTitleLbl, certSubLbl, certQuoteLbl, certSellBtn, certDeliverBtn, shopTitleLbl, marketDot
+local certTitleLbl, certSubLbl, certQuoteLbl, certSellBtn, certDeliverBtn
 ---@type table[]
 local certFactLabels = {}
-
-local function refreshHaulAndBadges()
-    local n = #(Store.state.haul or {})
-    if processBtn then
-        processBtn:SetText(string.format("开石 (%d)", n))
-        processBtn:SetVisible(n > 0)
-    end
-    if marketDot then
-        local showDot = Economy.HasDeliverableOrder() or Economy.IsAuctionDay()
-        marketDot:SetVisible(showDot)
-    end
-end
 
 local function normalizePieceSlots()
     local ps = Store.state.pieces or {}
@@ -150,34 +137,17 @@ local function openInspect(piece)
     inspectPanel:SetVisible(true)
 end
 
-local function openHaulChooser()
-    local haul = Store.state.haul or {}
-    if #haul == 0 then Kit.ShowToast("行囊暂无原石，先下矿吧"); return end
-    Backpack.Open({
-        mode = "cabinet",
-        onOpenStone = function(r)
-            if not r then return end
-            if r.kind == "jade" then
-                App.Goto("jadecut", { rough = r })
+function M.Build()
+    local topbar = Kit.Topbar {
+        backText = "大厅",
+        onBack = function()
+            if S and S.inspectPiece then
+                Audio.Play("click")
+                closeInspect()
             else
-                App.Goto("strip", { rough = r })
+                App.Goto("home", {})
             end
         end,
-        onChanged = refreshHaulAndBadges,
-    })
-end
-
-function M.Build()
-    local topbar = Kit.Topbar { titleText = Store.ShopName() .. "珠宝", titleId = "cabinetShopTitle" }
-    shopTitleLbl = UI.FindById("cabinetShopTitle")
-
-    processBtn = Kit.Btn {
-        text = "开石",
-        variant = "gold",
-        height = 38,
-        paddingHorizontal = 18,
-        visible = false,
-        onClick = openHaulChooser,
     }
 
     shelfLbl = UI.Label { text = "第1柜 · 3/9", fontSize = 11.5, fontFamily = Theme.Family("第1柜", "serif"), fontWeight = "bold", fontColor = C.gold }
@@ -200,64 +170,6 @@ function M.Build()
                 rebuildCabinetSlots()
             end },
         },
-    }
-
-    local codexBtn = Kit.Btn {
-        text = "图鉴",
-        variant = "secondary",
-        flexGrow = 0.9,
-        flexBasis = 0,
-        height = 44,
-        paddingHorizontal = 4,
-        fontSize = 12.5,
-        onClick = function() App.Goto("codex", {}) end,
-    }
-
-    local compareBtn = Kit.Btn {
-        text = "品相",
-        variant = "secondary",
-        flexGrow = 0.9,
-        flexBasis = 0,
-        height = 44,
-        paddingHorizontal = 4,
-        fontSize = 12.5,
-        onClick = function()
-            local first = Store.state.pieces and Store.state.pieces[1]
-            local sp = (first and first.kind == "jade") and "jade" or (first and first.species) or "sapphire"
-            App.Goto("compare", { species = sp })
-        end,
-    }
-
-    marketDot = UI.Panel {
-        width = 8, height = 8, borderRadius = 4,
-        backgroundColor = C.danger,
-        position = "absolute", right = 4, top = 4,
-        visible = false, pointerEvents = "none",
-    }
-
-    local marketBtn = Kit.Btn {
-        text = "经营",
-        variant = "gold",
-        width = "100%",
-        height = 44,
-        paddingHorizontal = 4,
-        fontSize = 13,
-        onClick = function() App.Goto("market", { tab = 1 }) end,
-    }
-    local marketWrap = UI.Panel {
-        flexGrow = 1.05, flexBasis = 0, position = "relative", overflow = "visible",
-        children = { marketBtn, marketDot },
-    }
-
-    local mineBtn = Kit.Btn {
-        text = "下矿",
-        variant = "primary",
-        flexGrow = 1.05,
-        flexBasis = 0,
-        height = 44,
-        paddingHorizontal = 4,
-        fontSize = 13,
-        onClick = function() App.Goto("mine", {}) end,
     }
 
     -- 单件特写鉴赏宣纸证书（下半屏浮动卡，上方保持 3D 拖转区）
@@ -286,7 +198,6 @@ function M.Build()
             Store.Flush()
             Audio.Play("coin")
             closeInspect()
-            refreshHaulAndBadges()
             Kit.RefreshChrome()
             Kit.ShowToast(string.format("售得 %d 金", price))
         end,
@@ -300,7 +211,6 @@ function M.Build()
             if ok then
                 Audio.Play("coin")
                 closeInspect()
-                refreshHaulAndBadges()
                 Kit.RefreshChrome()
                 Kit.ShowToast(string.format("交货 +%d金 +%d声望", a, b))
             end
@@ -315,11 +225,10 @@ function M.Build()
         end,
     }
 
-    inspectPanel = UI.Panel {
+    inspectPanel = Kit.SkinPanel {
+        skin = "paper",
         position = "absolute", left = 12, right = 12, bottom = 18,
         padding = 16, gap = 8,
-        backgroundColor = { 242, 234, 218, 250 },
-        borderRadius = 14, borderWidth = 1.5, borderColor = { 168, 134, 82, 210 },
         visible = false, zIndex = 45, pointerEvents = "auto",
         children = {
             certTitleLbl,
@@ -327,57 +236,6 @@ function M.Build()
             UI.Panel { width = "100%", flexDirection = "row", paddingVertical = 4, children = factCols },
             certQuoteLbl,
             UI.Panel { width = "100%", flexDirection = "row", gap = 8, marginTop = 4, children = { putBackBtn, certSellBtn, certDeliverBtn } },
-        },
-    }
-
-    -- 初次开张命名弹窗
-    nameInput = UI.TextField {
-        width = "100%", height = 40, placeholder = "拾光（最多4字）",
-        fontSize = 14, textColor = C.paper,
-        backgroundColor = { 16, 12, 10, 240 }, borderColor = C.line2, borderWidth = 1, borderRadius = 8,
-    }
-    nameMask = UI.Panel {
-        position = "absolute", left = 0, top = 0, width = "100%", height = "100%",
-        backgroundColor = { 0, 0, 0, 185 },
-        justifyContent = "center", alignItems = "center",
-        visible = false, zIndex = 60, pointerEvents = "auto",
-        children = {
-            UI.Panel {
-                width = "86%", maxWidth = 360, padding = 18, gap = 12,
-                backgroundColor = { 24, 19, 16, 248 },
-                borderRadius = 14, borderWidth = 1.2, borderColor = C.gold,
-                children = {
-                    UI.Label { text = "给铺子起个号", fontSize = 17, fontFamily = "serif", fontWeight = "bold", fontColor = C.gold, alignSelf = "center" },
-                    UI.Label { text = "一盏灯、一把镊，小店今日开张", fontSize = 12, fontColor = C.text2, alignSelf = "center" },
-                    nameInput,
-                    UI.Panel {
-                        width = "100%", flexDirection = "row", gap = 8,
-                        children = {
-                            Kit.Btn {
-                                text = "暂用宝匠", variant = "secondary", flexGrow = 1,
-                                onClick = function()
-                                    Store.state.shopName = "宝匠"
-                                    Store.MarkDirty()
-                                    nameMask:SetVisible(false)
-                                    if shopTitleLbl then shopTitleLbl:SetText("宝匠珠宝") end
-                                end,
-                            },
-                            Kit.Btn {
-                                text = "挂匾开张", variant = "primary", flexGrow = 1,
-                                onClick = function()
-                                    local txt = (nameInput and nameInput:GetText() or ""):gsub("^%s+", ""):gsub("%s+$", "")
-                                    Store.state.shopName = (txt ~= "") and txt or "宝匠"
-                                    Store.MarkDirty()
-                                    Store.Flush()
-                                    nameMask:SetVisible(false)
-                                    if shopTitleLbl then shopTitleLbl:SetText(Store.ShopName() .. "珠宝") end
-                                    Audio.Play("stamp")
-                                end,
-                            },
-                        },
-                    },
-                },
-            },
         },
     }
 
@@ -396,9 +254,8 @@ function M.Build()
             Draw.Text(vg, w * 0.5, 64, string.format("第 %d 天 · %s · 展位 %d/%d", Store.state.day or 1, rank.name, curN, cap), 12, C.text2, "c", "m", "serif", "bold", 0.5)
 
             local topY = hasShelfNav and 94 or 80
-            local hasHaul = #(Store.state.haul or {}) > 0
-            local botPad = hasHaul and 126 or 78
-            local availH = max(240, h - topY - botPad)
+            local botPad = 24
+            local availH = max(260, h - topY - botPad)
             local availW = min(w - 18, 412)
             local cellW = floor(availW / 3)
             local cellH = min(floor(cellW * 1.16), floor(availH / 3))
@@ -493,19 +350,7 @@ function M.Build()
             canvas,
             topbar,
             shelfBar,
-            UI.Panel {
-                position = "absolute", left = 0, right = 0, bottom = 72,
-                alignItems = "center", pointerEvents = "box-none",
-                children = { processBtn },
-            },
-            UI.Panel {
-                position = "absolute", left = 12, right = 12, bottom = 18,
-                flexDirection = "row", alignItems = "center", gap = 6,
-                pointerEvents = "box-none",
-                children = { codexBtn, compareBtn, marketWrap, mineBtn },
-            },
             inspectPanel,
-            nameMask,
         },
     }
     M.page = page
@@ -519,13 +364,9 @@ function M.Enter(data)
     S = { root = root, slotMap = {}, slotRects = {}, shelfPage = 1 }
 
     setHome2DBackground()
-    if shopTitleLbl then shopTitleLbl:SetText(Store.ShopName() .. "珠宝") end
     rebuildCabinetSlots()
-    refreshHaulAndBadges()
     Kit.RefreshChrome()
 
-    local needName = (not data.qaBoot) and (not Store.state.shopName or Store.state.shopName == "")
-    if nameMask then nameMask:SetVisible(needName) end
     if inspectPanel then inspectPanel:SetVisible(false) end
     if data.qaBoot and data.qaInspectIdx and Store.state.pieces[data.qaInspectIdx] then
         openInspect(Store.state.pieces[data.qaInspectIdx])
@@ -541,7 +382,6 @@ function M.Update(dt)
 end
 
 function M.Exit()
-    if nameMask then nameMask:SetVisible(false) end
     if inspectPanel then inspectPanel:SetVisible(false) end
     if S then
         if S.inspectHandle then S.inspectHandle:Destroy() end

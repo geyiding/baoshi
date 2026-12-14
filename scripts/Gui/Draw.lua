@@ -81,7 +81,7 @@ function M.RoundRect(vg, x, y, w, h, r, fillCol, strokeCol, strokeW)
     end
 end
 
-function M.PlaqueBox(vg, x, y, w, h, rad)
+local function drawPlainPlaque(vg, x, y, w, h, rad)
     rad = rad or 10
     nvgBeginPath(vg)
     nvgRoundedRect(vg, x, y + 2, w, h, rad)
@@ -90,27 +90,21 @@ function M.PlaqueBox(vg, x, y, w, h, rad)
 
     nvgBeginPath(vg)
     nvgRoundedRect(vg, x, y, w, h, rad)
-    nvgFillPaint(vg, nvgLinearGradient(vg, x, y, x, y + h, nvgRGBA(36, 28, 22, 240), nvgRGBA(20, 15, 12, 245)))
+    nvgFillPaint(vg, nvgLinearGradient(vg, x, y, x, y + h, nvgRGBA(24, 34, 31, 242), nvgRGBA(16, 22, 20, 246)))
     nvgFill(vg)
-    nvgStrokeColor(vg, nvgRGBA(201, 166, 107, 95))
+    nvgStrokeColor(vg, nvgRGBA(223, 193, 134, 115))
     nvgStrokeWidth(vg, 1)
     nvgStroke(vg)
 end
 
-function M.PaperCard(vg, x, y, w, h, rad)
-    rad = rad or 10
-    nvgBeginPath(vg)
-    nvgRoundedRect(vg, x, y + 3, w, h, rad)
-    nvgFillColor(vg, nvgRGBA(0, 0, 0, 125))
-    nvgFill(vg)
+function M.PlaqueBox(vg, x, y, w, h, _)
+    M.RoundRect(vg, x + 2, y + 3, w - 4, h - 2, 8, nvgRGBA(0, 0, 0, 105))
+    M.NineSlice(vg, "Textures/UI/card_jade_item.png", x, y, w, h, { dstX = 12, dstY = 12, srcX = 24, srcY = 24 }, 0.98)
+end
 
-    nvgBeginPath(vg)
-    nvgRoundedRect(vg, x, y, w, h, rad)
-    nvgFillPaint(vg, nvgLinearGradient(vg, x, y, x, y + h, nvgRGBA(243, 236, 222, 252), nvgRGBA(229, 219, 199, 252)))
-    nvgFill(vg)
-    nvgStrokeColor(vg, nvgRGBA(168, 134, 82, 165))
-    nvgStrokeWidth(vg, 1.2)
-    nvgStroke(vg)
+function M.PaperCard(vg, x, y, w, h, _)
+    M.RoundRect(vg, x + 2, y + 3, w - 4, h - 2, 8, nvgRGBA(0, 0, 0, 115))
+    M.NineSlice(vg, "Textures/UI/card_paper_ivory.png", x, y, w, h, { dstX = 12, dstY = 12, srcX = 24, srcY = 24 }, 1.0)
 end
 
 function M.Seal(vg, cx, cy, sz, char, borderAlpha)
@@ -147,31 +141,41 @@ end
 
 function M.GaugeBar(vg, x, y, w, h, val, sweetLo, sweetHi)
     val = max(0, min(1, val))
-    M.RoundRect(vg, x, y, w, h, h * 0.5, nvgRGBA(18, 14, 12, 230), nvgRGBA(201, 166, 107, 90), 1)
+    M.RoundRect(vg, x, y, w, h, h * 0.5, nvgRGBA(16, 22, 20, 238), nvgRGBA(223, 193, 134, 155), 1.2)
     -- 交棱甜区高亮
     local sx = x + sweetLo * w
     local sw = max(6, (sweetHi - sweetLo) * w)
     nvgBeginPath(vg)
-    nvgRoundedRect(vg, sx, y + 1, sw, h - 2, 3)
-    nvgFillColor(vg, nvgRGBA(90, 195, 135, 115))
+    nvgRoundedRect(vg, sx, y + 1.5, sw, h - 3, 3)
+    nvgFillColor(vg, nvgRGBA(66, 196, 138, 95))
     nvgFill(vg)
 
-    -- 当前进度条
+    -- 翡翠渐变填充条
     local fw = max(0, val * w)
-    if fw > 2 then
+    if fw > 3 then
+        local fillW = max(6, fw - 2)
         nvgBeginPath(vg)
-        nvgRoundedRect(vg, x + 1, y + 1, max(4, fw - 2), h - 2, (h - 2) * 0.5)
+        nvgRoundedRect(vg, x + 1, y + 1.5, fillW, h - 3, (h - 3) * 0.5)
         local inSweet = (val >= sweetLo and val <= sweetHi)
         local over = (val > sweetHi)
-        local col = over and C.danger or (inSweet and C.jade or C.gold)
-        nvgFillColor(vg, Theme.Nvg(col, 215))
+        if over then
+            nvgFillPaint(vg, nvgLinearGradient(vg, x, y, x + fillW, y, nvgRGBA(186, 54, 48, 240), nvgRGBA(232, 92, 76, 245)))
+        elseif inSweet then
+            nvgFillPaint(vg, nvgLinearGradient(vg, x, y, x + fillW, y, nvgRGBA(42, 152, 102, 240), nvgRGBA(106, 230, 168, 250)))
+        else
+            nvgFillPaint(vg, nvgLinearGradient(vg, x, y, x + fillW, y, nvgRGBA(58, 156, 114, 225), nvgRGBA(136, 214, 174, 240)))
+        end
         nvgFill(vg)
     end
 
-    -- 指针
+    -- 指针（香槟金嵌亮玉滑标）
     local px = x + val * w
     nvgBeginPath(vg)
-    nvgRoundedRect(vg, px - 2, y - 3, 4, h + 6, 2)
+    nvgCircle(vg, px, y + h * 0.5, h * 0.58)
+    nvgFillColor(vg, nvgRGBA(223, 193, 134, 255))
+    nvgFill(vg)
+    nvgBeginPath(vg)
+    nvgCircle(vg, px, y + h * 0.5, h * 0.34)
     nvgFillColor(vg, Theme.Nvg(C.paper, 255))
     nvgFill(vg)
 end
@@ -244,6 +248,159 @@ function M.ImageBox(vg, path, cx, cy, boxW, boxH, rot90, alpha, tint, maxStretch
     nvgFill(vg)
     nvgRestore(vg)
     return true
+end
+
+function M.ImageCover(vg, path, x, y, w, h, alignY, alpha)
+    local handle, iw, ih = M.GetImage(vg, path)
+    if not handle or handle <= 0 or not nvgImagePattern then return x, y, w, h, false end
+    local tw, th = (iw > 0 and iw or 720), (ih > 0 and ih or 1280)
+    local sc = max(w / tw, h / th)
+    local dw, dh = tw * sc, th * sc
+    local ox = x + (w - dw) * 0.5
+    local oy = y + (h - dh) * (alignY or 0.5)
+
+    nvgSave(vg)
+    if nvgIntersectScissor then
+        nvgIntersectScissor(vg, x, y, w, h)
+    end
+    local pnt = nvgImagePattern(vg, ox, oy, dw, dh, 0, handle, alpha or 1.0)
+    nvgBeginPath(vg)
+    nvgRect(vg, x, y, w, h)
+    nvgFillPaint(vg, pnt)
+    nvgFill(vg)
+    nvgRestore(vg)
+    return ox, oy, dw, dh, true
+end
+
+local function drawSlicePatch(vg, handle, tw, th, sx0, sy0, sx1, sy1, dx, dy, dw, dh, stretchX, stretchY, alpha)
+    if dw <= 0 or dh <= 0 then return end
+    if stretchX and (sx1 - sx0) > 2 then sx0 = sx0 + 0.5; sx1 = sx1 - 0.5 end
+    if stretchY and (sy1 - sy0) > 2 then sy0 = sy0 + 0.5; sy1 = sy1 - 0.5 end
+    local sw, sh = max(1, sx1 - sx0), max(1, sy1 - sy0)
+    local scx, scy = dw / sw, dh / sh
+    local pnt = nvgImagePattern(vg, dx - sx0 * scx, dy - sy0 * scy, tw * scx, th * scy, 0, handle, alpha)
+    nvgBeginPath(vg)
+    nvgRect(vg, dx, dy, dw, dh)
+    nvgFillPaint(vg, pnt)
+    nvgFill(vg)
+end
+
+-- 无缝九宫格贴图框（关闭接缝抗锯齿 + 由内向外 + 拉伸轴 UV 内缩 0.5px + 非对称切边支持）
+function M.NineSlice(vg, path, x, y, w, h, spec, alpha)
+    local handle, iw, ih = M.GetImage(vg, path)
+    if not handle or handle <= 0 or iw <= 16 or ih <= 16 or not nvgImagePattern then
+        drawPlainPlaque(vg, x, y, w, h, 8)
+        return false
+    end
+    spec = type(spec) == "table" and spec or { dstX = tonumber(spec) or 16, dstY = tonumber(spec) or 16 }
+    local sxL = tonumber(spec.srcL) or tonumber(spec.srcX) or tonumber(spec.dstX) or 28
+    local sxR = tonumber(spec.srcR) or tonumber(spec.srcX) or tonumber(spec.dstX) or 28
+    local syT = tonumber(spec.srcT) or tonumber(spec.srcY) or tonumber(spec.dstY) or 28
+    local syB = tonumber(spec.srcB) or tonumber(spec.srcY) or tonumber(spec.dstY) or 28
+    if sxL + sxR >= iw - 2 then
+        local sc = (iw - 2) / max(1, sxL + sxR)
+        sxL, sxR = sxL * sc, sxR * sc
+    end
+    if syT + syB >= ih - 2 then
+        local sc = (ih - 2) / max(1, syT + syB)
+        syT, syB = syT * sc, syB * sc
+    end
+
+    local dxL = tonumber(spec.dstL) or tonumber(spec.dstX) or 16
+    local dxR = tonumber(spec.dstR) or tonumber(spec.dstX) or 16
+    local dyT = tonumber(spec.dstT) or tonumber(spec.dstY) or 16
+    local dyB = tonumber(spec.dstB) or tonumber(spec.dstY) or 16
+    if dxL + dxR > w * 0.88 then
+        local sc = (w * 0.88) / max(1, dxL + dxR)
+        dxL, dxR = dxL * sc, dxR * sc
+    end
+    if dyT + dyB > h * 0.88 then
+        local sc = (h * 0.88) / max(1, dyT + dyB)
+        dyT, dyB = dyT * sc, dyB * sc
+    end
+    dxL, dxR, dyT, dyB = floor(dxL), floor(dxR), floor(dyT), floor(dyB)
+
+    local a = alpha or 1.0
+    local cx, cy, cw, ch = x + dxL, y + dyT, max(0, w - dxL - dxR), max(0, h - dyT - dyB)
+
+    nvgSave(vg)
+    if nvgShapeAntiAlias then nvgShapeAntiAlias(vg, 0) end
+    -- 由内向外绘制：中心 -> 四边 -> 四角
+    drawSlicePatch(vg, handle, iw, ih, sxL, syT, iw - sxR, ih - syB, cx, cy, cw, ch, true, true, a)
+    drawSlicePatch(vg, handle, iw, ih, 0, syT, sxL, ih - syB, x, cy, dxL, ch, false, true, a)
+    drawSlicePatch(vg, handle, iw, ih, iw - sxR, syT, iw, ih - syB, x + w - dxR, cy, dxR, ch, false, true, a)
+    drawSlicePatch(vg, handle, iw, ih, sxL, 0, iw - sxR, syT, cx, y, cw, dyT, true, false, a)
+    drawSlicePatch(vg, handle, iw, ih, sxL, ih - syB, iw - sxR, ih, cx, y + h - dyB, cw, dyB, true, false, a)
+    drawSlicePatch(vg, handle, iw, ih, 0, 0, sxL, syT, x, y, dxL, dyT, false, false, a)
+    drawSlicePatch(vg, handle, iw, ih, iw - sxR, 0, iw, syT, x + w - dxR, y, dxR, dyT, false, false, a)
+    drawSlicePatch(vg, handle, iw, ih, 0, ih - syB, sxL, ih, x, y + h - dyB, dxL, dyB, false, false, a)
+    drawSlicePatch(vg, handle, iw, ih, iw - sxR, ih - syB, iw, ih, x + w - dxR, y + h - dyB, dxR, dyB, false, false, a)
+    nvgRestore(vg)
+    return true
+end
+
+-- 细金折线指引 + 方案二墨玉香槟金铭牌（让开画面主体，放至低干扰区）
+function M.CalloutPlaque(vg, opts)
+    local px, py, pw, ph = floor(opts.x), floor(opts.y), floor(opts.w), floor(opts.h)
+    local tx, ty = opts.tx, opts.ty
+    local bx, by = opts.bx, opts.by
+
+    if tx and ty then
+        local cx, cy = px + pw * 0.5, py + ph * 0.5
+        local refX, refY = bx or tx, by or ty
+        local dx, dy = refX - cx, refY - cy
+        local ax, ay = cx, cy
+        if math.abs(dx) / max(1, pw) > math.abs(dy) / max(1, ph) then
+            ax = (dx >= 0) and (px + pw - 4) or (px + 4)
+            ay = cy
+        else
+            ax = cx
+            ay = (dy >= 0) and (py + ph - 4) or (py + 4)
+        end
+
+        nvgSave(vg)
+        if nvgLineCap and NVG_ROUND then nvgLineCap(vg, NVG_ROUND) end
+        if nvgLineJoin and NVG_ROUND then nvgLineJoin(vg, NVG_ROUND) end
+        local function strokeGuide(col, lw)
+            nvgBeginPath(vg)
+            nvgMoveTo(vg, ax, ay)
+            if bx and by then nvgLineTo(vg, bx, by) end
+            nvgLineTo(vg, tx, ty)
+            nvgStrokeColor(vg, col)
+            nvgStrokeWidth(vg, lw)
+            nvgStroke(vg)
+        end
+        strokeGuide(nvgRGBA(10, 14, 12, 195), 2.8)
+        strokeGuide(nvgRGBA(226, 200, 144, 236), 1.35)
+        nvgRestore(vg)
+
+        if nvgRadialGradient then
+            local gp = nvgRadialGradient(vg, tx, ty, 2, 16, nvgRGBA(88, 214, 152, 130), nvgRGBA(88, 214, 152, 0))
+            nvgBeginPath(vg)
+            nvgCircle(vg, tx, ty, 16)
+            nvgFillPaint(vg, gp)
+            nvgFill(vg)
+        end
+        if not M.ImageBox(vg, "Textures/UI/pin_jade_gold.png", tx, ty, 18, 18, 0, 1.0) then
+            nvgBeginPath(vg)
+            nvgCircle(vg, tx, ty, 4)
+            nvgFillColor(vg, Theme.Nvg(C.jade, 255))
+            nvgFill(vg)
+        end
+    end
+
+    M.RoundRect(vg, px + 3, py + 4, pw - 6, ph - 4, 8, nvgRGBA(0, 0, 0, 115))
+    M.NineSlice(vg, "Textures/UI/card_jade_item.png", px, py, pw, ph, { dstX = 12, dstY = 12, srcX = 24, srcY = 24 }, 1.0)
+    M.TextFit(vg, px + pw * 0.5, py + ph * 0.36, opts.title or "", pw - 24, 13, C.gold, "c", "m", "serif", "bold")
+    M.TextFit(vg, px + pw * 0.5, py + ph * 0.70, opts.sub or "", pw - 24, 10, C.paper2, "c", "m", "serif", "normal")
+
+    if opts.showDot then
+        nvgBeginPath(vg)
+        nvgCircle(vg, px + pw - 7, py + 7, 4.5)
+        nvgFillColor(vg, Theme.Nvg(opts.dotColor or C.danger, 255))
+        nvgFill(vg)
+    end
+    return { x = px, y = py, w = pw, h = ph }
 end
 
 return M

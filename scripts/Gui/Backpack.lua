@@ -329,42 +329,17 @@ local function drawUnifiedItem(vg, x0, y0, cs, item, gx, gy, rot, isSelected)
 end
 
 local function makeSlateBtn(text, variant, onClick, flexGrow, width)
-    local isPrimary = (variant == "gold")
-    local isQuiet = (variant == "quiet")
-    local bg = isPrimary and { 212, 168, 94, 248 }
-        or (isQuiet and { 0, 0, 0, 0 } or { 36, 42, 48, 245 })
-    local bgH = isPrimary and { 228, 184, 108, 255 }
-        or (isQuiet and { 42, 48, 56, 120 } or { 48, 56, 64, 255 })
-    local bgP = isPrimary and { 184, 142, 76, 255 }
-        or (isQuiet and { 32, 38, 44, 160 } or { 28, 33, 38, 255 })
-    local bc = isPrimary and { 236, 204, 144, 210 }
-        or (isQuiet and { 0, 0, 0, 0 } or { 112, 122, 132, 105 })
-    local tc = isPrimary and { 22, 18, 12, 255 }
-        or (isQuiet and { 174, 182, 190, 255 } or { 226, 224, 218, 255 })
-    return UI.Button {
+    local kv = (variant == "gold") and "gold" or "secondary"
+    return Kit.Btn {
         text = text,
-        width = width,
+        variant = kv,
+        width = width and max(62, width) or nil,
         flexGrow = flexGrow,
         flexBasis = flexGrow and 0 or nil,
-        height = 34,
-        paddingHorizontal = isQuiet and 4 or 3,
-        fontSize = isPrimary and 12.5 or 12,
-        fontFamily = Theme.Family(text, "sans"),
-        fontWeight = isPrimary and "bold" or "normal",
-        whiteSpace = "nowrap",
-        borderRadius = 7,
-        borderWidth = isQuiet and 0 or 1,
-        borderColor = bc,
-        backgroundColor = bg,
-        hoverBackgroundColor = bgH,
-        pressedBackgroundColor = bgP,
-        disabledBackgroundColor = { 28, 32, 36, 185 },
-        disabledTextColor = { 96, 104, 112, 200 },
-        textColor = tc,
-        onClick = function()
-            Audio.Play("click")
-            if onClick then onClick() end
-        end,
+        height = 36,
+        paddingHorizontal = 4,
+        fontSize = 12,
+        onClick = onClick,
     }
 end
 
@@ -386,37 +361,25 @@ function M.EnsureBuilt()
         fontColor = { 164, 174, 184, 255 },
         whiteSpace = "nowrap",
     }
-    local closeBtn = UI.Button {
+    local closeBtn = Kit.Btn {
         text = "×",
-        width = 28,
-        height = 28,
-        borderRadius = 14,
-        borderWidth = 1,
-        borderColor = { 118, 128, 138, 95 },
-        backgroundColor = { 34, 40, 46, 240 },
-        hoverBackgroundColor = { 50, 58, 66, 250 },
-        pressedBackgroundColor = { 26, 30, 35, 250 },
-        textColor = { 206, 212, 218, 255 },
+        variant = "secondary",
+        width = 32,
+        height = 30,
         fontSize = 15,
-        paddingHorizontal = 0,
-        onClick = function()
-            Audio.Play("click")
-            handleDismiss()
-        end,
+        paddingHorizontal = 2,
+        onClick = handleDismiss,
     }
 
-    local headerBar = UI.Panel {
+    local headerBar = Kit.SkinPanel {
+        skin = "card",
         width = "100%",
-        height = 40,
+        height = 42,
         flexShrink = 0,
         flexDirection = "row",
         justifyContent = "space-between",
         alignItems = "center",
         paddingHorizontal = 12,
-        backgroundColor = { 22, 26, 30, 244 },
-        borderRadius = 9,
-        borderWidth = 1,
-        borderColor = { 120, 130, 140, 82 },
         children = {
             UI.Panel {
                 flexDirection = "row",

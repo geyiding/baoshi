@@ -152,7 +152,7 @@ local function freshState()
         auction = {},
         codex = {},
         redeemedCodes = {},
-        stats = { mined = 0, cut = 0, jadeCut = 0, sold = 0, unique = 0 },
+        stats = { mined = 0, cut = 0, jadeCut = 0, sold = 0, unique = 0, deepestFloor = 1, geodes = 0 },
     }
     seedMasterPieces(st)
     return st
@@ -206,6 +206,8 @@ local function normalizeState(d)
             jadeCut = tonumber(d.stats.jadeCut) or 0,
             sold = tonumber(d.stats.sold) or 0,
             unique = tonumber(d.stats.unique) or 0,
+            deepestFloor = math.max(1, math.floor(tonumber(d.stats.deepestFloor) or 1)),
+            geodes = math.max(0, math.floor(tonumber(d.stats.geodes) or 0)),
         }
     end
     return st

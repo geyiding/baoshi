@@ -13,11 +13,13 @@ local Audio = require("Core/Audio")
 local Store = require("Core/Store")
 
 local STAGE_ORDER = {
-    "cabinet", "mine", "strip", "plan", "facet", "polish", "setting",
+    "home", "cabinet", "workshop", "mine", "strip", "plan", "facet", "polish", "setting",
     "jadecut", "jadeplan", "jadeshape", "reveal", "compare", "market", "codex",
 }
 local STAGE_MODULES = {
+    home = "Stages/Home",
     cabinet = "Stages/Cabinet",
+    workshop = "Stages/Workshop",
     mine = "Stages/Mine",
     strip = "Stages/Strip",
     plan = "Stages/Plan",
@@ -87,7 +89,7 @@ local function drawGlobalOverlay(vg)
 end
 
 local function parseBootStage()
-    local target, species, cutId, tab, qaBoot = "cabinet", nil, nil, nil, false
+    local target, species, cutId, tab, qaBoot = "home", nil, nil, nil, false
     if type(GetArguments) == "function" then
         local ok, args = pcall(GetArguments)
         if ok and type(args) == "table" then
@@ -131,7 +133,7 @@ function Start()
 
     local modalList = Modals.Build({
         onResetDone = function()
-            App.Goto("cabinet", {}, true)
+            App.Goto("home", {}, true)
         end,
     })
     for _, m in ipairs(modalList) do

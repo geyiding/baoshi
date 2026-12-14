@@ -68,37 +68,83 @@ end
 M.Canvas = Canvas
 
 -- ---------------------------------------------------------------------------
--- 统一按钮（不换行 + >= 44px 点击高度）
+-- 方案二（翡翠玉润 · 东方新中式镶金风）统一贴图控件与皮肤面板
 -- ---------------------------------------------------------------------------
+local SKIN_SPECS = {
+    jade      = { path = "Textures/UI/btn_jade.png",       dstX = 12, dstY = 12, srcX = 28, srcY = 26 },
+    gold      = { path = "Textures/UI/btn_gold.png",       dstX = 12, dstY = 12, srcX = 28, srcY = 26 },
+    ink       = { path = "Textures/UI/btn_ink.png",        dstX = 12, dstY = 12, srcX = 28, srcY = 26 },
+    inkActive = { path = "Textures/UI/btn_ink_active.png", dstX = 15, dstY = 13, srcX = 40, srcY = 36 },
+    cinnabar  = { path = "Textures/UI/btn_cinnabar.png",   dstX = 12, dstY = 12, srcX = 28, srcY = 26 },
+    modal     = { path = "Textures/UI/panel_jade_modal.png", dstX = 22, dstY = 22, srcX = 46, srcY = 46 },
+    dock      = { path = "Textures/UI/panel_jade_modal.png", dstX = 18, dstY = 16, srcX = 46, srcY = 46 },
+    card      = { path = "Textures/UI/card_jade_item.png", dstX = 12, dstY = 12, srcX = 24, srcY = 24 },
+    paper     = { path = "Textures/UI/card_paper_ivory.png", dstX = 12, dstY = 12, srcX = 24, srcY = 24 },
+    coin      = { path = "Textures/UI/pill_coin.png", dstL = 34, dstR = 14, dstT = 8, dstB = 8, srcL = 108, srcR = 46, srcT = 22, srcB = 22 },
+}
+
+local SkinPanelCls = UI.Panel:Extend("BaoSkinPanel")
+function SkinPanelCls:Init(props)
+    props = props or {}
+    self._skin = props.skin or "card"
+    self._skinAlpha = props.skinAlpha or 1.0
+    props.skin = nil
+    props.skinAlpha = nil
+    UI.Panel.Init(self, props)
+end
+
+function SkinPanelCls:RenderFullBackground(nvg, _)
+    local x, y, w, h = self:GetAbsoluteRect()
+    if w <= 0 or h <= 0 then return end
+    local spec = SKIN_SPECS[self._skin] or SKIN_SPECS.card
+    Draw.NineSlice(nvg, spec.path, x, y, w, h, spec, self._skinAlpha or 1.0)
+end
+
+function M.SkinPanel(props)
+    return SkinPanelCls:new(props)
+end
+
+local SkinBtnCls = UI.Button:Extend("BaoSkinButton")
+function SkinBtnCls:Init(props)
+    props = props or {}
+    self._skinVariant = props.variant or "primary"
+    self._skinKey = props._skinKey or "cinnabar"
+    props._skinKey = nil
+    UI.Button.Init(self, props)
+end
+
+function SkinBtnCls:RenderFullBackground(nvg, _)
+    local x, y, w, h = self:GetAbsoluteRect()
+    if w <= 0 or h <= 0 then return end
+    local p = self.props
+    local spec = SKIN_SPECS[self._skinKey] or SKIN_SPECS.ink
+    local bc = p.borderColor
+    if self._skinVariant == "secondary" and type(bc) == "table" and (bc[1] or 0) > 215 and (bc[2] or 0) > 185 and (bc[4] or 255) >= 220 then
+        spec = SKIN_SPECS.inkActive
+    end
+    local alpha = p.disabled and 0.45 or ((self.state and self.state.pressed) and 0.86 or 1.0)
+    Draw.NineSlice(nvg, spec.path, x, y, w, h, spec, alpha)
+end
+
 function M.Btn(props)
     local variant = props.variant or "primary"
-    local bg = { 34, 26, 21, 240 }
-    local bgH = { 46, 36, 29, 250 }
-    local bgP = { 26, 20, 16, 250 }
-    local bc = C.line2
-    local tc = C.text
-    if variant == "primary" then
-        bg = { 163, 38, 46, 245 }
-        bgH = { 186, 48, 56, 255 }
-        bgP = { 132, 30, 36, 255 }
-        bc = { 216, 174, 114, 170 }
+    local skinKey = "ink"
+    local tc = { 238, 232, 218, 255 }
+    if variant == "primary" or variant == "danger" then
+        skinKey = "cinnabar"
         tc = C.paper
     elseif variant == "gold" then
-        bg = { 168, 128, 66, 245 }
-        bgH = { 194, 152, 82, 255 }
-        bgP = { 138, 102, 52, 255 }
-        bc = { 235, 205, 148, 180 }
-        tc = { 26, 18, 12, 255 }
-    elseif variant == "danger" then
-        bg = { 156, 36, 32, 245 }
-        bgH = { 184, 44, 40, 255 }
-        bgP = { 122, 26, 22, 255 }
-        bc = { 238, 140, 130, 190 }
-        tc = C.paper
+        skinKey = "gold"
+        tc = { 24, 28, 24, 255 }
+    elseif variant == "jade" then
+        skinKey = "jade"
+        tc = { 246, 252, 244, 255 }
     end
     local userClick = props.onClick
-    return UI.Button {
+    return SkinBtnCls:new {
         id = props.id,
+        variant = variant,
+        _skinKey = skinKey,
         text = props.text or "",
         width = props.width,
         height = props.height or 44,
@@ -109,16 +155,12 @@ function M.Btn(props)
         paddingHorizontal = props.paddingHorizontal or 12,
         fontSize = props.fontSize or 14,
         fontFamily = Theme.Family(props.text or "", "serif"),
-        fontWeight = "bold",
+        fontWeight = props.fontWeight or "normal",
         whiteSpace = "nowrap",
-        borderRadius = props.borderRadius or 10,
-        borderWidth = 1,
-        borderColor = props.borderColor or bc,
-        backgroundColor = props.backgroundColor or bg,
-        hoverBackgroundColor = bgH,
-        pressedBackgroundColor = bgP,
-        disabledBackgroundColor = { 42, 34, 28, 215 },
-        disabledTextColor = { 132, 120, 104, 225 },
+        pressedScale = props.pressedScale or 0.97,
+        borderWidth = 0,
+        borderColor = props.borderColor or C.line2,
+        disabledTextColor = { 132, 134, 128, 220 },
         textColor = props.textColor or tc,
         disabled = props.disabled,
         visible = props.visible,
@@ -200,33 +242,38 @@ function M.Topbar(opts)
     redDots[#redDots + 1] = gearDot
 
     local gearBtn = UI.Panel {
-        width = 36,
-        height = 36,
-        borderRadius = 10,
-        backgroundColor = { 30, 23, 19, 225 },
-        borderWidth = 1,
-        borderColor = C.line2,
-        justifyContent = "center",
-        alignItems = "center",
+        position = "relative",
         overflow = "visible",
-        pointerEvents = "auto",
-        onClick = function()
-            Audio.Play("click")
-            if M.OnOpenSettings then M.OnOpenSettings() end
-        end,
         children = {
-            UI.Label {
+            M.Btn {
                 text = "设置",
+                variant = "secondary",
+                width = 48,
+                height = 34,
+                paddingHorizontal = 4,
                 fontSize = 12,
-                fontFamily = "serif",
-                fontWeight = "bold",
-                fontColor = C.text,
-                whiteSpace = "nowrap",
-                pointerEvents = "none",
+                onClick = function()
+                    if M.OnOpenSettings then M.OnOpenSettings() end
+                end,
             },
             gearDot,
         },
     }
+
+    local rightItems = {
+        M.SkinPanel {
+            skin = "coin",
+            height = 34,
+            paddingLeft = 34,
+            paddingRight = 12,
+            justifyContent = "center",
+            alignItems = "center",
+            children = { moneyLbl },
+        },
+    }
+    if not opts.hideSettings then
+        rightItems[#rightItems + 1] = gearBtn
+    end
 
     return UI.SafeAreaView {
         edges = "top",
@@ -253,20 +300,7 @@ function M.Topbar(opts)
                         gap = 8,
                         overflow = "visible",
                         pointerEvents = "box-none",
-                        children = {
-                            UI.Panel {
-                                height = 34,
-                                paddingHorizontal = 10,
-                                borderRadius = 10,
-                                backgroundColor = { 26, 20, 16, 225 },
-                                borderWidth = 1,
-                                borderColor = C.line2,
-                                justifyContent = "center",
-                                alignItems = "center",
-                                children = { moneyLbl },
-                            },
-                            gearBtn,
-                        },
+                        children = rightItems,
                     },
                 },
             },
@@ -277,7 +311,11 @@ end
 -- ---------------------------------------------------------------------------
 -- Toast 全局提示
 -- ---------------------------------------------------------------------------
-local toastState = { text = "", warn = false, timer = 0 }
+local toastState = { text = "", warn = false, timer = 0, topY = 98 }
+
+function M.SetToastY(y)
+    toastState.topY = y or 98
+end
 
 function M.ShowToast(text, warn)
     toastState.text = text or ""
@@ -296,7 +334,7 @@ function M.DrawToast(vg, w, _)
     local alpha = math.min(1, toastState.timer * 3)
     local tw = math.min(w - 40, math.max(120, Draw.MeasureWidth(vg, toastState.text, 13.5, "serif", "bold") + 28))
     local tx = (w - tw) * 0.5
-    local ty = 98
+    local ty = toastState.topY or 98
     Draw.RoundRect(
         vg,
         tx, ty, tw, 34, 17,

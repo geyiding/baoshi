@@ -153,4 +153,65 @@ function M.Dot()
     return cacheTex.dot
 end
 
+function M.StarFlare()
+    if cacheTex.starFlare then return cacheTex.starFlare end
+    local N = 128
+    local half = N * 0.5
+    local img = Gfx.NewImage(N, N)
+    local c = Color(1, 1, 1, 0)
+    local exp, invSqrt2 = math.exp, 0.70710678
+    for y = 0, N - 1 do
+        local dy = (y + 0.5 - half) / half
+        for x = 0, N - 1 do
+            local dx = (x + 0.5 - half) / half
+            local r2 = dx * dx + dy * dy
+            local r = sqrt(r2)
+            if r >= 1.0 then
+                c.a = 0
+            else
+                local core = exp(-r2 * 22.0)
+                local crossH = exp(-abs(dy) * 26.0) * exp(-abs(dx) * 3.4)
+                local crossV = exp(-abs(dx) * 26.0) * exp(-abs(dy) * 3.4)
+                local u1 = (dx + dy) * invSqrt2
+                local v1 = (dx - dy) * invSqrt2
+                local diag = 0.35 * (exp(-abs(u1) * 24.0) * exp(-abs(v1) * 6.5) + exp(-abs(v1) * 24.0) * exp(-abs(u1) * 6.5))
+                local halo = 0.28 * exp(-r2 * 4.2)
+                local edge = (1.0 - r) ^ 1.4
+                local a = min(1.0, (core + crossH + crossV + diag + halo) * edge)
+                c.a = a
+            end
+            img:SetPixel(x, y, c)
+        end
+    end
+    cacheTex.starFlare = Gfx.ImageToTexture(img, nil, false, false)
+    return cacheTex.starFlare
+end
+
+function M.GlowRing()
+    if cacheTex.glowRing then return cacheTex.glowRing end
+    local N = 128
+    local half = N * 0.5
+    local img = Gfx.NewImage(N, N)
+    local c = Color(1, 1, 1, 0)
+    local exp = math.exp
+    for y = 0, N - 1 do
+        local dy = (y + 0.5 - half) / half
+        for x = 0, N - 1 do
+            local dx = (x + 0.5 - half) / half
+            local r = sqrt(dx * dx + dy * dy)
+            if r >= 1.0 then
+                c.a = 0
+            else
+                local dRing = (r - 0.58) / 0.16
+                local ring = exp(-dRing * dRing) * 0.65 + exp(-r * r * 5.0) * 0.22
+                local edge = (1.0 - r) ^ 1.2
+                c.a = min(1.0, ring * edge)
+            end
+            img:SetPixel(x, y, c)
+        end
+    end
+    cacheTex.glowRing = Gfx.ImageToTexture(img, nil, false, false)
+    return cacheTex.glowRing
+end
+
 return M
