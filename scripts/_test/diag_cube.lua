@@ -1,4 +1,4 @@
--- 验证新文件名/新 uuid 的 cubemap 加载
+-- 验证修复后 cubemap 加载 + 视觉一致性
 function Start()
     local ok, err = pcall(function()
         local faces = { "px", "nx", "py", "ny", "pz", "nz" }
@@ -6,7 +6,7 @@ function Start()
         for i, f in ipairs(faces) do
             local img = cache:GetResource("Image", "Textures/Env/Studio_" .. f .. ".png")
             if not img then
-                log:Write(LOG_ERROR, "[diag] " .. f .. " IMAGE NIL")
+                log:Write(LOG_ERROR, "[diag] " .. f .. " NIL")
             else
                 local key = string.format("%sx%s c=%s", tostring(img.width), tostring(img.height), tostring(img.components))
                 if i == 1 then base = key end
@@ -14,7 +14,7 @@ function Start()
             end
         end
         local tex = cache:GetResource("TextureCube", "Textures/Env/Studio.xml")
-        log:Write(LOG_INFO, "[diag] cubemap=" .. tostring(tex))
+        log:Write(LOG_INFO, "[diag] cubemap=" .. tostring(tex) .. " fmt=" .. tostring(tex and tex.format))
         local Gfx = require("Core/Gfx")
         Gfx.Init({})
         local z = Gfx.zone
