@@ -70,27 +70,13 @@ function M.EnvAtlas(kind)
     return envAtlases[name]
 end
 
-local ENV_FACES = {
-    "Textures/Env/Studio_PosX.png",
-    "Textures/Env/Studio_NegX.png",
-    "Textures/Env/Studio_PosY.png",
-    "Textures/Env/Studio_NegY.png",
-    "Textures/Env/Studio_PosZ.png",
-    "Textures/Env/Studio_NegZ.png",
-}
-
 local function loadEnvCubemap()
-    if _G.TextureCube and _G.TextureCube.new then
-        local tex = TextureCube:new()
-        if tex.SetSRGB then tex:SetSRGB(true) end
-        for i = 1, #ENV_FACES do
-            local img = cache:GetResource("Image", ENV_FACES[i])
-            if not img then return nil end
-            tex:SetData(i - 1, img, false)
-        end
-        return tex
+    local tex = cache:GetResource("TextureCube", "Textures/Env/Studio.xml")
+    if not tex then
+        print("[Gfx] missing env cubemap: Textures/Env/Studio.xml")
+        return nil
     end
-    return nil
+    return tex
 end
 
 function M.Init(opts)
