@@ -26,10 +26,8 @@ local CLIENT_PROFILES = {
     ["城东藏家"] = { id = "eastern_collector", role = "名流藏家", portrait = "Textures/Clients/eastern_collector.png" },
 }
 
-local TAB_NAMES = { "前厅来客", "原石公盘" }
-
 ---@type table|nil
-local page, tabRow, orderTabBtn, aucTabBtn, aucDot, pickMask
+local page, tabRow, pickMask
 ---@type table|nil
 local dockOrdIdxLbl, dockSubLbl, dockPrimaryBtn, dockSecondaryBtn, dockNextBtn
 ---@type table|nil
@@ -274,22 +272,10 @@ refreshAll = function()
         return
     end
     if vipDock then vipDock:SetVisible(false) end
-    if orderTabBtn then orderTabBtn:SetStyle({ borderColor = st.tab == 1 and C.gold or C.line2 }) end
-    if aucTabBtn then aucTabBtn:SetStyle({ borderColor = st.tab == 2 and C.gold or C.line2 }) end
-    if aucDot then aucDot:SetVisible(Economy.IsAuctionDay()) end
-    if auctionDock then auctionDock:SetVisible(st.tab == 2) end
+    if auctionDock then auctionDock:SetVisible(false) end
     refreshGuestDocks()
     refreshAuctionDock()
     Kit.RefreshChrome()
-end
-
-local function switchTab(idx)
-    if idx == 2 then
-        App.Goto("public_auction", {})
-        return
-    end
-    st.tab = 1
-    refreshAll()
 end
 
 function M.Build()
@@ -298,33 +284,6 @@ function M.Build()
         onBack = function() App.Goto("home", {}) end,
     }
 
-    orderTabBtn = Kit.Btn {
-        text = TAB_NAMES[1],
-        variant = "secondary",
-        flexGrow = 1,
-        flexBasis = 0,
-        height = 36,
-        fontSize = 12.5,
-        onClick = function() switchTab(1) end,
-    }
-    aucDot = UI.Panel {
-        width = 8, height = 8, borderRadius = 4,
-        backgroundColor = C.danger,
-        position = "absolute", right = 4, top = 4,
-        visible = false, pointerEvents = "none",
-    }
-    aucTabBtn = Kit.Btn {
-        text = TAB_NAMES[2],
-        variant = "secondary",
-        width = "100%",
-        height = 36,
-        fontSize = 12.5,
-        onClick = function() switchTab(2) end,
-    }
-    local aucWrap = UI.Panel {
-        flexGrow = 1, flexBasis = 0, position = "relative", overflow = "visible",
-        children = { aucTabBtn, aucDot },
-    }
     local dayBtn = Kit.Btn {
         text = "明日",
         variant = "secondary",
@@ -605,7 +564,12 @@ function M.Build()
             nvgFill(vg)
 
             local rank = Economy.GetRank(Store.state.fame)
-            Draw.TextFit(vg, w * 0.5, 108, string.format("前厅接待 · 第 %d 天 · %s", Store.state.day or 1, rank.name), w - 32, 12, C.gold, "c", "m", "serif", "bold", 0.5)
+            local hdr = string.format("前厅接待 · 第 %d 天 · %s", Store.state.day or 1, rank.name)
+            if st.vip then
+                Draw.TextFit(vg, w * 0.5, 74, hdr, w - 32, 13, C.gold, "c", "m", "serif", "bold", 0.5)
+            else
+                Draw.TextFit(vg, 16, 74, hdr, w - 104, 13, C.gold, "l", "m", "serif", "bold", 0.5)
+            end
 
             -- 柜台木沿顶线 & 红绒桌台面中心
             local deskRearY = oy + dh * 0.600
@@ -833,10 +797,10 @@ function M.Build()
     }
 
     tabRow = UI.Panel {
-        position = "absolute", left = 12, right = 12, top = 56,
-        flexDirection = "row", alignItems = "center", gap = 6,
+        position = "absolute", right = 12, top = 56,
+        flexDirection = "row", alignItems = "center",
         pointerEvents = "box-none",
-        children = { orderTabBtn, aucWrap, dayBtn },
+        children = { dayBtn },
     }
 
     page = UI.Panel {

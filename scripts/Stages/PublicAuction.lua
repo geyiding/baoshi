@@ -260,30 +260,11 @@ function M.Build()
         onBack = function() App.Goto("home", {}) end,
     }
 
-    local guestTabBtn = Kit.Btn {
-        text = "前厅来客",
-        variant = "secondary",
-        flexGrow = 1,
-        flexBasis = 0,
-        height = 36,
-        fontSize = 12.5,
-        onClick = function() App.Goto("market", { tab = 1 }) end,
-    }
-    local pubTabBtn = Kit.Btn {
-        text = "原石公盘",
-        variant = "secondary",
-        flexGrow = 1,
-        flexBasis = 0,
-        height = 36,
-        fontSize = 12.5,
-        borderColor = C.gold,
-        onClick = function() refreshUI() end,
-    }
     local dayBtn = Kit.Btn {
         text = "明日",
         variant = "secondary",
         width = 72,
-        height = 36,
+        height = 34,
         fontSize = 12.5,
         paddingHorizontal = 6,
         onClick = function()
@@ -502,7 +483,7 @@ function M.Build()
             if not S then return end
             local sess = PublicAuction.EnsureSession()
 
-            -- 顶部微暗渐变衬托选料条（3D 舞台完全透出）
+            -- 顶部微暗渐变衬托标题与选料条（3D 舞台完全透出）
             if nvgLinearGradient then
                 local topGrad = nvgLinearGradient(vg, 0, 0, 0, 175, nvgRGBA(10, 8, 7, 215), nvgRGBA(10, 8, 7, 0))
                 nvgBeginPath(vg)
@@ -510,6 +491,8 @@ function M.Build()
                 nvgFillPaint(vg, topGrad)
                 nvgFill(vg)
             end
+
+            Draw.TextFit(vg, 14, 71, string.format("第 %d 天原石公盘 · 竞拍购料", sess.day or 1), w - 104, 13, C.gold, "l", "m", "serif", "bold", 0.5)
 
             -- 上方 6 格纯图公盘选料条（格内 0 行描述，仅编号与王/得/落角标）
             local stripY = 98
@@ -716,10 +699,10 @@ function M.Build()
             canvas,
             topbar,
             UI.Panel {
-                position = "absolute", left = 12, right = 12, top = 56,
-                flexDirection = "row", alignItems = "center", gap = 6,
+                position = "absolute", right = 12, top = 54,
+                flexDirection = "row", alignItems = "center",
                 pointerEvents = "box-none",
-                children = { guestTabBtn, pubTabBtn, dayBtn },
+                children = { dayBtn },
             },
             toolRow,
             dockPanel,

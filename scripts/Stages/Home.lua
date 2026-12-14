@@ -19,12 +19,14 @@ local floor, min, max, sqrt = math.floor, math.min, math.max, math.sqrt
 ---@type table|nil
 local S = nil
 ---@type table|nil
-local page, shopTitleLbl, nameMask, nameInput, marketDot
+local page, shopTitleLbl, nameMask, nameInput, auctionDot, marketDot
 
 local function refreshBadges()
+    if auctionDot then
+        auctionDot:SetVisible(Economy.IsAuctionDay())
+    end
     if marketDot then
-        local showDot = Economy.HasDeliverableOrder() or Economy.IsAuctionDay()
-        marketDot:SetVisible(showDot)
+        marketDot:SetVisible(Economy.HasDeliverableOrder())
     end
 end
 
@@ -40,16 +42,36 @@ function M.Build()
     }
     shopTitleLbl = UI.FindById("homeShopTitle")
 
-    -- 底部导航栏：严格按 下矿 -> 经营 -> 图鉴 -> 设置
+    -- 底部导航栏：严格按 下矿 -> 市场 -> 经营 -> 图鉴 -> 设置
     local mineBtn = Kit.Btn {
         text = "下矿",
         variant = "primary",
-        flexGrow = 1.05,
+        flexGrow = 1,
         flexBasis = 0,
         height = 46,
-        paddingHorizontal = 4,
-        fontSize = 13.5,
+        paddingHorizontal = 2,
+        fontSize = 12.5,
         onClick = function() App.Goto("minemap", {}) end,
+    }
+
+    auctionDot = UI.Panel {
+        width = 8, height = 8, borderRadius = 4,
+        backgroundColor = C.danger,
+        position = "absolute", right = 4, top = 4,
+        visible = false, pointerEvents = "none",
+    }
+    local auctionBtn = Kit.Btn {
+        text = "市场",
+        variant = "jade",
+        width = "100%",
+        height = 46,
+        paddingHorizontal = 2,
+        fontSize = 12.5,
+        onClick = function() App.Goto("public_auction", {}) end,
+    }
+    local auctionWrap = UI.Panel {
+        flexGrow = 1, flexBasis = 0, position = "relative", overflow = "visible",
+        children = { auctionBtn, auctionDot },
     }
 
     marketDot = UI.Panel {
@@ -63,23 +85,23 @@ function M.Build()
         variant = "gold",
         width = "100%",
         height = 46,
-        paddingHorizontal = 4,
-        fontSize = 13.5,
+        paddingHorizontal = 2,
+        fontSize = 12.5,
         onClick = function() App.Goto("market", { tab = 1 }) end,
     }
     local marketWrap = UI.Panel {
-        flexGrow = 1.05, flexBasis = 0, position = "relative", overflow = "visible",
+        flexGrow = 1, flexBasis = 0, position = "relative", overflow = "visible",
         children = { marketBtn, marketDot },
     }
 
     local codexBtn = Kit.Btn {
         text = "图鉴",
         variant = "secondary",
-        flexGrow = 0.95,
+        flexGrow = 1,
         flexBasis = 0,
         height = 46,
-        paddingHorizontal = 4,
-        fontSize = 13,
+        paddingHorizontal = 2,
+        fontSize = 12.5,
         onClick = function() App.Goto("codex", {}) end,
     }
 
@@ -96,12 +118,12 @@ function M.Build()
         variant = "secondary",
         width = "100%",
         height = 46,
-        paddingHorizontal = 4,
-        fontSize = 13,
+        paddingHorizontal = 2,
+        fontSize = 12.5,
         onClick = function() Modals.OpenSettings() end,
     }
     local settingsWrap = UI.Panel {
-        flexGrow = 0.95, flexBasis = 0, position = "relative", overflow = "visible",
+        flexGrow = 1, flexBasis = 0, position = "relative", overflow = "visible",
         children = { settingsBtn, settingsDot },
     }
 
@@ -209,7 +231,7 @@ function M.Build()
             local tx3, ty3 = w * 0.50, oy + dh * 0.745
             local px3 = clampPlaqueX(w * 0.50, pw, w)
             local py3 = floor(min(h - 78 - ph, oy + dh * 0.825))
-            local deskSub = Economy.IsAuctionDay() and "公盘标王" or "来客·公盘"
+            local deskSub = "定制·议价"
             local r3 = Draw.CalloutPlaque(vg, {
                 x = px3, y = py3, w = pw, h = ph,
                 tx = tx3, ty = ty3,
@@ -260,10 +282,10 @@ function M.Build()
             Kit.SkinPanel {
                 skin = "dock",
                 position = "absolute", left = 10, right = 10, bottom = 10,
-                paddingHorizontal = 8, paddingVertical = 8,
-                flexDirection = "row", alignItems = "center", gap = 6,
+                paddingHorizontal = 6, paddingVertical = 8,
+                flexDirection = "row", alignItems = "center", gap = 4,
                 pointerEvents = "box-none",
-                children = { mineBtn, marketWrap, codexBtn, settingsWrap },
+                children = { mineBtn, auctionWrap, marketWrap, codexBtn, settingsWrap },
             },
             nameMask,
         },
