@@ -101,12 +101,24 @@ local function sdRoundBox2(px, py, bx, by, r)
     return sqrt(mx * mx + my * my) + min(max(qx, qy), 0) - r
 end
 
+local function sdRoundBox3(px, py, pz, bx, by, bz, r)
+    local qx = abs(px) - bx + r
+    local qy = abs(py) - by + r
+    local qz = abs(pz) - bz + r
+    local mx, my, mz = max(qx, 0), max(qy, 0), max(qz, 0)
+    return sqrt(mx * mx + my * my + mz * mz) + min(max(qx, max(qy, qz)), 0) - r
+end
+
 local function jadeSDF(px, py, pz, kind)
     if kind == "bangle" then
         local qx = sqrt(px * px + pz * pz) - 1.0
         return sqrt(qx * qx + py * py) - 0.17
     elseif kind == "buckle" then
         return sdRoundBox2(sqrt(px * px + pz * pz) - 0.66, py, 0.34, 0.15, 0.13)
+    elseif kind == "plaque" then
+        return sdRoundBox3(px, py, pz, 0.62, 0.16, 0.92, 0.08)
+    elseif kind == "seal" then
+        return sdRoundBox3(px, py, pz, 0.46, 0.36, 0.86, 0.05)
     else
         local rx, ry, rz = 1.0, 0.5, 0.75
         local kx, ky, kz = px / rx, py / ry, pz / rz
@@ -130,7 +142,7 @@ local function rayHitJadeSDF(x, y, w, h)
     ---@type Vector3
     local d = (p1 - o).normalized
 
-    local Rb = S.kind == "bangle" and 1.24 or 1.08
+    local Rb = S.kind == "bangle" and 1.24 or (S.kind == "plaque" and 1.16 or 1.08)
     local b = o:DotProduct(d)
     local c = o:DotProduct(o) - Rb * Rb
     local disc = b * b - c
@@ -171,6 +183,7 @@ local function goReveal()
         local ev = it.eval or { green = 0.74, cotton = r.J.cotton, cracked = false }
         local metalId = (it.kind == "cabochon") and "gold" or nil
         local outcome = Judge.JudgeJade({
+            stone = r.stone or "jade",
             zhong = r.zhong,
             hue = r.hue,
             green = ev.green,
@@ -186,6 +199,7 @@ local function goReveal()
         local rec = {
             id = Store.NewId(),
             kind = "jade",
+            stone = r.stone or "jade",
             product = it.kind,
             hue = r.hue,
             zhong = r.zhong,
@@ -201,7 +215,7 @@ local function goReveal()
             score = outcome.q,
             price = finalPrice,
             unique = outcome.unique,
-            name = JadeData.JadeName({ hue = r.hue, zhong = r.zhong, green = ev.green, product = it.kind, metal = metalId }),
+            name = JadeData.JadeName({ stone = r.stone or "jade", hue = r.hue, zhong = r.zhong, green = ev.green, product = it.kind, metal = metalId }),
         }
         pieceRecords[#pieceRecords + 1] = rec
         outcomes[#outcomes + 1] = outcome

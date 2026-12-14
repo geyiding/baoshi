@@ -143,17 +143,17 @@ function M.NormalMat3(m)
         return { 1, 0, 0, 0, 1, 0, 0, 0, 1 }
     end
     local inv = 1.0 / det
-    -- Inverse transposed = cofactor matrix * inv
-    -- Returned as column-major 3x3
+    -- Inverse transposed = cofactor matrix / det (stored column-major)
+    -- col1 = [t11, t12, t13], col2 = [C21, C22, C23], col3 = [C31, C32, C33]
     return {
         t11 * inv,
-        (n31 * n23 - n33 * n21) * inv,
-        (n32 * n21 - n31 * n22) * inv,
         t12 * inv,
-        (n33 * n11 - n31 * n13) * inv,
-        (n31 * n12 - n32 * n11) * inv,
         t13 * inv,
+        (n31 * n23 - n33 * n21) * inv,
+        (n33 * n11 - n31 * n13) * inv,
         (n21 * n13 - n23 * n11) * inv,
+        (n32 * n21 - n31 * n22) * inv,
+        (n31 * n12 - n32 * n11) * inv,
         (n22 * n11 - n21 * n12) * inv,
     }
 end

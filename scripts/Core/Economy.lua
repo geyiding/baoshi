@@ -2,6 +2,7 @@
 local Config = require("Config")
 local Store = require("Core/Store")
 local Rough = require("Gem/Rough")
+local Pack = require("Core/Pack")
 local JadeData = require("Data/JadeData")
 local Judge = require("Core/Judge")
 local Species = require("Data/Species")
@@ -53,6 +54,7 @@ M.GEM_SPECIES_ORDER = { "amethyst", "aquamarine", "emerald", "ruby", "sapphire",
 M.GEM_CUT_ORDER = { "round", "oval", "emerald", "princess" }
 M.JADE_ZHONG_NAMES = { "豆种", "糯种", "糯冰种", "冰种", "玻璃种" }
 M.JADE_PROD_ORDER = { "bangle", "buckle", "cabochon" }
+M.EXOTIC_STONES = { "tianhuang", "jixue", "hetian" }
 
 local function zhongBucket(z)
     if z > 0.82 then return 5 end
@@ -65,8 +67,12 @@ end
 function M.CodexKey(piece)
     if not piece then return nil end
     if piece.kind == "jade" then
-        local zb = zhongBucket(piece.zhong or 0.5)
+        local stone = piece.stone or "jade"
         local pr = piece.product or "buckle"
+        if stone ~= "jade" then
+            return string.format("stone:%s:%s", stone, pr)
+        end
+        local zb = zhongBucket(piece.zhong or 0.5)
         return string.format("jade:%d:%s", zb, pr)
     else
         local sp = piece.species or "sapphire"
@@ -103,7 +109,11 @@ end
 
 function M.CodexStats()
     M.EnsureStarterCodex()
-    local total = #M.GEM_SPECIES_ORDER * #M.GEM_CUT_ORDER + #M.JADE_ZHONG_NAMES * #M.JADE_PROD_ORDER
+    local exoticCount = 0
+    for _, sk in ipairs(M.EXOTIC_STONES) do
+        exoticCount = exoticCount + #JadeData.ProductsForStone(sk)
+    end
+    local total = #M.GEM_SPECIES_ORDER * #M.GEM_CUT_ORDER + #M.JADE_ZHONG_NAMES * #M.JADE_PROD_ORDER + exoticCount
     local got = 0
     for _ in pairs(Store.state.codex or {}) do got = got + 1 end
     return got, total
@@ -120,6 +130,18 @@ function M.GetCodexEntries(cat)
                 list[#list + 1] = {
                     key = key,
                     title = zName .. JadeData.PRODUCTS[pk].name,
+                    sub = JadeData.PRODUCTS[pk].note,
+                    grade = codex[key],
+                }
+            end
+        end
+        for _, sk in ipairs(M.EXOTIC_STONES) do
+            local stDef = JadeData.STONES[sk]
+            for _, pk in ipairs(JadeData.ProductsForStone(sk)) do
+                local key = string.format("stone:%s:%s", sk, pk)
+                list[#list + 1] = {
+                    key = key,
+                    title = stDef.prefix .. JadeData.PRODUCTS[pk].name,
                     sub = JadeData.PRODUCTS[pk].note,
                     grade = codex[key],
                 }
@@ -192,18 +214,24 @@ local function buildOrder(seed, fame, forceFirst)
     end
     local rng = Judge.Rng((seed * 73 + 17) & 0xFFFFFFFF)
     local client = CLIENT_POOL[floor(rng() * #CLIENT_POOL) + 1]
-    if rng() < 0.45 then
-        local prods = fame >= 60 and { "bangle", "buckle", "cabochon" } or { "buckle", "cabochon" }
+    if rng() < 0.48 then
+        local stones = fame >= 40 and { "jade", "tianhuang", "jixue", "hetian" } or { "jade", "hetian", "tianhuang" }
+        local stone = stones[floor(rng() * #stones) + 1]
+        local prods = JadeData.ProductsForStone(stone)
         local prod = prods[floor(rng() * #prods) + 1]
+        if fame < 60 and prod == "bangle" then prod = prods[2] or "buckle" end
         local minG = fame >= 120 and 3 or 2
         local gWord = minG >= 3 and "珍品" or "良品"
         local pName = JadeData.PRODUCTS[prod].name
-        local reward = prod == "bangle" and (minG >= 3 and 5800 or 3600) or (minG >= 3 and 3400 or 2100)
+        local sDef = JadeData.STONES[stone] or JadeData.STONES.jade
+        local baseRew = prod == "bangle" and (minG >= 3 and 5800 or 3600) or (minG >= 3 and 3500 or 2200)
+        local reward = floor(baseRew * (sDef.priceMul or 1.0) / 50) * 50
         return {
             id = "ord_" .. tostring(seed),
             client = client,
-            title = gWord .. "翡翠" .. pName,
+            title = gWord .. sDef.prefix .. pName,
             kind = "jade",
+            stone = stone,
             product = prod,
             minGrade = minG,
             reward = reward,
@@ -264,6 +292,7 @@ function M.PieceMatchesOrder(piece, ord)
     if (piece.grade or 0) < (ord.minGrade or 2) then return false end
     if piece.kind ~= ord.kind then return false end
     if ord.kind == "jade" then
+        if ord.stone and (piece.stone or "jade") ~= ord.stone then return false end
         return (piece.product or "buckle") == ord.product
     else
         if piece.species ~= ord.species then return false end
@@ -346,11 +375,16 @@ function M.BuyAuctionLot()
     if not M.IsAuctionDay() then return false, "未到拍卖日" end
     local auc = M.EnsureAuction()
     if auc.bought then return false, "本期拍品已买走" end
-    if #(Store.state.haul or {}) >= Config.BASKET_MAX then return false, "矿篓已满" end
+    local cols, rows = Config.BackpackGrid(Store.state)
+    Store.state.haul = Store.state.haul or {}
+    Pack.EnsurePacked(Store.state.haul, cols, rows)
+    if Pack.FindSpot(Store.state.haul, cols, rows, auc.lot.rough) == nil then
+        return false, "行囊空间不足，先整理或开石"
+    end
     local cost = auc.lot.price or 2400
     if (Store.state.money or 0) < cost then return false, "金币不足" end
     Store.state.money = Store.state.money - cost
-    Store.state.haul[#Store.state.haul + 1] = auc.lot.rough
+    Pack.TryAdd(Store.state.haul, cols, rows, auc.lot.rough)
     auc.bought = true
     Store.MarkDirty()
     Store.Flush()

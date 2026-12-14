@@ -17,7 +17,7 @@ local C = Theme.C
 
 local floor, max, min, ceil = math.floor, math.max, math.min, math.ceil
 
-local UPGRADE_ORDER = { "faceting", "stripping", "saw", "setting", "cabinet", "license" }
+local UPGRADE_ORDER = { "backpack", "faceting", "stripping", "saw", "setting", "cabinet", "license" }
 local TAB_NAMES = { "原石", "委托", "拍卖", "工坊", "图鉴" }
 
 ---@type table|nil
@@ -100,9 +100,10 @@ local function refreshMarketTab()
         if card then
             if r then
                 local rind = (JadeData.RINDS[r.rind] or JadeData.RINDS.huangsha).name
-                local clue = r.rescue and "摊主让给学徒试手" or ((r.songhua and "带松花" or "") .. (r.mang and " 见蟒带" or ""))
+                local sName = JadeData.StoneName(r.stone)
+                local clue = r.rescue and "摊主让给学徒试手" or ((r.songhua and "带色花" or "") .. (r.mang and " 见皮脉" or ""))
                 if clue == "" then clue = "皮壳紧致，未见明示" end
-                card.title:SetText(r.rescue and "学徒试手料" or ("翡翠毛料 · " .. rind))
+                card.title:SetText(r.rescue and "学徒试手料" or (sName .. "毛料 · " .. rind))
                 card.sub:SetText(clue)
                 local cost = floor(r.ask or 0)
                 if r.bought then
@@ -515,7 +516,7 @@ function M.Build()
     -- Tab 5: 图鉴（6项/页，显式上下翻页）
     codexStatLbl = UI.Label { text = "图鉴", fontSize = 13, fontColor = C.gold, fontWeight = "bold" }
     codexGemBtn = Kit.Btn { text = "宝石(28)", variant = "secondary", flexGrow = 1, height = 34, fontSize = 12, onClick = function() st.codexCat = "gem"; st.codexPage = 1; refreshCodexTab() end }
-    codexJadeBtn = Kit.Btn { text = "翡翠(15)", variant = "secondary", flexGrow = 1, height = 34, fontSize = 12, onClick = function() st.codexCat = "jade"; st.codexPage = 1; refreshCodexTab() end }
+    codexJadeBtn = Kit.Btn { text = "名玉(24)", variant = "secondary", flexGrow = 1, height = 34, fontSize = 12, onClick = function() st.codexCat = "jade"; st.codexPage = 1; refreshCodexTab() end }
     codexCards = {}
     local codexNodes = {}
     for slot = 1, 6 do

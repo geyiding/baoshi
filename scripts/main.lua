@@ -4,6 +4,7 @@ local Theme = require("Gui/Theme")
 local Canvas = require("Gui/Canvas")
 local Kit = require("Gui/Kit")
 local Modals = require("Gui/Modals")
+local Backpack = require("Gui/Backpack")
 local DevConsole = require("Gui/DevConsole")
 local App = require("App")
 local Gfx = require("Core/Gfx")
@@ -135,6 +136,8 @@ function Start()
     for _, m in ipairs(modalList) do
         pages[#pages + 1] = m
     end
+
+    pages[#pages + 1] = Backpack.EnsureBuilt()
 
     local devList = DevConsole.Build()
     for _, d in ipairs(devList) do

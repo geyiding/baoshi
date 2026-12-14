@@ -115,6 +115,11 @@ float sdRoundBox2(vec2 p, vec2 b, float r) {
     return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
 }
 
+float sdRoundBox3(vec3 p, vec3 b, float r) {
+    vec3 q = abs(p) - b + r;
+    return length(max(q, 0.0)) + min(max(q.x, max(q.y, q.z)), 0.0) - r;
+}
+
 float sdf(vec3 p, int shapeId) {
     if (shapeId == 0) {
         vec2 q = vec2(length(p.xz) - 1.0, p.y);
@@ -122,6 +127,12 @@ float sdf(vec3 p, int shapeId) {
     }
     if (shapeId == 1) {
         return sdRoundBox2(vec2(length(p.xz) - 0.66, p.y), vec2(0.34, 0.15), 0.13);
+    }
+    if (shapeId == 3) {
+        return sdRoundBox3(p, vec3(0.62, 0.16, 0.92), 0.08);
+    }
+    if (shapeId == 4) {
+        return sdRoundBox3(p, vec3(0.46, 0.36, 0.86), 0.05);
     }
     vec3 r = vec3(1.0, 0.5, 0.75);
     float k0 = length(p / r);
@@ -203,7 +214,7 @@ void fragment() {
     vec3 d = refract(V, N, 1.0 / ior);
 
     vec3 Ls = (env(vec3(0.0, 1.0, 0.0), 7.0) * 0.6 + env(d, 6.0) * 0.4 + env(-V, 6.5) * 0.35) * 1.1;
-    float maxL = (shapeId == 2) ? 1.5 : ((shapeId == 1) ? 0.75 : 0.6);
+    float maxL = (shapeId == 2) ? 1.5 : ((shapeId == 4) ? 1.15 : ((shapeId == 3) ? 0.85 : ((shapeId == 1) ? 0.75 : 0.6)));
     int steps = int(u_params2.y + 0.5);
     float ds = maxL / max(float(steps), 1.0);
     float mm = u_params.x;

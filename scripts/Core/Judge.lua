@@ -196,43 +196,58 @@ function M.PieceName(rec)
     return sp.name .. metal .. kind
 end
 
-local HUE_MUL = { green = 1.0, lavender = 0.75, yellow = 0.55, black = 0.6, none = 0.25 }
+local HUE_MUL = {
+    green = 1.0, lavender = 0.75, yellow = 0.55, black = 0.6, none = 0.25,
+    juhuang = 1.05, jinyou = 0.92, guihua = 0.78,
+    dahong = 1.05, xianxue = 0.92, niuxue = 0.72,
+    yangzhi = 1.02, biyu = 0.88, tangyu = 0.72, qingbai = 0.68,
+}
 
 local function jadeText(rec, w, unique, g)
+    local stone = rec.stone or "jade"
     if unique then
-        return "玻璃地子上一汪帝王绿，灯下起荧。" .. "这样的料，世上只此一件。"
+        if stone == "tianhuang" then return "橘皮黄冻凝脂，萝卜丝纹毕现。仅此一方。"
+        elseif stone == "jixue" then return "羊脂冻地大红袍，鲜活欲滴。难求一见。"
+        elseif stone == "hetian" then return "羊脂籽料如凝膏，浑然无瑕。传世之宝。"
+        end
+        return "玻璃地一汪帝王绿，灯下起荧。仅此一件。"
     end
     local L = {}
     if rec.zhong > 0.62 then
-        L[#L + 1] = w.zhong .. "，水头足，灯一打就透。"
+        L[#L + 1] = w.zhong .. "，温润通透，宝光内敛。"
     elseif rec.zhong > 0.3 then
         L[#L + 1] = w.zhong .. "，细糯温润。"
     else
-        L[#L + 1] = "豆种，颗粒粗，水头短。"
+        L[#L + 1] = w.zhong .. "，质地略粗，水头偏短。"
     end
-    if w.color == "帝王绿" or w.color == "阳绿" then
-        L[#L + 1] = w.color .. "正而匀，满眼的春色。"
-    elseif w.color:find("飘", 1, true) then
-        L[#L + 1] = "色飘在底子上，取料取得巧。"
-    elseif w.color == "白底" then
-        L[#L + 1] = "无色，靠种取胜。"
+    if stone == "jade" then
+        if w.color == "帝王绿" or w.color == "阳绿" then
+            L[#L + 1] = w.color .. "正而匀。"
+        elseif w.color:find("飘", 1, true) then
+            L[#L + 1] = "色飘在底子上，取料讨巧。"
+        elseif w.color == "白底" then
+            L[#L + 1] = "无色，靠种取胜。"
+        else
+            L[#L + 1] = w.color .. "，少见色相。"
+        end
     else
-        L[#L + 1] = w.color .. "，少见的颜色。"
+        L[#L + 1] = w.color .. "。"
     end
     if rec.cracked then
-        L[#L + 1] = "可惜有一道裂，走了价。"
+        L[#L + 1] = "惜有一道裂，走了价。"
     elseif rec.cotton > 0.18 then
-        L[#L + 1] = "棉多了些，底子发白。"
+        L[#L + 1] = "棉翳略多，底子偏糊。"
     end
     if g >= 3 and not rec.cracked then
-        L[#L + 1] = "值得留着。"
+        L[#L + 1] = "值得珍藏。"
     end
     return table.concat(L)
 end
 
 function M.JudgeJade(rec)
+    local stone = rec.stone or "jade"
     local z = rec.zhong
-    local hueMul = HUE_MUL[rec.hue]
+    local hueMul = HUE_MUL[rec.hue] or 0.75
     local colorS
     if rec.hue == "none" then
         colorS = 0.3 + 0.1 * z
@@ -253,14 +268,22 @@ function M.JudgeJade(rec)
     elseif q >= 0.32 then g = 1
     else g = 0 end
 
-    local unique = (rec.hue == "green" and z > 0.82 and rec.green > 0.62 and not rec.cracked) and true or false
+    local unique = false
+    if not rec.cracked then
+        if stone == "jade" and rec.hue == "green" and z > 0.82 and rec.green > 0.62 then unique = true
+        elseif stone == "tianhuang" and rec.hue == "juhuang" and z > 0.78 and rec.green > 0.52 then unique = true
+        elseif stone == "jixue" and rec.hue == "dahong" and z > 0.76 and rec.green > 0.56 then unique = true
+        elseif stone == "hetian" and rec.hue == "yangzhi" and z > 0.84 and rec.cotton < 0.06 then unique = true
+        end
+    end
     local zMul = 24.0 + (z ^ 3) * 1600.0
     local cMul = 1.0 + colorS * 9.0 * hueMul
-    local prod = JadeData.PRODUCTS[rec.product]
-    local value = round(zMul * cMul * prod.mult * (0.35 + clean * 0.65) * (0.6 + work * 0.4) * (unique and 2.5 or 1.0) * (rec.metal and 1.1 or 1.0) / 10) * 10 + (rec.metal and 260 or 0)
+    local prod = JadeData.PRODUCTS[rec.product] or JadeData.PRODUCTS.buckle
+    local sMul = (JadeData.STONES[stone] and JadeData.STONES[stone].priceMul) or 1.0
+    local value = round(zMul * cMul * prod.mult * sMul * (0.35 + clean * 0.65) * (0.6 + work * 0.4) * (unique and 2.5 or 1.0) * (rec.metal and 1.1 or 1.0) / 10) * 10 + (rec.metal and 260 or 0)
     local words = {
-        zhong = JadeData.ZhongWord(z),
-        color = JadeData.ColorWord(rec.hue, rec.green),
+        zhong = JadeData.ZhongWord(z, stone),
+        color = JadeData.ColorWord(rec.hue, rec.green, stone),
         clean = rec.cracked and "有裂" or (rec.cotton < 0.06 and "无棉" or (rec.cotton < 0.18 and "少棉" or "多棉")),
         work = work > 0.9 and "极佳" or (work > 0.75 and "很好" or (work > 0.55 and "好" or "一般")),
     }

@@ -30,8 +30,9 @@ local function emitTri(cg, p0, n0, p1, n1, p2, n2)
     end
 end
 
--- 为平安扣添加朱红绳结环 + 向上双股挂绳（挂在已立起的 jp.node 局部坐标，+Z 即世界 +Y）
-local function buildSilkCord(parent)
+-- 为平安扣/无事牌添加朱红绳结环 + 向上双股挂绳（挂在已立起的 jp.node 局部坐标，+Z 即世界 +Y）
+local function buildSilkCord(parent, offZ)
+    offZ = offZ or 0.0
     local n = parent:CreateChild("SilkCord")
     local cg = n:CreateComponent("CustomGeometry")
     local mat = Gfx.MatPBR({ 0.34, 0.025, 0.03 }, 0.58, 0.0)
@@ -79,21 +80,21 @@ local function buildSilkCord(parent)
     local loopPts = {}
     for i = 0, 27 do
         local a = (i / 28) * PI * 2
-        loopPts[#loopPts + 1] = Vector3(0, sin(a) * 0.16, 0.65 + cos(a) * 0.39)
+        loopPts[#loopPts + 1] = Vector3(0, sin(a) * 0.16, 0.65 + offZ + cos(a) * 0.39)
     end
     addTube(loopPts, 8, 0.024, true)
 
     local strandA = {
-        Vector3(-0.022, 0.0, 1.01),
-        Vector3(0.016, 0.015, 1.18),
-        Vector3(-0.024, 0.0, 1.36),
-        Vector3(0.010, 0.0, 1.54),
+        Vector3(-0.022, 0.0, 1.01 + offZ),
+        Vector3(0.016, 0.015, 1.18 + offZ),
+        Vector3(-0.024, 0.0, 1.36 + offZ),
+        Vector3(0.010, 0.0, 1.54 + offZ),
     }
     local strandB = {
-        Vector3(0.036, 0.0, 1.01),
-        Vector3(0.068, 0.015, 1.18),
-        Vector3(0.026, 0.0, 1.36),
-        Vector3(0.060, 0.0, 1.54),
+        Vector3(0.036, 0.0, 1.01 + offZ),
+        Vector3(0.068, 0.015, 1.18 + offZ),
+        Vector3(0.026, 0.0, 1.36 + offZ),
+        Vector3(0.060, 0.0, 1.54 + offZ),
     }
     addTube(strandA, 7, 0.019, false)
     addTube(strandB, 7, 0.019, false)
@@ -183,14 +184,18 @@ function M.Build(parent, data, opts)
             polish = data.polish or 0.96,
             steps = opts.steps or 18,
         })
-        local sc = prod == "bangle" and 0.92 or (prod == "cabochon" and 0.95 or 1.08)
+        local sc = prod == "bangle" and 0.92 or (prod == "cabochon" and 0.95 or (prod == "seal" and 0.94 or (prod == "plaque" and 0.96 or 1.08)))
         jp.node.scale = Vector3(sc, sc, sc)
-        if prod ~= "cabochon" then
-            -- 手镯 / 平安扣立起展示（局部 +Y 转向 -Z 相机，局部 +Z 朝上 +Y）
+        if prod == "seal" then
+            jp.node.rotation = Quaternion(-90, 16, 0)
+        elseif prod ~= "cabochon" then
+            -- 手镯 / 平安扣 / 无事牌立起展示（局部 +Y 转向 -Z 相机，局部 +Z 朝上 +Y）
             jp.node.rotation = Quaternion(-90, 0, 0)
         end
         if prod == "buckle" then
-            buildSilkCord(jp.node)
+            buildSilkCord(jp.node, 0.0)
+        elseif prod == "plaque" then
+            buildSilkCord(jp.node, 0.14)
         elseif prod == "cabochon" then
             local _, bezelMat = buildGoldCabochonRing(jp.node, opts)
             h.metalMat = bezelMat
@@ -273,7 +278,9 @@ end
 function M.CertInfo(data, outcome)
     if not data then return nil end
     if data.kind == "jade" then
+        local stone = data.stone or "jade"
         local out = outcome or Judge.JudgeJade({
+            stone = stone,
             zhong = data.zhong or 0.72,
             hue = data.hue or "green",
             green = data.green or 0.75,
@@ -287,15 +294,15 @@ function M.CertInfo(data, outcome)
         local g = Judge.GRADES[data.grade or out.grade] or Judge.GRADES[2]
         local w = out.words or {}
         return {
-            title = data.name or "翡翠成件",
+            title = data.name or (JadeData.StoneName(stone) .. "成件"),
             seal = (data.unique or out.unique) and "孤" or g.seal,
             gradeName = g.name,
             unique = data.unique or out.unique or false,
             price = floor(data.price or out.value or 0),
-            quote = out.text or "水头温润，形制端庄。",
+            quote = out.text or "质地温润，形制端庄。",
             facts = {
-                { "种水", w.zhong or JadeData.ZhongWord(data.zhong or 0.7) },
-                { "色相", w.color or JadeData.ColorWord(data.hue or "green", data.green or 0.7) },
+                { stone == "jade" and "种水" or "地子", w.zhong or JadeData.ZhongWord(data.zhong or 0.7, stone) },
+                { "色相", w.color or JadeData.ColorWord(data.hue or "green", data.green or 0.7, stone) },
                 { "净度", w.clean or (data.cracked and "有裂" or "少棉") },
                 { "工艺", w.work or "很好" },
             },

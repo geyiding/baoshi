@@ -10,6 +10,7 @@ local Config = require("Config")
 local Gfx = require("Core/Gfx")
 local Tex = require("Core/Tex")
 local Judge = require("Core/Judge")
+local Backpack = require("Gui/Backpack")
 local Bench = require("Stages/Bench")
 local Piece = require("Stages/Piece")
 local App = require("App")
@@ -28,13 +29,11 @@ local ROWS = { 1.12, 0.12, -0.88 }
 ---@type table|nil
 local S = nil
 ---@type table|nil
-local page, processBtn, haulMask, inspectPanel, nameMask, nameInput, shelfBar, shelfLbl
+local page, processBtn, inspectPanel, nameMask, nameInput, shelfBar, shelfLbl
 ---@type table|nil
 local certTitleLbl, certSubLbl, certQuoteLbl, certSellBtn, certDeliverBtn, shopTitleLbl, marketDot
 ---@type table[]
 local certFactLabels = {}
----@type table[]
-local haulGrid = {}
 
 local function slotCoords(idx0)
     local s0 = idx0 % 9
@@ -47,6 +46,8 @@ local function displayScale(p)
     if p.kind == "jade" then
         if p.product == "bangle" then return 0.31
         elseif p.product == "cabochon" then return 0.23
+        elseif p.product == "seal" then return 0.30
+        elseif p.product == "plaque" then return 0.29
         else return 0.31 end
     end
     if p.mount == "ring" then return 0.285
@@ -384,22 +385,19 @@ end
 
 local function openHaulChooser()
     local haul = Store.state.haul or {}
-    if #haul == 0 then Kit.ShowToast("矿篓暂无原石，先下矿吧"); return end
-    for i = 1, 4 do
-        local slot = haulGrid[i]
-        local r = haul[i]
-        if slot then
-            if r then
-                local isJade = r.kind == "jade"
-                slot.btn:SetText(isJade and "翡翠原石" or "宝石毛料")
-                slot.btn:SetDisabled(false)
-                slot.btn:SetVisible(true)
+    if #haul == 0 then Kit.ShowToast("行囊暂无原石，先下矿吧"); return end
+    Backpack.Open({
+        mode = "cabinet",
+        onOpenStone = function(r)
+            if not r then return end
+            if r.kind == "jade" then
+                App.Goto("jadecut", { rough = r })
             else
-                slot.btn:SetVisible(false)
+                App.Goto("strip", { rough = r })
             end
-        end
-    end
-    haulMask:SetVisible(true)
+        end,
+        onChanged = refreshHaulAndBadges,
+    })
 end
 
 function M.Build()
@@ -479,50 +477,6 @@ function M.Build()
             local sp = (first and first.kind == "jade") and "jade" or (first and first.species) or "sapphire"
             App.Goto("compare", { species = sp })
         end,
-    }
-
-    -- 开石选择框
-    haulGrid = {}
-    local slotBtns = {}
-    for i = 1, 4 do
-        local btn = Kit.Btn {
-            text = "原石", variant = "gold", width = "46%", height = 46,
-            onClick = function()
-                local r = Store.state.haul and Store.state.haul[i]
-                if not r then return end
-                table.remove(Store.state.haul, i)
-                Store.MarkDirty()
-                haulMask:SetVisible(false)
-                refreshHaulAndBadges()
-                if r.kind == "jade" then
-                    App.Goto("jadecut", { rough = r })
-                else
-                    App.Goto("strip", { rough = r })
-                end
-            end,
-        }
-        haulGrid[i] = { btn = btn }
-        slotBtns[#slotBtns + 1] = btn
-    end
-
-    haulMask = UI.Panel {
-        position = "absolute", left = 0, top = 0, width = "100%", height = "100%",
-        backgroundColor = { 0, 0, 0, 175 },
-        justifyContent = "center", alignItems = "center",
-        visible = false, zIndex = 50, pointerEvents = "auto",
-        children = {
-            UI.Panel {
-                width = "88%", maxWidth = 360, padding = 18, gap = 12,
-                backgroundColor = { 24, 19, 16, 248 },
-                borderRadius = 14, borderWidth = 1, borderColor = C.line2,
-                children = {
-                    UI.Label { text = "挑一块开石", fontSize = 17, fontFamily = "serif", fontWeight = "bold", fontColor = C.gold, alignSelf = "center" },
-                    UI.Label { text = "外皮只说三分话，剥开见真章", fontSize = 12, fontColor = C.text2, alignSelf = "center" },
-                    UI.Panel { width = "100%", flexDirection = "row", flexWrap = "wrap", gap = 10, justifyContent = "center", children = slotBtns },
-                    Kit.Btn { text = "先放着", variant = "secondary", width = "100%", onClick = function() haulMask:SetVisible(false) end },
-                },
-            },
-        },
     }
 
     -- 单件特写鉴赏宣纸证书（下半屏浮动卡，上方保持 3D 拖转区）
@@ -750,7 +704,6 @@ function M.Build()
                 children = { compareBtn, marketWrap, mineBtn },
             },
             inspectPanel,
-            haulMask,
             nameMask,
         },
     }
@@ -775,7 +728,6 @@ function M.Enter(data)
 
     local needName = (not data.qaBoot) and (not Store.state.shopName or Store.state.shopName == "")
     if nameMask then nameMask:SetVisible(needName) end
-    if haulMask then haulMask:SetVisible(false) end
     if inspectPanel then inspectPanel:SetVisible(false) end
     if data.qaBoot and data.qaInspectIdx and Store.state.pieces[data.qaInspectIdx] then
         openInspect(Store.state.pieces[data.qaInspectIdx])
@@ -800,7 +752,6 @@ end
 
 function M.Exit()
     if nameMask then nameMask:SetVisible(false) end
-    if haulMask then haulMask:SetVisible(false) end
     if inspectPanel then inspectPanel:SetVisible(false) end
     if S then
         if S.inspectHandle then S.inspectHandle:Destroy() end

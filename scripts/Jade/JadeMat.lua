@@ -8,7 +8,7 @@ local M = {}
 local sin, cos, atan, acos, sqrt, abs, max, min, floor, PI =
     math.sin, math.cos, math.atan, math.acos, math.sqrt, math.abs, math.max, math.min, math.floor, math.pi
 
-M.SHAPE_ID = { bangle = 0, buckle = 1, cabochon = 2 }
+M.SHAPE_ID = { bangle = 0, buckle = 1, cabochon = 2, plaque = 3, seal = 4 }
 
 -- ---------------------------------------------------------------------------
 -- 成品车削/环面网格生成（带毛坯位置 bpos 用于 SetBlank 插值）
@@ -89,6 +89,79 @@ local function buildLatheMesh(profile, segs, scaleZ)
     return pos, nor
 end
 
+local function buildRoundedBoxMesh(hx, hy, hz, r, segs)
+    local pos, nor = {}, {}
+    local ibx, iby, ibz = max(0.01, hx - r), max(0.01, hy - r), max(0.01, hz - r)
+    local function clampV(v, lim) return max(-lim, min(lim, v)) end
+    local function mapPt(ux, uy, uz)
+        local rx, ry, rz = ux * hx, uy * hy, uz * hz
+        local cx, cy, cz = clampV(rx, ibx), clampV(ry, iby), clampV(rz, ibz)
+        local dx, dy, dz = rx - cx, ry - cy, rz - cz
+        local l = sqrt(dx * dx + dy * dy + dz * dz)
+        if l < 1e-6 then
+            local sx = abs(rx) / hx
+            local sy = abs(ry) / hy
+            local sz = abs(rz) / hz
+            if sx >= sy and sx >= sz then
+                dx, dy, dz = (rx >= 0 and 1 or -1), 0, 0
+            elseif sy >= sz then
+                dx, dy, dz = 0, (ry >= 0 and 1 or -1), 0
+            else
+                dx, dy, dz = 0, 0, (rz >= 0 and 1 or -1)
+            end
+            l = 1.0
+        end
+        local nx, ny, nz = dx / l, dy / l, dz / l
+        return { cx + nx * r, cy + ny * r, cz + nz * r }, { nx, ny, nz }
+    end
+
+    local faces = {
+        { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } },
+        { { -1, 0, 0 }, { 0, 1, 0 }, { 0, 0, -1 } },
+        { { 0, 1, 0 }, { 0, 0, 1 }, { 1, 0, 0 } },
+        { { 0, -1, 0 }, { 0, 0, -1 }, { 1, 0, 0 } },
+        { { 0, 0, 1 }, { 1, 0, 0 }, { 0, 1, 0 } },
+        { { 0, 0, -1 }, { -1, 0, 0 }, { 0, 1, 0 } },
+    }
+    local function pushTri(a, b, c, na, nb, nc)
+        local ux, uy, uz = b[1] - a[1], b[2] - a[2], b[3] - a[3]
+        local vx, vy, vz = c[1] - a[1], c[2] - a[2], c[3] - a[3]
+        local cpx = uy * vz - uz * vy
+        local cpy = uz * vx - ux * vz
+        local cpz = ux * vy - uy * vx
+        local anx, any, anz = na[1] + nb[1] + nc[1], na[2] + nb[2] + nc[2], na[3] + nb[3] + nc[3]
+        local flip = (cpx * anx + cpy * any + cpz * anz) < 0
+        local list = flip and { a, c, b, na, nc, nb } or { a, b, c, na, nb, nc }
+        for k = 1, 3 do
+            pos[#pos + 1] = list[k]
+            nor[#nor + 1] = list[k + 3]
+        end
+    end
+
+    for _, f in ipairs(faces) do
+        local nrm, uAx, vAx = f[1], f[2], f[3]
+        local gp, gn = {}, {}
+        for i = 0, segs do
+            gp[i], gn[i] = {}, {}
+            local u = (i / segs) * 2.0 - 1.0
+            for j = 0, segs do
+                local v = (j / segs) * 2.0 - 1.0
+                local ux = nrm[1] + u * uAx[1] + v * vAx[1]
+                local uy = nrm[2] + u * uAx[2] + v * vAx[2]
+                local uz = nrm[3] + u * uAx[3] + v * vAx[3]
+                gp[i][j], gn[i][j] = mapPt(ux, uy, uz)
+            end
+        end
+        for i = 0, segs - 1 do
+            for j = 0, segs - 1 do
+                pushTri(gp[i][j], gp[i + 1][j], gp[i][j + 1], gn[i][j], gn[i + 1][j], gn[i][j + 1])
+                pushTri(gp[i][j + 1], gp[i + 1][j], gp[i + 1][j + 1], gn[i][j + 1], gn[i + 1][j], gn[i + 1][j + 1])
+            end
+        end
+    end
+    return pos, nor
+end
+
 local function makeBlankPos(kind, p)
     local x, y, z = p[1], p[2], p[3]
     if kind == "bangle" then
@@ -106,6 +179,12 @@ local function makeBlankPos(kind, p)
         local R = rr > 0.66 and 1.08 or 0.26
         local sy = (y >= 0) and 0.22 or -0.22
         return { x / rr * R, sy, z / rr * R }
+    elseif kind == "plaque" then
+        local k = max(0.05, max(abs(x) / 0.68, max(abs(y) / 0.22, abs(z) / 0.98)))
+        return { x / k, y / k, z / k }
+    elseif kind == "seal" then
+        local k = max(0.05, max(abs(x) / 0.52, max(abs(y) / 0.42, abs(z) / 0.92)))
+        return { x / k, y / k, z / k }
     else
         local k = max(abs(x) / 1.08, abs(z) / 0.84)
         if k < 1e-6 then k = 1.0 end
@@ -116,49 +195,58 @@ local function makeBlankPos(kind, p)
 end
 
 local function shapeData(kind)
-    local profile, segs, scaleZ
-    if kind == "bangle" then
-        profile = {}
-        local tubeSegs = 28
-        for i = 0, tubeSegs do
-            local a = i / tubeSegs * PI * 2.0
-            profile[#profile + 1] = { 1.0 + cos(a) * 0.17, sin(a) * 0.17 }
-        end
-        segs = 64
-        scaleZ = 1.0
-    elseif kind == "buckle" then
-        profile = {}
-        local bx, by, r, cx = 0.34, 0.15, 0.13, 0.66
-        local corners = {
-            { cx + bx - r, -by + r, -PI * 0.5 },
-            { cx + bx - r, by - r, 0.0 },
-            { cx - bx + r, by - r, PI * 0.5 },
-            { cx - bx + r, -by + r, PI },
-        }
-        for _, c in ipairs(corners) do
-            for i = 0, 8 do
-                local a = c[3] + i / 8 * (PI * 0.5)
-                profile[#profile + 1] = { c[1] + cos(a) * r, c[2] + sin(a) * r }
-            end
-        end
-        profile[#profile + 1] = { profile[1][1], profile[1][2] }
-        segs = 56
-        scaleZ = 1.0
+    ---@type table[]
+    local pos
+    ---@type table[]
+    local nor
+    if kind == "plaque" then
+        pos, nor = buildRoundedBoxMesh(0.62, 0.16, 0.92, 0.08, 10)
+    elseif kind == "seal" then
+        pos, nor = buildRoundedBoxMesh(0.46, 0.36, 0.86, 0.05, 10)
     else
-        profile = {
-            { 0.0005, -0.02 },
-            { 1.0, -0.02 },
-        }
-        for i = 0, 24 do
-            local a = (i / 24) * PI * 0.5
-            profile[#profile + 1] = { cos(a), sin(a) * 0.5 }
+        local profile, segs, scaleZ
+        if kind == "bangle" then
+            profile = {}
+            local tubeSegs = 28
+            for i = 0, tubeSegs do
+                local a = i / tubeSegs * PI * 2.0
+                profile[#profile + 1] = { 1.0 + cos(a) * 0.17, sin(a) * 0.17 }
+            end
+            segs = 64
+            scaleZ = 1.0
+        elseif kind == "buckle" then
+            profile = {}
+            local bx, by, r, cx = 0.34, 0.15, 0.13, 0.66
+            local corners = {
+                { cx + bx - r, -by + r, -PI * 0.5 },
+                { cx + bx - r, by - r, 0.0 },
+                { cx - bx + r, by - r, PI * 0.5 },
+                { cx - bx + r, -by + r, PI },
+            }
+            for _, c in ipairs(corners) do
+                for i = 0, 8 do
+                    local a = c[3] + i / 8 * (PI * 0.5)
+                    profile[#profile + 1] = { c[1] + cos(a) * r, c[2] + sin(a) * r }
+                end
+            end
+            profile[#profile + 1] = { profile[1][1], profile[1][2] }
+            segs = 56
+            scaleZ = 1.0
+        else
+            profile = {
+                { 0.0005, -0.02 },
+                { 1.0, -0.02 },
+            }
+            for i = 0, 24 do
+                local a = (i / 24) * PI * 0.5
+                profile[#profile + 1] = { cos(a), sin(a) * 0.5 }
+            end
+            profile[#profile + 1] = { 0.0005, 0.5 }
+            segs = 48
+            scaleZ = 0.75
         end
-        profile[#profile + 1] = { 0.0005, 0.5 }
-        segs = 48
-        scaleZ = 0.75
+        pos, nor = buildLatheMesh(profile, segs, scaleZ)
     end
-
-    local pos, nor = buildLatheMesh(profile, segs, scaleZ)
     local bpos = {}
     for i = 1, #pos do
         bpos[i] = makeBlankPos(kind, pos[i])
@@ -281,13 +369,13 @@ function M.CreatePiece(parent, rough, opts)
     mat:SetSurfaceTexture("pol_map", polTex)
 
     local H = JadeData.HUES[rough.hue] or JadeData.HUES.green
-    local bc = JadeData.BodyColor(rough.zhong or 0.6)
+    local bc = JadeData.BodyColor(rough.zhong or 0.6, rough.stone)
     local cr = type(rough.crack) == "table" and rough.crack or nil
     local toRough = opts.toRough or Poly.MatIdentity()
 
     mat:SetShaderParameter("u_to_rough", Variant(toMatrix4(toRough)))
     mat:SetShaderParameter("u_j", Variant(Vector4(rough.J.scale, rough.J.thr, rough.J.vein, rough.J.warp)))
-    mat:SetShaderParameter("u_j2", Variant(Vector4(rough.J.cotton, rough.zhong, rough.J.seed, M.SHAPE_ID[kind])))
+    mat:SetShaderParameter("u_j2", Variant(Vector4(rough.J.cotton, rough.zhong, rough.J.seed, M.SHAPE_ID[kind] or 1)))
     mat:SetShaderParameter("u_params", Variant(Vector4(mm, 1.15, 1.0, self.blank)))
     mat:SetShaderParameter("u_params2", Variant(Vector4(JadeData.SigmaMM(rough.zhong), steps, 0.0, cr and cr.r or 0.0)))
     mat:SetShaderParameter("u_env_log", Variant(Vector2(-14.0, 24.0)))
@@ -413,7 +501,7 @@ function M.BoulderMaterial(rough)
     if envTex then mat:SetSurfaceTexture("env_atlas", envTex) end
 
     local H = JadeData.HUES[rough.hue] or JadeData.HUES.green
-    local bc = JadeData.BodyColor(rough.zhong or 0.6)
+    local bc = JadeData.BodyColor(rough.zhong or 0.6, rough.stone)
     local rindCol = (JadeData.RINDS[rough.rind] or JadeData.RINDS.huangsha).col
     local cr = type(rough.crack) == "table" and rough.crack or nil
 

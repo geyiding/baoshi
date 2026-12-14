@@ -17,6 +17,7 @@ local Cuts = require("Data/Cuts")
 local Poly = require("Gem/Poly")
 local Species = require("Data/Species")
 local Judge = require("Core/Judge")
+local Pack = require("Core/Pack")
 local Bench = require("Stages/Bench")
 local App = require("App")
 
@@ -34,17 +35,26 @@ local page, takeBtn, nextBtn
 local toolBtns = {}
 
 local function makeCrystal(rough)
+    Pack.InitRoughShape(rough)
+    local sh = Pack.Shape3D(rough.shapeId)
     local r = Judge.Rng((rough.seed * 13 + 1) & 0xFFFFFFFF)
     local planes = Cuts.CrystalHabit(rough.habit, r)
-    local sc = (rough.size or 1.0) * 0.8
+    local sc = (rough.size or 1.0) * 0.76 * (sh.cryScale or 1.0)
     local scaled = {}
     for _, p in ipairs(planes) do
         scaled[#scaled + 1] = { n = p.n, d = p.d * sc, polish = 0.55, tier = p.tier }
     end
     local rot = Poly.Mat4Euler(r() * 6.28, r() * 6.28, r() * 6.28)
-    scaled = Poly.TransformPlanes(scaled, rot)
-    local off = Poly.Mat4Translation((r() - 0.5) * 0.22, (r() - 0.5) * 0.18, (r() - 0.5) * 0.22)
-    return Poly.TransformPlanes(scaled, off)
+    local rotated = Poly.TransformPlanes(scaled, rot)
+    local bx = sh.notch and -0.14 or 0.0
+    local by = sh.notch and -0.14 or 0.0
+    local off = Poly.Mat4Translation(bx + (r() - 0.5) * 0.18, by + (r() - 0.5) * 0.14, (r() - 0.5) * 0.18)
+    local res = Poly.TransformPlanes(rotated, off)
+    local check = Poly.BuildPolytope(res)
+    if #check.faces < 6 or Poly.VolumeOf(check) < 0.05 then
+        return scaled
+    end
+    return res
 end
 
 local function crystalInfo(planes)
@@ -72,15 +82,33 @@ local function crystalInfo(planes)
     return { poly = poly, vs = vs, c = center, ext = ext, samples = samples, vol = Poly.VolumeOf(poly) }
 end
 
-local function calcExposure()
-    local open = 0
-    for _, sm in ipairs(S.info.samples) do
-        local qx = sm.p.x + sm.n.x * 0.11
-        local qy = sm.p.y + sm.n.y * 0.11
-        local qz = sm.p.z + sm.n.z * 0.11
-        if S.field:Sample(qx, qy, qz) <= 0 then open = open + 1 end
+local function countSolidVoxels(field)
+    if not field or not field.d then return 999 end
+    local d = field.d
+    local cnt = 0
+    for i = 1, #d do
+        if d[i] > 0 then
+            cnt = cnt + 1
+            if cnt > 16 then return cnt end
+        end
     end
-    S.exp = open / max(1, #S.info.samples)
+    return cnt
+end
+
+local function calcExposure()
+    local samples = S.info and S.info.samples or {}
+    if #samples == 0 or countSolidVoxels(S.field) <= 16 then
+        S.exp = 1.0
+    else
+        local open = 0
+        for _, sm in ipairs(samples) do
+            local qx = sm.p.x + sm.n.x * 0.11
+            local qy = sm.p.y + sm.n.y * 0.11
+            local qz = sm.p.z + sm.n.z * 0.11
+            if S.field:Sample(qx, qy, qz) <= 0 then open = open + 1 end
+        end
+        S.exp = open / #samples
+    end
     if S.exp >= 0.80 and not S.ready then
         S.ready = true
         takeBtn:SetDisabled(false)
@@ -168,7 +196,7 @@ local function hammerAt(hr)
             Audio.Play("crack")
             S.shake = 0.26
             Kit.ShowToast("震出石纹了", true)
-        elseif roll < risk * 0.9 then
+        elseif roll < risk * 0.9 and #S.info.vs > 0 then
             local ux, uy, uz = lp.x - S.info.c.x, lp.y - S.info.c.y, lp.z - S.info.c.z
             local ul = max(1e-6, sqrt(ux * ux + uy * uy + uz * uz))
             local u = V(ux / ul, uy / ul, uz / ul)
@@ -177,15 +205,26 @@ local function hammerAt(hr)
                 local d = u.x * v.x + u.y * v.y + u.z * v.z
                 if d > sup then sup = d end
             end
-            local cutD = sup - min(0.16, depth * 0.55 + 0.03)
+            local cutD = sup - min(0.14, depth * 0.45 + 0.025)
             local before = S.info.vol
-            S.planes[#S.planes + 1] = { n = u, d = cutD, tier = "chip", polish = 0.2 }
-            S.gem:SetPlanes(S.planes)
-            S.info = crystalInfo(S.planes)
-            S.sess.chipLoss = (S.sess.chipLoss or 0) + (1 - S.info.vol / max(1e-6, before))
-            Audio.Play("tink")
-            S.sparks:Emit(hr.worldPos, 12, { speed = 2.6, up = 0.4, life = 0.45, dir = hr.worldNormal })
-            Kit.ShowToast("崩掉一角", true)
+            local minVol = (S.origVol or before) * 0.38
+            local candPlanes = {}
+            for _, p in ipairs(S.planes) do candPlanes[#candPlanes + 1] = p end
+            candPlanes[#candPlanes + 1] = { n = u, d = cutD, tier = "chip", polish = 0.2 }
+            local candPoly = Poly.BuildPolytope(candPlanes)
+            local candVol = Poly.VolumeOf(candPoly)
+            if #candPoly.faces >= 6 and candVol >= minVol then
+                S.planes = candPlanes
+                S.gem:SetPlanes(S.planes)
+                S.info = crystalInfo(S.planes)
+                S.sess.chipLoss = (S.sess.chipLoss or 0) + (1 - S.info.vol / max(1e-6, before))
+                Audio.Play("tink")
+                S.sparks:Emit(hr.worldPos, 12, { speed = 2.6, up = 0.4, life = 0.45, dir = hr.worldNormal })
+                Kit.ShowToast("崩掉一角", true)
+            else
+                Audio.Play("tink")
+                Kit.ShowToast("险些崩角，换尖针稳妥", true)
+            end
         end
     end
     calcExposure()
@@ -372,6 +411,52 @@ function M.Build()
         end,
     }
 
+    local zoomBtns = UI.Panel {
+        position = "absolute",
+        right = 14,
+        bottom = 188,
+        gap = 6,
+        pointerEvents = "box-none",
+        children = {
+            Kit.Btn {
+                text = "放大",
+                variant = "secondary",
+                width = 48,
+                height = 34,
+                paddingHorizontal = 4,
+                fontSize = 11.5,
+                onClick = function()
+                    if not S then return end
+                    S.targetZoom = max(0.55, (S.targetZoom or 0.92) - 0.16)
+                end,
+            },
+            Kit.Btn {
+                text = "缩小",
+                variant = "secondary",
+                width = 48,
+                height = 34,
+                paddingHorizontal = 4,
+                fontSize = 11.5,
+                onClick = function()
+                    if not S then return end
+                    S.targetZoom = min(1.25, (S.targetZoom or 0.92) + 0.16)
+                end,
+            },
+            Kit.Btn {
+                text = "复位",
+                variant = "secondary",
+                width = 48,
+                height = 34,
+                paddingHorizontal = 4,
+                fontSize = 11.5,
+                onClick = function()
+                    if not S then return end
+                    S.targetZoom = 0.92
+                end,
+            },
+        },
+    }
+
     page = UI.Panel {
         id = "stripPage",
         width = "100%",
@@ -381,6 +466,7 @@ function M.Build()
         children = {
             canvas,
             topbar,
+            zoomBtns,
             UI.Panel {
                 position = "absolute",
                 left = 18,
@@ -413,7 +499,7 @@ function M.Enter(data)
     App.session = { rough = rough, crackInside = false, crackSevere = false, chipLoss = 0 }
 
     local root = Gfx.scene:CreateChild("StripStage")
-    Bench.Setup(root, { cam = { 0, 1.5, -8.2 }, look = { 0, 0.1, 0 }, fov = 40, floorY = -1.55, shadowR = 1.65 })
+    Bench.Setup(root, { cam = { 0, 1.4 * 0.92, -7.8 * 0.92 }, look = { 0, 0.12, 0 }, fov = 40, floorY = -1.55, shadowR = 1.65 })
 
     local planes = makeCrystal(rough)
     local info = crystalInfo(planes)
@@ -425,6 +511,7 @@ function M.Enter(data)
         sess = App.session,
         planes = planes,
         info = info,
+        origVol = info.vol,
         rockMat = rockMat,
         n = 1,
         tool = "hammer",
@@ -432,6 +519,8 @@ function M.Enter(data)
         lightOn = false,
         exp = 0,
         shake = 0,
+        zoom = 0.92,
+        targetZoom = 0.92,
         t = 0,
         ready = false,
         taking = false,
@@ -444,22 +533,37 @@ function M.Enter(data)
     S.spin = spin
     S.turn = Bench.Turn.new(spin, { mode = "trackball", yaw = 28, pitch = -14, auto = 0 })
 
-    -- 体素包裹外壳（28×28×28）
+    -- 体素包裹外壳（28×28×28，按矿石占格比例塑形）
+    Pack.InitRoughShape(rough)
+    local sh = Pack.Shape3D(rough.shapeId)
     local N, cell = 28, 0.112
     local half = (N - 1) * cell * 0.5
     local f = Field.new(N, N, N, cell, -half, -half, -half)
-    local lumpR = min(half - 0.12, info.ext + 0.22 + ((rough.lump or 1.0) - 1.0) * 0.85)
+    local maxAx = max(sh.ax, sh.ay, sh.az)
+    local baseR = min(1.06 + ((rough.lump or 1.0) - 1.0) * 0.42, (half - 0.14) / maxAx)
+    local ax, ay, az = sh.ax * baseR, sh.ay * baseR, sh.az * baseR
     local seedMod = rough.seed % 113
     f:Fill(function(x, y, z)
+        local ex, ey, ez = x / ax, y / ay, z / az
+        local ell = sqrt(ex * ex + ey * ey + ez * ez)
         local L = max(1e-6, sqrt(x * x + y * y + z * z))
         local dx, dy, dz = x / L, y / L, z / L
-        local R = lumpR * (1 + 0.16 * Field.Fbm(dx * 1.6, dy * 1.6, dz * 1.6, 3, seedMod) + 0.05 * Field.Fbm(dx * 5, dy * 5, dz * 5, 2, seedMod + 3))
-        R = min(half - 0.08, max(R, info.ext + 0.15))
-        if y < -lumpR * 0.62 then R = min(R, (-lumpR * 0.62) / min(-0.2, dy) + 0.02) end
-        local d = (R - L) * 4.0
+        local n1 = Field.Fbm(dx * 1.6, dy * 1.6, dz * 1.6, 3, seedMod)
+        local n2 = Field.Fbm(dx * 5, dy * 5, dz * 5, 2, seedMod + 3)
+        local dShell = 1.0 - ell + 0.15 * n1 + 0.04 * n2
+        if sh.notch then
+            dShell = dShell - Pack.CornerNotch(ex, ey) * 1.50
+        end
+        if y < -ay * 0.68 then
+            dShell = min(dShell, (y + ay * 0.68) * 1.8)
+        end
         local dc = -Poly.InsideDepth(planes, V(x, y, z))
+        if dc >= 0.035 and dc < 0.16 then
+            dShell = max(dShell, (0.16 - dc) * 1.5)
+        end
+        local d = dShell * 3.8
         if dc < 0.035 then d = min(d, (dc - 0.035) * 8.0) end
-        local m = (R - L < 0.09) and 0 or 1
+        local m = (dShell < 0.11) and 0 or 1
         if dc < 0.15 and m == 1 then m = 2 end
         return d, m, 0.12
     end)
@@ -505,6 +609,12 @@ end
 function M.Update(dt)
     if not S then return end
     S.t = S.t + dt
+    if Gfx.cameraNode and S.targetZoom then
+        local z = S.zoom + (S.targetZoom - S.zoom) * min(1, dt * 8.0)
+        S.zoom = z
+        Gfx.cameraNode.position = Vector3(0, 1.4 * z, -7.8 * z)
+        Gfx.cameraNode:LookAt(Vector3(0, 0.12, 0))
+    end
     S.turn:Update(dt)
     if S.field then
         local rebuilt = S.field:RebuildDirty(3)

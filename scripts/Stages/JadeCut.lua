@@ -292,13 +292,17 @@ function M.Build()
             if not S then return end
             Draw.StepDots(vg, w * 0.5, 62, 3, 1)
             local rind = JadeData.RINDS[S.rough.rind] or JadeData.RINDS.huangsha
-            local clue = S.rough.songhua and "带松花" or (S.rough.mang and "见蟒带" or "皮紧无明示")
-            Draw.TextFit(vg, w * 0.5, 84, string.format("相石切玉 · %s (%s)", rind.name, clue), w - 40, 13, C.text2, "c", "m", "serif", "bold", 0.5)
+            local sName = JadeData.StoneName(S.rough.stone)
+            local clue = S.rough.songhua and "带色花" or (S.rough.mang and "见皮脉" or "皮紧无明示")
+            Draw.TextFit(vg, w * 0.5, 84, string.format("%s开石 · %s (%s)", sName, rind.name, clue), w - 40, 13, C.text2, "c", "m", "serif", "bold", 0.5)
 
             if S.sliced then
-                local zw = JadeData.ZhongWord(S.rough.zhong)
-                local cg = (S.bests and S.bests.cabochon and S.bests.cabochon.e and S.bests.cabochon.e.green) or 0.5
-                local cw = JadeData.ColorWord(S.rough.hue, cg)
+                local zw = JadeData.ZhongWord(S.rough.zhong, S.rough.stone)
+                local cg = 0.5
+                for _, v in pairs(S.bests or {}) do
+                    if v.e and v.e.green then cg = v.e.green; break end
+                end
+                local cw = JadeData.ColorWord(S.rough.hue, cg, S.rough.stone)
                 Draw.PlaqueBox(vg, 26, h - 196, w - 52, 54, 10)
                 Draw.TextFit(vg, w * 0.5, h - 178, string.format("%s · %s · %s", S.verdict or "", zw, cw), w - 72, 15, C.gold, "c", "m", "serif", "bold", 0.8)
                 Draw.Text(vg, w * 0.5, h - 156, string.format("成品预估最高 %d 金", floor((S.bestVal or 0) + 0.5)), 12, C.paper, "c", "m", "sans", "bold")

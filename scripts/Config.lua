@@ -48,6 +48,12 @@ M.UPGRADES = {
         costs = { 1000, 2400, 5000 },
         descs = { "体力+4·名贵增", "体力+8·翡翠增", "体力+12·出极品" },
     },
+    backpack = {
+        name = "行囊矿篓",
+        max = 2,
+        costs = { 900, 2200 },
+        descs = { "背包扩至 5×4", "背包扩至 5×5" },
+    },
 }
 
 M.REDEEM_CODES = {
@@ -93,6 +99,13 @@ function M.CabinetCapacity(st)
     if lv >= 2 then return 36 end
     if lv == 1 then return 18 end
     return M.CABINET_BASE_CAP
+end
+
+function M.BackpackGrid(st)
+    local lv = math.floor(M.UpgradeLevel(st, "backpack"))
+    if lv >= 2 then return 5, 5 end
+    if lv == 1 then return 5, 4 end
+    return 4, 4
 end
 
 return M

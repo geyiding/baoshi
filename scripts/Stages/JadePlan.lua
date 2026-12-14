@@ -23,10 +23,9 @@ local floor, max, min, sqrt = math.floor, math.max, math.min, math.sqrt
 local S = nil
 ---@type table|nil
 local page, goBtn, addBtn, delBtn
----@type table<string, table>
-local prodBtns = {}
+---@type table<integer, table>
+local prodSlotBtns = {}
 
-local PROD_ORDER = { "bangle", "buckle", "cabochon" }
 local MAX_ITEMS = 4
 
 local function refreshConflicts()
@@ -58,8 +57,10 @@ local function updateActionState()
     S.totalVal = totalVal
 
     local active = S.items[S.sel]
-    for k, btn in pairs(prodBtns) do
-        btn:SetStyle({ borderColor = (active and active.kind == k) and C.gold or C.line2 })
+    local order = S.prodOrder or { "bangle", "buckle", "cabochon" }
+    for idx, btn in ipairs(prodSlotBtns) do
+        local pk = order[idx]
+        btn:SetStyle({ borderColor = (active and pk and active.kind == pk) and C.gold or C.line2 })
     end
     if addBtn then
         addBtn:SetDisabled(#S.items >= MAX_ITEMS)
@@ -105,7 +106,12 @@ local function addPiece()
         return
     end
     local spot, pickKind = nil, nil
-    for _, k in ipairs({ "buckle", "cabochon", "bangle" }) do
+    local tryOrder = {}
+    for _, k in ipairs(S.prodOrder or { "bangle", "buckle", "cabochon" }) do
+        if k ~= "bangle" then tryOrder[#tryOrder + 1] = k end
+    end
+    tryOrder[#tryOrder + 1] = "bangle"
+    for _, k in ipairs(tryOrder) do
         local res = Pick.FindFreeSpot(S.rough, S.fieldB, S.cut, k, S.items)
         if res then
             spot, pickKind = res, k
@@ -140,18 +146,19 @@ end
 
 local function refreshProdLabels()
     if not S or not S.bests then return end
+    local order = S.prodOrder or { "bangle", "buckle", "cabochon" }
     local bestKind, bestV = nil, 0
-    for _, k in ipairs(PROD_ORDER) do
+    for _, k in ipairs(order) do
         local b = S.bests[k]
         local v = b and b.e and b.e.value or 0
         if v > bestV then bestV = v; bestKind = k end
     end
-    for _, k in ipairs(PROD_ORDER) do
-        local btn = prodBtns[k]
+    for idx, k in ipairs(order) do
+        local btn = prodSlotBtns[idx]
         local b = S.bests[k]
         local info = JadeData.PRODUCTS[k]
         local v = b and b.e and b.e.value or 0
-        if btn then
+        if btn and info then
             if v > 0 then
                 local star = (k == bestKind) and "★" or ""
                 btn:SetText(string.format("%s%s %d", info.name, star, floor(v)))
@@ -188,20 +195,23 @@ function M.Build()
     }
 
     local row = {}
-    prodBtns = {}
-    for _, k in ipairs(PROD_ORDER) do
-        local info = JadeData.PRODUCTS[k]
+    prodSlotBtns = {}
+    for idx = 1, 3 do
         local b = Kit.Btn {
-            text = info.name,
+            text = "形制",
             variant = "secondary",
             flexGrow = 1,
             flexBasis = 0,
             height = 42,
             paddingHorizontal = 4,
             fontSize = 12,
-            onClick = function() selectProduct(k) end,
+            onClick = function()
+                if not S or not S.prodOrder then return end
+                local pk = S.prodOrder[idx]
+                if pk then selectProduct(pk) end
+            end,
         }
-        prodBtns[k] = b
+        prodSlotBtns[idx] = b
         row[#row + 1] = b
     end
 
@@ -315,7 +325,7 @@ function M.Build()
             local cardY = h - 196
             Draw.PlaqueBox(vg, 16, cardY, w - 32, 58, 10)
             if e then
-                local cw = JadeData.ColorWord(S.rough.hue, e.green)
+                local cw = JadeData.ColorWord(S.rough.hue, e.green, S.rough.stone)
                 local cleanW = e.cracked and "避不过裂" or (e.cotton < 0.08 and "无棉" or "略带棉")
                 local fitW = active.conflict and "重叠" or (e.fit > 0.985 and "满框" or string.format("%d%%", floor(e.fit * 100)))
                 local valW = (e.value > 0 and not active.conflict) and string.format("%d金", floor(e.value)) or "调整"
@@ -435,9 +445,10 @@ function M.Enter(data)
     local bMat = JadeMat.BoulderMaterial(rough)
     Boulder.AttachBoulder(fieldB, stoneNode, bMat)
 
-    local defKind = "buckle"
+    local prodOrder = JadeData.ProductsForStone(rough.stone)
+    local defKind = prodOrder[1] or "buckle"
     local bestV = -1
-    for _, k in ipairs(PROD_ORDER) do
+    for _, k in ipairs(prodOrder) do
         local b = bests[k]
         if b and b.e and b.e.value > bestV then
             bestV = b.e.value
@@ -454,6 +465,7 @@ function M.Enter(data)
         fieldB = fieldB,
         cut = cut,
         bests = bests,
+        prodOrder = prodOrder,
         items = {
             { kind = defKind, f = f0, rotA = 0.0, M = nil, eval = nil, conflict = false },
         },

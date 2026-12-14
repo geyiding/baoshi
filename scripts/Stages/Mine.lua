@@ -12,6 +12,8 @@ local Fx = require("Core/Fx")
 local Field = require("Rock/Field")
 local RockMat = require("Rock/RockMat")
 local Rough = require("Gem/Rough")
+local Pack = require("Core/Pack")
+local Backpack = require("Gui/Backpack")
 local Species = require("Data/Species")
 local JadeData = require("Data/JadeData")
 local JadeMat = require("Jade/JadeMat")
@@ -26,9 +28,7 @@ local min, max, floor, sin, cos, abs, sqrt, PI =
 ---@type table|nil
 local S = nil
 ---@type table|nil
-local page, doneBtn, chooseMask
----@type table[]
-local chooseSlots = {}
+local page, doneBtn, bagBtn
 
 local function ridge(x, y, s)
     return 1.0 - abs(Field.Fbm(x, y, 0.5, 3, s)) * 2.0
@@ -60,17 +60,22 @@ local WALL_COLORS = {
 local function buildNoduleMesh(parent, nd)
     local grp = parent:CreateChild("Nodule")
     grp.position = nd.pos
-    local r = nd.r
     local rough = nd.rough
+    Pack.InitRoughShape(rough)
+    local sh = Pack.Shape3D(rough.shapeId)
     local isJade = rough.kind == "jade"
 
     local cg = grp:CreateComponent("CustomGeometry")
-    local segU, segV = 14, 10
+    local segU, segV = 16, 12
     ---@type Vector3[][]
     local verts = {}
     local col = isJade and { 1, 1, 1 } or Rough.RindColor(rough)
+    if not isJade then
+        col = { min(1.0, col[1] * 1.32), min(1.0, col[2] * 1.32), min(1.0, col[3] * 1.32) }
+    end
 
     local seedMod = rough.seed % 97
+    local baseR = 0.42
     for i = 0, segV do
         local phi = (i / segV) * PI
         verts[i] = {}
@@ -80,10 +85,13 @@ local function buildNoduleMesh(parent, nd)
             local dy = cos(phi)
             local dz = sin(phi) * sin(theta)
             local k = isJade and (1 + 0.09 * Field.Fbm(dx * 1.6, dy * 1.6, dz * 1.6, 2, seedMod))
-                or (1 + 0.16 * Field.Fbm(dx * 2.1, dy * 2.1, dz * 2.1, 3, seedMod))
-            local sx = dx * r * k * (isJade and 1.05 or 1.0)
-            local sy = dy * r * k * (isJade and 0.84 or 1.0)
-            local sz = dz * r * k * (isJade and 0.92 or 1.0)
+                or (1 + 0.14 * Field.Fbm(dx * 2.1, dy * 2.1, dz * 2.1, 3, seedMod))
+            if sh.notch then
+                k = max(0.32, k - Pack.CornerNotch(dx, dy) * 0.92)
+            end
+            local sx = dx * sh.ax * baseR * k
+            local sy = dy * sh.ay * baseR * k
+            local sz = dz * sh.az * baseR * k
             verts[i][j] = Vector3(sx, sy, sz)
         end
     end
@@ -122,7 +130,7 @@ local function buildNoduleMesh(parent, nd)
     local haloMat = Gfx.MatAlpha(isJade and { 0.65, 0.88, 0.69 } or { 0.90, 0.79, 0.58 }, 0.0, 1.0)
     haloMat:SetShaderParameter("MatEmissiveColor", Variant(Color(0, 0, 0)))
     local halo = grp:CreateChild("Halo")
-    halo.scale = Vector3(r * 1.18, r * (isJade and 0.98 or 1.18), r * 1.18)
+    halo.scale = Vector3(sh.ax * 0.49, sh.ay * 0.49, sh.az * 0.49)
     local hcg = halo:CreateComponent("CustomGeometry")
     hcg:SetNumGeometries(1)
     hcg:BeginGeometry(0, TRIANGLE_LIST)
@@ -152,35 +160,64 @@ local function buildNoduleMesh(parent, nd)
         local bm = JadeMat.BoulderMaterial(rough)
         cg:SetMaterial(bm)
     else
-        local rm = RockMat.Create({ scale = 8.0, bump = 0.25, rough = 0.65, sparkle = 1.4 })
+        local rm = RockMat.Create({ scale = 8.0, bump = 0.25, rough = 0.58, sparkle = 1.6 })
         cg:SetMaterial(rm.opaque)
-        -- 露在外皮上的数粒发光晶尖
+        -- 嵌生在矿瘤外皮上的六方晶柱簇（局部 +Y 严格沿径向朝外生长）
         local sp = Species.SPECIES[rough.species]
-        local tipMat = Gfx.MatPBR(sp.tint, 0.06, 0.14)
-        tipMat:SetShaderParameter("MatEmissiveColor", Variant(Color(sp.tint[1] * 0.14, sp.tint[2] * 0.14, sp.tint[3] * 0.14)))
+        local tipMat = Gfx.MatPBR(sp.tint, 0.08, 0.06)
+        tipMat:SetShaderParameter("MatEmissiveColor", Variant(Color(sp.tint[1] * 0.24, sp.tint[2] * 0.24, sp.tint[3] * 0.24)))
         local cnt = 3 + (rough.seed % 3)
         for k = 1, cnt do
             local tip = grp:CreateChild("Tip" .. k)
-            local dir = Vector3(sin(k * 2.4 + rough.seed) * 0.75, cos(k * 1.7) * 0.65, -0.75).normalized
-            tip.position = dir * (r * 0.92)
-            tip:LookAt(dir * 5.0)
+            local tx = sin(k * 2.4 + rough.seed) * 0.68
+            local ty = cos(k * 1.7 + rough.seed * 0.13) * 0.58
+            if sh.notch and tx > 0.1 and ty > 0.1 then
+                tx = -tx
+            end
+            local dir = Vector3(tx, ty, -0.78).normalized
+            tip.position = Vector3(dir.x * sh.ax, dir.y * sh.ay, dir.z * sh.az) * (baseR * 0.72)
+            local q = Quaternion()
+            q:FromRotationTo(Vector3(0, 1, 0), dir)
+            tip.rotation = q * Quaternion(((k % 3) - 1) * 10, k * 37, ((k % 2) * 2 - 1) * 8)
+
             local tcg = tip:CreateComponent("CustomGeometry")
-            local tr = r * (0.14 + 0.05 * (k % 2))
-            local p1 = Vector3(0, tr * 1.9, 0)
-            local p2 = Vector3(-tr, 0, -tr)
-            local p3 = Vector3(tr, 0, -tr)
-            local p4 = Vector3(tr, 0, tr)
-            local p5 = Vector3(-tr, 0, tr)
-            local tris = { { p1, p2, p3 }, { p1, p3, p4 }, { p1, p4, p5 }, { p1, p5, p2 } }
+            local tr = nd.r * (0.11 + 0.035 * (k % 2))
+            local bodyH = tr * 1.55
+            local peakH = bodyH + tr * 1.05
+            local apex = Vector3(0, peakH, 0)
+            local bot, top = {}, {}
+            for s = 0, 5 do
+                local ang = (s / 6) * PI * 2
+                local cx, cz = cos(ang) * tr, sin(ang) * tr
+                bot[s] = Vector3(cx * 1.08, 0, cz * 1.08)
+                top[s] = Vector3(cx, bodyH, cz)
+            end
             tcg:SetNumGeometries(1)
             tcg:BeginGeometry(0, TRIANGLE_LIST)
-            for _, t in ipairs(tris) do
+            ---@param a Vector3
+            ---@param b Vector3
+            ---@param c Vector3
+            local function pushTri(a, b, c)
+                local e1 = b - a
+                local e2 = c - a
                 ---@type Vector3
-                local a, b, c = t[1], t[2], t[3]
-                local n = (b - a):CrossProduct(c - a).normalized
+                local n = e1:CrossProduct(e2)
+                if n:LengthSquared() < 1e-12 then return end
+                n = n.normalized
+                local cen = (a + b + c) * (1.0 / 3.0)
+                if n:DotProduct(cen - Vector3(0, bodyH * 0.35, 0)) < 0 then
+                    a, b, c = a, c, b
+                    n = -n
+                end
                 tcg:DefineVertex(a); tcg:DefineNormal(n)
                 tcg:DefineVertex(b); tcg:DefineNormal(n)
                 tcg:DefineVertex(c); tcg:DefineNormal(n)
+            end
+            for s = 0, 5 do
+                local sn = (s + 1) % 6
+                pushTri(bot[s], top[s], top[sn])
+                pushTri(bot[s], top[sn], bot[sn])
+                pushTri(top[s], apex, top[sn])
             end
             tcg:Commit()
             tcg:SetMaterial(tipMat)
@@ -238,19 +275,67 @@ local function computeExposure(nd)
     return open / tot
 end
 
+local function openStoneProcess(r)
+    if not r then return end
+    if r.kind == "jade" then
+        App.Goto("jadecut", { rough = r })
+    else
+        App.Goto("strip", { rough = r })
+    end
+end
+
+local function refreshMineButtons()
+    local cols, rows = Config.BackpackGrid(Store.state)
+    local haul = Store.state.haul or {}
+    Pack.EnsurePacked(haul, cols, rows)
+    local used = Pack.UsedCells(haul)
+    local total = cols * rows
+    if bagBtn then
+        bagBtn:SetText(string.format("矿囊 %d/%d", used, total))
+    end
+    if doneBtn then
+        doneBtn:SetDisabled(#haul == 0)
+    end
+end
+
 local function collectNodule(nd)
-    if nd.taken then return end
-    if #S.haul >= Config.BASKET_MAX then
-        Kit.ShowToast("矿篓已满", true)
+    if not S or nd.taken then return end
+    local cols, rows = Config.BackpackGrid(Store.state)
+    Store.state.haul = Store.state.haul or {}
+    Pack.EnsurePacked(Store.state.haul, cols, rows)
+
+    local function finishTake()
+        nd.taken = true
+        nd.node:SetEnabled(false)
+        Audio.Play("pop")
+        S.sparks:Emit(nd.pos, 16, { speed = 2.8, up = 0.6, life = 0.8 })
+        S.hauledThisTrip = (S.hauledThisTrip or 0) + 1
+        Store.MarkDirty()
+        refreshMineButtons()
+        local used = Pack.UsedCells(Store.state.haul)
+        Kit.ShowToast(string.format("收入%s (%d/%d)", Pack.DisplayLabel(nd.rough), used, cols * rows))
+    end
+
+    if Pack.TryAdd(Store.state.haul, cols, rows, nd.rough) then
+        finishTake()
         return
     end
-    nd.taken = true
-    nd.node:SetEnabled(false)
-    Audio.Play("pop")
-    S.sparks:Emit(nd.pos, 16, { speed = 2.8, up = 0.6, life = 0.8 })
-    S.haul[#S.haul + 1] = nd.rough
-    doneBtn:SetDisabled(#S.haul == 0)
-    Kit.ShowToast(string.format("收下一块原石 (%d/%d)", #S.haul, Config.BASKET_MAX))
+
+    Backpack.Open({
+        mode = "overflow",
+        pending = nd.rough,
+        onPlaced = function()
+            nd.taken = true
+            nd.node:SetEnabled(false)
+            S.sparks:Emit(nd.pos, 16, { speed = 2.8, up = 0.6, life = 0.8 })
+            S.hauledThisTrip = (S.hauledThisTrip or 0) + 1
+            refreshMineButtons()
+        end,
+        onReject = function()
+            Kit.ShowToast("未收入，暂留岩壁")
+        end,
+        onChanged = refreshMineButtons,
+    })
 end
 
 ---@param wPos Vector3
@@ -308,102 +393,59 @@ local function strikeAt(wPos, wNorm)
     end
 end
 
-local function openChooseModal()
-    if #S.haul > 0 then
-        Store.state.haul = Store.state.haul or {}
-        for _, r in ipairs(S.haul) do
-            if #Store.state.haul < 8 then
-                Store.state.haul[#Store.state.haul + 1] = r
-            end
-        end
+local function flushTripStats()
+    if not S then return end
+    if (S.hauledThisTrip or 0) > 0 then
         Store.state.trips = (Store.state.trips or 0) + 1
-        Store.state.stats.mined = (Store.state.stats.mined or 0) + #S.haul
+        Store.state.stats.mined = (Store.state.stats.mined or 0) + S.hauledThisTrip
+        S.hauledThisTrip = 0
         Store.MarkDirty()
         Store.Flush()
-        S.haul = {}
     end
+end
 
-    local haul = Store.state.haul or {}
-    for i = 1, 4 do
-        local r = haul[i]
-        local b = chooseSlots[i]
-        if r then
-            local isJade = r.kind == "jade"
-            b:SetText(isJade and "翡翠原石" or "宝石毛料")
-            b:SetVisible(true)
-        else
-            b:SetVisible(false)
-        end
-    end
-    chooseMask:SetVisible(true)
+local function openChooseModal()
+    flushTripStats()
+    Backpack.Open({
+        mode = "choose",
+        onOpenStone = openStoneProcess,
+        onCabinet = function() App.Goto("cabinet", {}) end,
+        onChanged = refreshMineButtons,
+    })
 end
 
 function M.Build()
     local topbar = Kit.Topbar {
         backText = "回店",
-        onBack = function() App.Goto("cabinet", {}) end,
+        onBack = function()
+            flushTripStats()
+            App.Goto("cabinet", {})
+        end,
+    }
+
+    bagBtn = Kit.Btn {
+        text = "矿囊 0/16",
+        variant = "gold",
+        width = 116,
+        height = 46,
+        paddingHorizontal = 6,
+        fontSize = 12.5,
+        onClick = function()
+            Backpack.Open({
+                mode = "mine",
+                onChanged = refreshMineButtons,
+            })
+        end,
     }
 
     doneBtn = Kit.Btn {
         text = "收工开石",
         variant = "primary",
         flexGrow = 1,
+        flexBasis = 0,
+        height = 46,
         disabled = true,
         onClick = openChooseModal,
-    }
-
-    chooseSlots = {}
-    for i = 1, 4 do
-        chooseSlots[i] = Kit.Btn {
-            text = "原石",
-            variant = "gold",
-            width = "46%",
-            height = 48,
-            onClick = function()
-                local r = Store.state.haul and Store.state.haul[i]
-                if not r then return end
-                table.remove(Store.state.haul, i)
-                Store.MarkDirty()
-                chooseMask:SetVisible(false)
-                if r.kind == "jade" then
-                    App.Goto("jadecut", { rough = r })
-                else
-                    App.Goto("strip", { rough = r })
-                end
-            end,
-        }
-    end
-
-    chooseMask = UI.Panel {
-        position = "absolute",
-        left = 0,
-        top = 0,
-        width = "100%",
-        height = "100%",
-        backgroundColor = { 0, 0, 0, 180 },
-        justifyContent = "center",
-        alignItems = "center",
-        visible = false,
-        zIndex = 50,
-        pointerEvents = "auto",
-        children = {
-            UI.Panel {
-                width = "88%",
-                maxWidth = 360,
-                padding = 18,
-                gap = 12,
-                backgroundColor = { 24, 19, 16, 248 },
-                borderRadius = 14,
-                borderWidth = 1,
-                borderColor = C.line2,
-                children = {
-                    UI.Label { text = "挑一块开石", fontSize = 17, fontFamily = "serif", fontWeight = "bold", fontColor = C.gold, alignSelf = "center" },
-                    UI.Label { text = "外皮只说三分话，剥开见真章", fontSize = 12, fontColor = C.text2, alignSelf = "center" },
-                    UI.Panel { width = "100%", flexDirection = "row", flexWrap = "wrap", gap = 10, justifyContent = "center", children = chooseSlots },
-                    Kit.Btn { text = "带回展柜", variant = "secondary", width = "100%", onClick = function() chooseMask:SetVisible(false); App.Goto("cabinet", {}) end },
-                },
-            },
-        },
     }
 
     local canvas = Kit.Canvas {
@@ -430,30 +472,29 @@ function M.Build()
             Draw.Text(vg, w * 0.5, 104, string.format("体力 %d / %d", S.stamina, S.maxStamina), 11.5, C.text2, "c", "m", "sans", "bold")
 
             -- 提示文字
-            Draw.Hint(vg, w * 0.5, h - 144, S.hintMain, nil, S.hintWarn, 1.0)
+            Draw.Hint(vg, w * 0.5, h - 146, S.hintMain, nil, S.hintWarn, 1.0)
 
-            -- 矿篓 4 槽预览圆珠
-            local gap = 34
-            local sx = w * 0.5 - gap * 1.5
-            for i = 1, 4 do
-                local cx = sx + (i - 1) * gap
-                local cy = h - 104
-                local r = S.haul[i]
-                nvgBeginPath(vg)
-                nvgCircle(vg, cx, cy, 11)
-                if r then
-                    local col = r.kind == "jade" and { 0.35, 0.72, 0.45 } or Rough.RindColor(r)
-                    nvgFillColor(vg, nvgRGBA(floor(col[1] * 255), floor(col[2] * 255), floor(col[3] * 255), 255))
-                    nvgFill(vg)
-                    nvgStrokeColor(vg, Theme.Nvg(C.gold, 220))
-                    nvgStrokeWidth(vg, 1.4)
-                    nvgStroke(vg)
-                else
-                    nvgFillColor(vg, nvgRGBA(20, 16, 14, 210))
-                    nvgFill(vg)
-                    nvgStrokeColor(vg, Theme.Nvg(C.line2, 110))
-                    nvgStrokeWidth(vg, 1)
-                    nvgStroke(vg)
+            -- 底部行囊实时缩略占格图（可点开整理）
+            local cols, rows = Config.BackpackGrid(Store.state)
+            local haul = Store.state.haul or {}
+            local cs = min(9, floor(46 / rows))
+            local gw, gh = cols * cs, rows * cs
+            local gx0 = floor(w * 0.5 - gw * 0.5)
+            local gy0 = h - 78 - gh - 6
+            S.miniBagRect = { x = gx0 - 6, y = gy0 - 4, w = gw + 12, h = gh + 8 }
+            Draw.RoundRect(vg, gx0 - 5, gy0 - 4, gw + 10, gh + 8, 6, nvgRGBA(20, 15, 12, 215), nvgRGBA(168, 134, 86, 110), 1)
+            for r = 0, rows - 1 do
+                for c = 0, cols - 1 do
+                    local occ = Pack.ItemAtCell(haul, c, r) ~= nil
+                    Draw.RoundRect(
+                        vg,
+                        gx0 + c * cs + 1,
+                        gy0 + r * cs + 1,
+                        cs - 2,
+                        cs - 2,
+                        1.5,
+                        occ and Theme.Nvg(C.gold, 220) or nvgRGBA(45, 36, 30, 180)
+                    )
                 end
             end
         end,
@@ -466,6 +507,11 @@ function M.Build()
             local dist = sqrt((x - S.downP.x) ^ 2 + (y - S.downP.y) ^ 2)
             S.downP = nil
             if dist > 18 then return end
+            local mr = S.miniBagRect
+            if mr and x >= mr.x and x <= mr.x + mr.w and y >= mr.y and y <= mr.y + mr.h then
+                Backpack.Open({ mode = "mine", onChanged = refreshMineButtons })
+                return
+            end
             local ray = Kit.ScreenToRay(x, y, w, h)
             if not ray then return end
 
@@ -511,9 +557,9 @@ function M.Build()
                 right = 20,
                 bottom = 26,
                 flexDirection = "row",
-                children = { doneBtn },
+                gap = 8,
+                children = { bagBtn, doneBtn },
             },
-            chooseMask,
         },
     }
     M.page = page
@@ -524,13 +570,16 @@ function M.Enter()
     local root = Gfx.scene:CreateChild("MineStage")
     local seed = (os.time() * 97 + math.random(1, 999)) % 99999
     local maxStam = Config.MineStamina(Store.state)
+    local cols, rows = Config.BackpackGrid(Store.state)
+    Store.state.haul = Store.state.haul or {}
+    Pack.EnsurePacked(Store.state.haul, cols, rows)
     S = {
         root = root,
         seed = seed % 1000,
         carveSeed = 1,
         stamina = maxStam,
         maxStamina = maxStam,
-        haul = {},
+        hauledThisTrip = 0,
         nodules = {},
         shake = 0,
         t = 0,
@@ -602,9 +651,11 @@ function M.Enter()
         else
             rough = Rough.MakeRough(rs)
         end
+        Pack.InitRoughShape(rough)
+        local nr = Pack.NoduleRadius(rough)
         S.nodules[#S.nodules + 1] = {
             pos = p.pos,
-            r = p.r * (0.94 + rough.lump * 0.08),
+            r = nr,
             rough = rough,
             exp = 0,
             found = false,
@@ -696,8 +747,7 @@ function M.Enter()
     S.sparks = Fx.Puffs.new(root, { max = 48, size = 0.16, color = { 1.0, 0.76, 0.46 }, additive = true, opacity = 0.95, drag = 2.4, gravity = 3.5 })
     S.motes = Fx.Puffs.new(root, { max = 28, size = 0.09, color = { 0.92, 0.79, 0.62 }, additive = true, opacity = 0.28, drag = 0.2, gravity = -0.01 })
 
-    doneBtn:SetDisabled(true)
-    chooseMask:SetVisible(false)
+    refreshMineButtons()
     Audio.Loop("cave", 0.25)
     Kit.RefreshChrome()
 end

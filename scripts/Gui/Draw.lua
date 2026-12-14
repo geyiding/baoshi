@@ -176,4 +176,69 @@ function M.GaugeBar(vg, x, y, w, h, val, sweetLo, sweetHi)
     nvgFill(vg)
 end
 
+-- ---------------------------------------------------------------------------
+-- NanoVG 图片加载与旋转绘制缓存
+-- ---------------------------------------------------------------------------
+local imgCache = {}
+
+function M.GetImage(vg, path)
+    if not vg or not path or path == "" then return 0, 0, 0 end
+    local rec = imgCache[path]
+    if rec then
+        if rec.handle > 0 and rec.w == 0 and nvgImageSize then
+            local ok, iw, ih = pcall(nvgImageSize, vg, rec.handle)
+            if ok and iw and iw > 0 then rec.w, rec.h = iw, ih end
+        end
+        return rec.handle, rec.w, rec.h
+    end
+    local ok, handle = pcall(nvgCreateImage, vg, path, 0)
+    if ok and handle and handle > 0 then
+        local iw, ih = 0, 0
+        if nvgImageSize then
+            local okS, w0, h0 = pcall(nvgImageSize, vg, handle)
+            if okS and w0 and w0 > 0 then iw, ih = w0, h0 end
+        end
+        imgCache[path] = { handle = handle, w = iw, h = ih }
+        return handle, iw, ih
+    end
+    imgCache[path] = { handle = 0, w = 0, h = 0 }
+    return 0, 0, 0
+end
+
+function M.ImageBox(vg, path, cx, cy, boxW, boxH, rot90, alpha, tint, maxStretch)
+    local h, iw, ih = M.GetImage(vg, path)
+    if not h or h <= 0 or not nvgImagePattern then return false end
+    rot90 = (floor(tonumber(rot90) or 0) % 4 + 4) % 4
+    local swap = (rot90 % 2) == 1
+    local availW = swap and boxH or boxW
+    local availH = swap and boxW or boxH
+    local dw, dh = availW, availH
+    if iw > 0 and ih > 0 then
+        local sc = min(availW / iw, availH / ih)
+        dw, dh = iw * sc, ih * sc
+        if maxStretch and maxStretch > 1.0 then
+            dw = min(availW, dw * maxStretch)
+            dh = min(availH, dh * maxStretch)
+        end
+    end
+
+    nvgSave(vg)
+    nvgTranslate(vg, cx, cy)
+    if rot90 ~= 0 then
+        nvgRotate(vg, rot90 * (math.pi * 0.5))
+    end
+    local pnt
+    if tint and nvgImagePatternTinted then
+        pnt = nvgImagePatternTinted(vg, -dw * 0.5, -dh * 0.5, dw, dh, 0, h, tint)
+    else
+        pnt = nvgImagePattern(vg, -dw * 0.5, -dh * 0.5, dw, dh, 0, h, alpha or 1.0)
+    end
+    nvgBeginPath(vg)
+    nvgRect(vg, -dw * 0.5, -dh * 0.5, dw, dh)
+    nvgFillPaint(vg, pnt)
+    nvgFill(vg)
+    nvgRestore(vg)
+    return true
+end
+
 return M

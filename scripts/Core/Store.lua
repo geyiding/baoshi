@@ -177,10 +177,16 @@ local function normalizeState(d)
     st.codex = type(d.codex) == "table" and d.codex or {}
     for _, p in ipairs(st.pieces) do
         if type(p) == "table" and p.kind == "jade" then
+            if not p.stone or not JadeData.STONES[p.stone] then p.stone = "jade" end
             if not p.hue or not JadeData.HUES[p.hue] then p.hue = "green" end
             if p.green == nil then p.green = tonumber(p.color) or 0.75 end
             if p.crack ~= nil and type(p.crack) ~= "table" then p.crack = nil end
-            if not p.J then p.J = JadeData.MakeJadeRough(p.seed or 319).J end
+            if not p.J then p.J = JadeData.MakeJadeRough(p.seed or 319, { stone = p.stone }).J end
+        end
+    end
+    for _, r in ipairs(st.haul) do
+        if type(r) == "table" and r.kind == "jade" then
+            if not r.stone or not JadeData.STONES[r.stone] then r.stone = "jade" end
         end
     end
     st.redeemedCodes = type(d.redeemedCodes) == "table" and d.redeemedCodes or {}

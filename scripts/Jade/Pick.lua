@@ -34,6 +34,22 @@ function M.LocalPts(kind)
                 end
             end
         end
+    elseif kind == "plaque" then
+        for ix = -3, 3 do
+            for iz = -4, 4 do
+                for _, y in ipairs({ -0.10, 0.0, 0.10 }) do
+                    P[#P + 1] = V(ix / 3.0 * 0.56, y, iz / 4.0 * 0.85)
+                end
+            end
+        end
+    elseif kind == "seal" then
+        for ix = -2, 2 do
+            for iz = -3, 3 do
+                for _, y in ipairs({ -0.26, 0.0, 0.26 }) do
+                    P[#P + 1] = V(ix / 2.0 * 0.42, y, iz / 3.0 * 0.80)
+                end
+            end
+        end
     else
         for i = -4, 4 do
             for k = -4, 4 do
@@ -68,13 +84,31 @@ function M.Outline(kind)
     elseif kind == "buckle" then
         loops[1] = circ(1.0)
         loops[2] = circ(0.32)
+    elseif kind == "plaque" or kind == "seal" then
+        local bx = kind == "plaque" and 0.62 or 0.46
+        local bz = kind == "plaque" and 0.92 or 0.86
+        local cr = kind == "plaque" and 0.09 or 0.05
+        local L = {}
+        local corners = {
+            { bx - cr, bz - cr, 0 },
+            { -(bx - cr), bz - cr, PI * 0.5 },
+            { -(bx - cr), -(bz - cr), PI },
+            { bx - cr, -(bz - cr), PI * 1.5 },
+        }
+        for _, c in ipairs(corners) do
+            for i = 0, 8 do
+                local a = c[3] + (i / 8.0) * (PI * 0.5)
+                L[#L + 1] = { c[1] + cos(a) * cr, c[2] + sin(a) * cr }
+            end
+        end
+        loops[1] = L
     else
         loops[1] = circ(1.0, 0.75)
     end
     return loops
 end
 
-M.HALF_T = { bangle = 0.18, buckle = 0.16, cabochon = 0.0 }
+M.HALF_T = { bangle = 0.18, buckle = 0.16, cabochon = 0.0, plaque = 0.16, seal = 0.36 }
 
 function M.FaceBasis(n)
     local t1 = abs(n.x) > 0.8 and V(0, 1, 0) or V(1, 0, 0)
@@ -137,6 +171,7 @@ function M.EvalPick(rough, fieldB, kind, mat, fast)
     local green = min(1.0, st.green * 0.55 + st.gmax * 0.45)
     local cracked = (crPos > 0 and crNeg > 0)
     local j = Judge.JudgeJade({
+        stone = rough.stone or "jade",
         zhong = rough.zhong,
         hue = rough.hue,
         green = green,
@@ -186,7 +221,8 @@ end
 
 function M.BestPlacements(rough, fieldB, cut)
     local out = {}
-    for k in pairs(JadeData.PRODUCTS) do
+    local list = JadeData.ProductsForStone(rough.stone)
+    for _, k in ipairs(list) do
         out[k] = M.BestPlacement(rough, fieldB, cut, k)
     end
     return out
@@ -199,6 +235,10 @@ function M.Footprint(kind)
         return { rOut = 1.17 * s, rIn = 0.83 * s }
     elseif kind == "buckle" then
         return { rOut = 1.0 * s, rIn = 0.0 }
+    elseif kind == "plaque" then
+        return { rOut = 1.10 * s, rIn = 0.0 }
+    elseif kind == "seal" then
+        return { rOut = 0.96 * s, rIn = 0.0 }
     else
         return { rOut = 0.94 * s, rIn = 0.0 }
     end

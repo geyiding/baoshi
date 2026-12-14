@@ -1,5 +1,6 @@
 -- 翡翠原石（砾石体素场）：外皮风化壳 v_col.a=0，擦窗/切面露肉 v_col.a=1
 local Field = require("Rock/Field")
+local Pack = require("Core/Pack")
 
 local M = {}
 
@@ -9,21 +10,29 @@ function M.BuildBoulderField(rough)
     local N = 32
     local cell = 0.088
     local f = Field.new(N, N, N, cell)
-    local R0 = 0.9 + ((rough.lump or 1.0) - 1.0) * 0.8
+    Pack.InitRoughShape(rough)
+    local sh = Pack.Shape3D(rough.shapeId)
+    local maxAx = max(sh.ax, sh.ay, sh.az)
+    local sc = min(0.92 + ((rough.lump or 1.0) - 1.0) * 0.42, 1.22 / maxAx)
+    local ax, ay, az = sh.ax * sc, sh.ay * sc, sh.az * sc
     local s = (rough.seed or 7) % 97
 
     local function depthFn(x, y, z)
-        local ex, ey, ez = x / 1.0, y / 0.8, z / 0.92
+        local ex, ey, ez = x / ax, y / ay, z / az
         local ell = sqrt(ex * ex + ey * ey + ez * ez)
         local n1 = Field.Fbm(x * 1.5, y * 1.5, z * 1.5, 3, s)
         local n2 = Field.VNoise(x * 4.0, y * 4.0, z * 4.0, s + 19)
-        return R0 - ell + 0.14 * n1 + 0.04 * n2
+        local d = 1.0 - ell + 0.13 * n1 + 0.04 * n2
+        if sh.notch then
+            d = d - Pack.CornerNotch(ex, ey) * 1.55
+        end
+        return d
     end
 
     f:Fill(function(x, y, z)
         return depthFn(x, y, z) * 4.0, 0, 0
     end)
-    f.R0 = R0
+    f.R0 = maxAx * sc
     f.depthFn = depthFn
     return f
 end
