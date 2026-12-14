@@ -72,6 +72,25 @@ function Gem:SetLook(opts)
     GemMat.SetEnvKind(self.gm, sp.contrast == true)
     GemMat.SyncParams(self.gm)
     self:SetClarity(clarity, seed)
+    self:SetPhenom(opts.phenom, opts.cut, opts.isRough)
+end
+
+function Gem:SetPhenom(phenom, cutKey, isRough)
+    local mode, str = 0.0, 0.0
+    if phenom == "star" then
+        mode = 1.0
+        str = isRough and 0.42 or ((cutKey == "cabochon") and 1.0 or 0.0)
+    elseif phenom == "catseye" then
+        mode = 2.0
+        str = isRough and 0.42 or ((cutKey == "cabochon") and 1.0 or 0.0)
+    elseif phenom == "trapiche" then
+        mode = 3.0
+        str = isRough and 0.70 or 1.0
+    elseif phenom == "pigeon_blood" or phenom == "cornflower" or phenom == "paraiba" or phenom == "fancy_pink" or phenom == "fancy_blue" then
+        mode = 4.0
+        str = isRough and 0.55 or 0.85
+    end
+    self.gm.mat:SetShaderParameter("u_phenom", Variant(Vector4(mode, str, 0.0, 0.0)))
 end
 
 function Gem:SetClarity(clarity, seed, scale)

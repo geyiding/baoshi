@@ -411,6 +411,9 @@ function M.Enter(data)
         clarity = rough.clarity,
         seed = rough.seed,
         planes = planes,
+        phenom = rough.phenom or rough.rare,
+        cut = sess.cutId,
+        isRough = false,
         tint = Judge.EffectiveTint(rough.species, rough.phenom or rough.rare),
     })
     gem:SetClarity(rough.clarity, rough.seed, 1.0)

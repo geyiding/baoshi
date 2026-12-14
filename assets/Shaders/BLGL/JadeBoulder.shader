@@ -178,13 +178,21 @@ void fragment() {
     // 水头自发光
     lit += jc * inner * zz * zz * 0.14;
 
-    // 强光手电打灯
+    // 强光手电打灯（含真实隔裂阻光断影）
     if (u_torch.w > 0.0) {
         float dist = length(v_rp - u_torch.xyz);
-        float k = mix(15.0, 2.0, zz);
-        float glow = exp(-dist * k) * u_torch.w;
-        lit += jc * glow * mix(0.3, 3.0, inner) * (0.4 + 0.6 * zz);
-        lit += vec3(1.0, 0.97, 0.9) * exp(-dist * 40.0) * u_torch.w * 0.9;
+        float sd_p = dot(u_crack.xyz, v_rp) - u_crack.w;
+        float sd_t = dot(u_crack.xyz, u_torch.xyz) - u_crack.w;
+        float inCrackDisc = step(length(v_rp - u_crack.xyz * u_crack.w), u_flags.z) * step(0.01, u_flags.z);
+        float acrossCrack = step(0.0, -sd_p * sd_t) * smoothstep(0.0, 0.016, abs(sd_p)) * inCrackDisc;
+        float crackShadow = mix(1.0, 0.06, acrossCrack);
+        float crackSeam = (1.0 - smoothstep(0.0, 0.024, abs(sd_p))) * inCrackDisc;
+
+        float k = mix(13.5, 1.8, zz);
+        float glow = exp(-dist * k) * u_torch.w * crackShadow;
+        lit += jc * glow * mix(0.75, 3.0, inner) * (0.28 + 0.82 * zz * zz);
+        lit += vec3(1.0, 0.97, 0.9) * exp(-dist * 34.0) * u_torch.w * 0.95 * crackShadow;
+        lit *= mix(1.0, 0.06, crackSeam * clamp(exp(-dist * 3.8) * u_torch.w * 2.5, 0.0, 1.0));
     }
 
     ALBEDO = clamp(lit, vec3(0.0), vec3(12.0));

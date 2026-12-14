@@ -75,6 +75,7 @@ function M.SyncParams(inst)
     m:SetShaderParameter("u_params", Variant(Vector4(inst.numPlanes, inst.numIncl, inst.envI, inst.light)))
     m:SetShaderParameter("u_params2", Variant(Vector4(inst.frostLod, inst.cloud, inst.edge, inst.seed)))
     m:SetShaderParameter("u_params3", Variant(Vector4(inst.maxBounces, inst.outputMode, -14.0, 24.0)))
+    m:SetShaderParameter("u_phenom", Variant(Vector4(0.0, 0.0, 0.0, 0.0)))
 end
 
 function M.SetEnvKind(inst, isContrast)

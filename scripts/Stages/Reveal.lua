@@ -436,7 +436,7 @@ function M.Enter(data)
         handle = handle,
         cert = certs[1],
         totalPrice = totalPrice,
-        turn = Bench.Turn.new(holder, { mode = "turntable", yaw = 0, pitch = -10, auto = 0.0, minP = -95, maxP = 95 }),
+        turn = Bench.Turn.new(holder, { mode = "turntable", yaw = data.qaYaw or 0, pitch = data.qaPitch or -10, auto = 0.0, minP = -95, maxP = 95 }),
         t = 0.0,
         stamped = false,
         buttonsShown = false,

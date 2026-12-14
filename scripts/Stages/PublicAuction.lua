@@ -1,4 +1,4 @@
--- 原石公盘大厅（纯 2D 高定舞台）：6 档场口原石 -> 多角度强光压灯鉴皮 -> 暗标竞料 / 邀客合股 -> 现场切石或入仓
+-- 原石公盘大厅（真 3D 物理鉴石台）：360°手转审皮 + 贴皮实时压灯（吃光水头/隔裂阻光/宝石透视）+ 暗标合股竞拍
 local UI = require("urhox-libs/UI")
 local Theme = require("Gui/Theme")
 local Draw = require("Gui/Draw")
@@ -7,6 +7,11 @@ local Store = require("Core/Store")
 local Economy = require("Core/Economy")
 local PublicAuction = require("Core/PublicAuction")
 local Pack = require("Core/Pack")
+local Boulder = require("Jade/Boulder")
+local JadeMat = require("Jade/JadeMat")
+local Rough = require("Gem/Rough")
+local Species = require("Data/Species")
+local Bench = require("Stages/Bench")
 local Audio = require("Core/Audio")
 local Gfx = require("Core/Gfx")
 local App = require("App")
@@ -14,22 +19,21 @@ local App = require("App")
 local M = {}
 local C = Theme.C
 
-local floor, max, min = math.floor, math.max, math.min
+local floor, ceil, max, min = math.floor, math.ceil, math.max, math.min
 
-local ANGLE_KEYS = { "front", "side", "back" }
-local ANGLE_NAMES = { front = "正面", side = "侧面", back = "背面" }
 local TIER_LABELS = { "底价", "+20%", "+45%" }
 
 ---@type table|nil
 local S = nil
 ---@type table|nil
-local page, lotMetaLbl, lampBtn, coInvestBtn, bidBtn, resMask
+local page, lotMetaLbl, rotToolBtn, torchToolBtn, coInvestBtn, bidBtn, resMask
 ---@type table|nil
 local resTitleLbl, resSubLbl, resRivalLbl, resCutBtn, resKeepBtn, resCloseBtn
 ---@type table<integer, table>
 local tierBtns = {}
 
 local refreshUI
+local loadLot3D
 
 local function currentLot(sess)
     local idx = max(1, min(#(sess.lots or {}), S and S.lotIdx or 1))
@@ -45,28 +49,101 @@ local function computeBidAmounts(lot)
     return bid, pay, isCo
 end
 
-local function triggerLamp()
+local function setTorch(on, lp, sx, sy)
     if not S then return end
-    local ok, res, spent = PublicAuction.InspectAngle(S.lotIdx, S.angle)
-    if not ok then
-        Kit.ShowToast(type(res) == "string" and res or "压灯次数不足", true)
+    if not on then
+        S.torching = false
+        S.torchScreen = nil
+        if S.boulderMat then
+            S.boulderMat:SetShaderParameter("u_torch", Variant(Vector4(0, 0, 0, 0)))
+        end
+        if S.gem and S.field and S.rockMat then
+            S.field:SetMaterial(S.rockMat.opaque)
+            S.gem:SetGlow(0, 0, 0)
+        end
+        if Gfx.keyLight then Gfx.keyLight.brightness = 1.65 end
+        if Gfx.rimLight then Gfx.rimLight.brightness = 0.90 end
         return
     end
-    S.beamT = 1.0
-    Audio.Play("whoosh", 0.75)
-    if res.hasCrack then
-        Audio.Play("crack", 0.45)
-    elseif (res.glowPower or 0) >= 0.72 then
-        Audio.Play("sparkle", 0.75)
+
+    S.torching = true
+    if sx and sy then
+        S.torchScreen = { x = sx, y = sy }
     end
-    if spent then
-        Kit.ShowToast(string.format("%s：%s", ANGLE_NAMES[S.angle] or "照皮", res.tag or "已查皮"))
+    if S.boulderMat and lp then
+        S.boulderMat:SetShaderParameter("u_torch", Variant(Vector4(lp.x, lp.y, lp.z, 1.0)))
+        if Gfx.keyLight then Gfx.keyLight.brightness = 0.16 end
+        if Gfx.rimLight then Gfx.rimLight.brightness = 0.08 end
+    elseif S.gem and S.field and S.rockMat then
+        S.field:SetMaterial(S.rockMat.ghost)
+        local sp = Species.SPECIES[S.lotRough and S.lotRough.species or "sapphire"]
+        local t = sp and sp.tint or { 0.45, 0.72, 1.0 }
+        S.gem:SetGlow(t[1] * 0.65, t[2] * 0.65, t[3] * 0.65)
+        if Gfx.keyLight then Gfx.keyLight.brightness = 0.24 end
+        if Gfx.rimLight then Gfx.rimLight.brightness = 0.14 end
     end
-    refreshUI()
+end
+
+local function clearLot3D()
+    if not S then return end
+    setTorch(false)
+    if S.gem then S.gem:Destroy(); S.gem = nil end
+    if S.field then S.field:Destroy(); S.field = nil end
+    if S.lotNode then S.lotNode:Remove(); S.lotNode = nil end
+    S.boulderMat = nil
+    S.rockMat = nil
+    S.lotRough = nil
+end
+
+loadLot3D = function(idx, yawOverride, pitchOverride)
+    if not S or not S.spin then return end
+    local sess = PublicAuction.EnsureSession()
+    local lot = sess.lots and sess.lots[idx]
+    if not lot or not lot.rough then return end
+
+    clearLot3D()
+    S.lotIdx = idx
+    S.lotRough = lot.rough
+
+    local y0 = yawOverride or 18
+    local p0 = pitchOverride or -12
+    local q0 = Quaternion(p0, Vector3.RIGHT) * Quaternion(y0, Vector3.UP)
+    S.turn:SetQuaternion(q0)
+    S.turn.auto = 0
+
+    local lotNode = S.spin:CreateChild("AuctionLotNode")
+    S.lotNode = lotNode
+
+    if lot.rough.kind == "jade" then
+        local field = Boulder.BuildBoulderField(lot.rough)
+        local bMat = JadeMat.BoulderMaterial(lot.rough)
+        Boulder.AttachBoulder(field, lotNode, bMat)
+        S.field = field
+        S.boulderMat = bMat
+    else
+        local wrap = Rough.Build3DWrap(lotNode, lot.rough)
+        S.field = wrap.field
+        S.rockMat = wrap.rockMat
+        S.gem = wrap.gem
+        S.gem:Update(Gfx.cameraNode, true)
+    end
+end
+
+local function refreshTorchBtnLabel()
+    if not S or not torchToolBtn then return end
+    local sess = PublicAuction.EnsureSession()
+    local sec = max(0, ceil(sess.lampSecLeft or 0))
+    local txt = string.format("压灯 %ds", sec)
+    if S._lastLampTxt ~= txt then
+        S._lastLampTxt = txt
+        torchToolBtn:SetText(txt)
+    end
+    torchToolBtn:SetDisabled((sess.lampSecLeft or 0) <= 0.01)
 end
 
 local function openResultModal(res)
     if not S or not resMask then return end
+    setTorch(false)
     S.lastResult = res
     local lot = res.lot
     if res.won then
@@ -125,7 +202,7 @@ refreshUI = function()
     if not lot then return end
     if not lot.coInvest then S.useCoInvest = false end
 
-    local bid, pay, isCo = computeBidAmounts(lot)
+    local _, pay, isCo = computeBidAmounts(lot)
     local coNote = lot.coInvest and " · 可合股" or ""
     if lot.sold then
         lotMetaLbl:SetText(string.format("%s · %s", lot.title, lot.wonByPlayer and "已拍得" or "已成交"))
@@ -141,9 +218,14 @@ refreshUI = function()
         end
     end
 
-    lampBtn:SetText(string.format("压灯(%d)", floor(sess.lampsLeft or 0)))
-    local curAng = lot.angles and lot.angles[S.angle]
-    lampBtn:SetDisabled((sess.lampsLeft or 0) <= 0 and not (curAng and curAng.seen))
+    if rotToolBtn then
+        rotToolBtn:SetStyle({ borderColor = (S.tool == "rotate") and C.gold or C.line2 })
+    end
+    if torchToolBtn then
+        torchToolBtn:SetStyle({ borderColor = (S.tool == "torch") and C.gold or C.line2 })
+    end
+    S._lastLampTxt = nil
+    refreshTorchBtnLabel()
 
     if lot.coInvest then
         coInvestBtn:SetDisabled(lot.sold == true)
@@ -163,6 +245,13 @@ refreshUI = function()
         bidBtn:SetDisabled((Store.state.money or 0) < pay)
     end
     Kit.RefreshChrome()
+end
+
+local function raycastStoneAt(x, y, w, h)
+    if not S or not S.field then return nil end
+    local ray = Kit.ScreenToRay(x, y, w, h)
+    if not ray then return nil end
+    return S.field:Raycast(ray, 24)
 end
 
 function M.Build()
@@ -199,10 +288,9 @@ function M.Build()
         paddingHorizontal = 6,
         onClick = function()
             local d, delivered = Economy.AdvanceDay()
-            S.lotIdx = 1
-            S.angle = "front"
             S.tierIdx = 1
             S.useCoInvest = false
+            loadLot3D(1)
             Audio.Play("click")
             refreshUI()
             if (delivered or 0) > 0 then
@@ -210,6 +298,44 @@ function M.Build()
             else
                 Kit.ShowToast(string.format("第 %d 天公盘开场", d))
             end
+        end,
+    }
+
+    rotToolBtn = Kit.Btn {
+        text = "转石",
+        variant = "secondary",
+        flexGrow = 1,
+        flexBasis = 0,
+        height = 36,
+        paddingHorizontal = 4,
+        fontSize = 12.5,
+        onClick = function()
+            if not S then return end
+            S.tool = "rotate"
+            setTorch(false)
+            Audio.Play("click", 0.65)
+            refreshUI()
+        end,
+    }
+    torchToolBtn = Kit.Btn {
+        text = "压灯 14s",
+        variant = "jade",
+        flexGrow = 1.15,
+        flexBasis = 0,
+        height = 36,
+        paddingHorizontal = 4,
+        fontSize = 12.5,
+        onClick = function()
+            if not S then return end
+            local sess = PublicAuction.EnsureSession()
+            if (sess.lampSecLeft or 0) <= 0.01 then
+                Kit.ShowToast("手电电量已尽", true)
+                return
+            end
+            S.tool = (S.tool == "torch") and "rotate" or "torch"
+            if S.tool ~= "torch" then setTorch(false) end
+            Audio.Play("click", 0.7)
+            refreshUI()
         end,
     }
 
@@ -228,11 +354,11 @@ function M.Build()
         tierBtns[i] = Kit.Btn {
             text = TIER_LABELS[i],
             variant = "secondary",
-            flexGrow = 0.85,
+            flexGrow = 1,
             flexBasis = 0,
             height = 38,
-            paddingHorizontal = 2,
-            fontSize = 12,
+            paddingHorizontal = 4,
+            fontSize = 12.5,
             onClick = function()
                 if not S then return end
                 S.tierIdx = i
@@ -242,23 +368,12 @@ function M.Build()
         }
     end
 
-    lampBtn = Kit.Btn {
-        text = "压灯(6)",
-        variant = "jade",
-        flexGrow = 1.25,
-        flexBasis = 0,
-        height = 38,
-        paddingHorizontal = 4,
-        fontSize = 12.5,
-        onClick = triggerLamp,
-    }
-
     coInvestBtn = Kit.Btn {
         text = "独资暗标",
         variant = "secondary",
         flexGrow = 1.0,
         flexBasis = 0,
-        height = 42,
+        height = 40,
         paddingHorizontal = 4,
         fontSize = 12.5,
         onClick = function()
@@ -277,7 +392,7 @@ function M.Build()
         variant = "gold",
         flexGrow = 1.25,
         flexBasis = 0,
-        height = 42,
+        height = 40,
         paddingHorizontal = 6,
         fontSize = 13.5,
         onClick = submitCurrentBid,
@@ -386,20 +501,22 @@ function M.Build()
         onDraw = function(vg, _, _, w, h)
             if not S then return end
             local sess = PublicAuction.EnsureSession()
-            local ox, oy, dw, dh = Draw.ImageCover(vg, "Textures/Scenes/public_auction_bg.png", 0, 0, w, h, 0.5)
 
-            local topGrad = nvgLinearGradient(vg, 0, 0, 0, 130, nvgRGBA(8, 6, 5, 215), nvgRGBA(8, 6, 5, 0))
-            nvgBeginPath(vg)
-            nvgRect(vg, 0, 0, w, 130)
-            nvgFillPaint(vg, topGrad)
-            nvgFill(vg)
+            -- 顶部微暗渐变衬托选料条（3D 舞台完全透出）
+            if nvgLinearGradient then
+                local topGrad = nvgLinearGradient(vg, 0, 0, 0, 175, nvgRGBA(10, 8, 7, 215), nvgRGBA(10, 8, 7, 0))
+                nvgBeginPath(vg)
+                nvgRect(vg, 0, 0, w, 175)
+                nvgFillPaint(vg, topGrad)
+                nvgFill(vg)
+            end
 
-            -- 上方 6 格纯图公盘选料条（格内 0 行描述，仅左上角 #N 编号）
+            -- 上方 6 格纯图公盘选料条（格内 0 行描述，仅编号与王/得/落角标）
             local stripY = 98
             local gap = 5
             local padX = 12
             local tileW = floor((w - padX * 2 - gap * 5) / 6)
-            local tileH = min(60, max(50, tileW))
+            local tileH = min(56, max(48, tileW))
             local lots = sess.lots or {}
             local lotRects = {}
 
@@ -414,7 +531,7 @@ function M.Build()
                 local spec = isSel and { dstX = 12, dstY = 12, srcX = 40, srcY = 36 } or { dstX = 10, dstY = 10, srcX = 24, srcY = 24 }
                 Draw.NineSlice(vg, tex, tx, ty, tileW, tileH, spec, lot and lot.sold and 0.52 or 0.98)
                 if lot and lot.rough then
-                    Draw.ImageBox(vg, Pack.RoughSprite(lot.rough), tx + tileW * 0.5, ty + tileH * 0.52, tileW * 0.78, tileH * 0.76, 0, lot.sold and 0.45 or 1.0)
+                    Draw.ImageBox(vg, Pack.RoughSprite(lot.rough), tx + tileW * 0.5, ty + tileH * 0.52, tileW * 0.76, tileH * 0.74, 0, lot.sold and 0.45 or 1.0)
                     Draw.Text(vg, tx + 5, ty + 9, "#" .. tostring(i), 9, isSel and C.gold or C.text2, "l", "m", "sans", "bold")
                     if i == 6 then
                         Draw.Text(vg, tx + tileW - 4, ty + 9, "王", 8.5, C.gold, "r", "m", "serif", "bold")
@@ -426,157 +543,163 @@ function M.Build()
             end
             S.lotRects = lotRects
 
-            -- 英雄舞台：绒布验料台上居中毛料原石 + 多角度压灯透照
+            -- 左上轻量化场口与行风牌（不含任何内部剧透）
             local lot = currentLot(sess)
-            if not lot then return end
-            local dockH = 148
-            local dockY = h - 12 - dockH
-            local deskCy = min(dockY - 94, max(stripY + tileH + 104, oy + dh * 0.61))
-            local heroSz = min(194, max(146, floor(w * 0.46)))
-            local cx = floor(w * 0.48)
-            S.stoneRect = { x = cx - heroSz * 0.45, y = deskCy - heroSz * 0.45, w = heroSz * 0.90, h = heroSz * 0.90 }
+            if lot then
+                local tagX, tagY = 12, stripY + tileH + 8
+                local tagW, tagH = 148, 44
+                Draw.PaperCard(vg, tagX, tagY, tagW, tagH, 8)
+                Draw.TextFit(vg, tagX + 10, tagY + 15, lot.originName or "老坑原石", tagW - 18, 11.5, { 40, 26, 18, 255 }, "l", "m", "serif", "bold")
+                Draw.TextFit(vg, tagX + 10, tagY + 32, lot.buzz or "场内竞标", tagW - 18, 10.5, { 116, 78, 42, 255 }, "l", "m", "serif", "bold")
+            end
 
-            if nvgRadialGradient then
-                local sh = nvgRadialGradient(vg, cx, deskCy + heroSz * 0.34, 8, heroSz * 0.44, nvgRGBA(0, 0, 0, 145), nvgRGBA(0, 0, 0, 0))
+            -- 压灯接触光圈准星（无假渐变光斑，只标示手电触点位置）
+            if S.torching and S.torchScreen then
+                local ts = S.torchScreen
                 nvgBeginPath(vg)
-                nvgEllipse(vg, cx, deskCy + heroSz * 0.34, heroSz * 0.44, heroSz * 0.14)
-                nvgFillPaint(vg, sh)
+                nvgCircle(vg, ts.x, ts.y, 14)
+                nvgStrokeColor(vg, nvgRGBA(255, 244, 198, 210))
+                nvgStrokeWidth(vg, 1.8)
+                nvgStroke(vg)
+                nvgBeginPath(vg)
+                nvgCircle(vg, ts.x, ts.y, 2.5)
+                nvgFillColor(vg, nvgRGBA(255, 250, 224, 240))
                 nvgFill(vg)
             end
 
-            local ang = lot.angles and lot.angles[S.angle] or {}
-            local tint = (S.angle == "back") and nvgRGBA(205, 200, 196, 255) or nil
-            local bw = (S.angle == "side") and heroSz * 0.88 or heroSz
-            local rot = (S.angle == "back") and 2 or 0
-            Draw.ImageBox(vg, Pack.RoughSprite(lot.rough), cx, deskCy, bw, heroSz, rot, lot.sold and 0.65 or 1.0, tint)
-
-            -- 压灯透照光束与皮下表现
-            if ang.seen then
-                local gp = ang.glowPower or 0.3
-                local rgb = ang.glowRgb or { 0.3, 0.9, 0.5 }
-                local r8, g8, b8 = floor(rgb[1] * 255), floor(rgb[2] * 255), floor(rgb[3] * 255)
-                local hitX = cx + ((S.angle == "side") and -18 or 14)
-                local hitY = deskCy + 6
-                local beamA = 0.25 + (S.beamT or 0) * 0.55
-
-                -- 强光手电束（右侧来光）
-                nvgBeginPath(vg)
-                nvgMoveTo(vg, min(w - 18, cx + heroSz * 0.72), deskCy + 26)
-                nvgLineTo(vg, hitX - 8, hitY - 24)
-                nvgLineTo(vg, hitX - 8, hitY + 24)
-                nvgClosePath(vg)
-                if nvgLinearGradient then
-                    nvgFillPaint(vg, nvgLinearGradient(vg, min(w - 18, cx + heroSz * 0.72), deskCy + 26, hitX - 8, hitY, nvgRGBA(255, 246, 205, floor(150 * beamA)), nvgRGBA(255, 246, 205, 0)))
-                    nvgFill(vg)
-                end
-
-                -- 玉肉透光晕
-                if nvgRadialGradient then
-                    local gr = heroSz * (0.16 + gp * 0.26)
-                    local pnt = nvgRadialGradient(vg, hitX, hitY, 3, gr, nvgRGBA(r8, g8, b8, floor(195 * max(0.35, gp))), nvgRGBA(r8, g8, b8, 0))
-                    nvgBeginPath(vg)
-                    nvgCircle(vg, hitX, hitY, gr)
-                    nvgFillPaint(vg, pnt)
-                    nvgFill(vg)
-
-                    local core = nvgRadialGradient(vg, hitX, hitY, 1, 18, nvgRGBA(255, 252, 238, floor(185 * max(0.4, gp))), nvgRGBA(r8, g8, b8, 0))
-                    nvgBeginPath(vg)
-                    nvgCircle(vg, hitX, hitY, 18)
-                    nvgFillPaint(vg, core)
-                    nvgFill(vg)
-                end
-
-                -- 暗裂显影纹
-                if ang.hasCrack then
-                    nvgBeginPath(vg)
-                    nvgMoveTo(vg, hitX - 28, hitY - 26)
-                    nvgLineTo(vg, hitX - 6, hitY - 4)
-                    nvgLineTo(vg, hitX + 4, hitY + 12)
-                    nvgLineTo(vg, hitX + 26, hitY + 34)
-                    nvgStrokeColor(vg, nvgRGBA(24, 10, 10, 235))
-                    nvgStrokeWidth(vg, 3.2)
-                    nvgStroke(vg)
-                    nvgStrokeColor(vg, nvgRGBA(218, 72, 62, 180))
-                    nvgStrokeWidth(vg, 1.4)
-                    nvgStroke(vg)
-                end
+            -- 手电电量细条（工具栏正上方）
+            local barW, barH = 224, 4
+            local barX = floor((w - barW) * 0.5)
+            local barY = h - 208
+            local ratio = max(0, min(1, (sess.lampSecLeft or 0) / max(0.1, sess.maxLampSec or 14)))
+            Draw.RoundRect(vg, barX, barY, barW, barH, 2, nvgRGBA(12, 16, 14, 210), nvgRGBA(96, 86, 62, 160), 0.8)
+            if ratio > 0.01 then
+                local fillCol = ratio > 0.25 and Theme.Nvg(C.jade, 245) or Theme.Nvg(C.danger, 245)
+                Draw.RoundRect(vg, barX, barY, max(4, barW * ratio), barH, 2, fillCol)
             end
-
-            -- 右侧三角度切换牌（正面 / 侧面 / 背面）
-            local angleRects = {}
-            local pillW, pillH = 54, 30
-            local pillX = w - 12 - pillW
-            local pillStartY = floor(deskCy - 46)
-            for idx, key in ipairs(ANGLE_KEYS) do
-                local py = pillStartY + (idx - 1) * (pillH + 8)
-                local active = (S.angle == key)
-                local seen = lot.angles and lot.angles[key] and lot.angles[key].seen
-                angleRects[key] = { x = pillX, y = py, w = pillW, h = pillH }
-                local tex = active and "Textures/UI/btn_ink_active.png" or "Textures/UI/card_jade_item.png"
-                local spec = active and { dstX = 10, dstY = 10, srcX = 40, srcY = 36 } or { dstX = 10, dstY = 10, srcX = 24, srcY = 24 }
-                Draw.NineSlice(vg, tex, pillX, py, pillW, pillH, spec, 0.98)
-                Draw.Text(vg, pillX + pillW * 0.5, py + pillH * 0.5, ANGLE_NAMES[key], 11.5, active and C.gold or C.paper, "c", "m", "serif", "bold")
-                if seen then
-                    nvgBeginPath(vg)
-                    nvgCircle(vg, pillX + pillW - 6, py + 6, 3.2)
-                    nvgFillColor(vg, Theme.Nvg(lot.angles[key].hasCrack and C.danger or C.jade, 255))
-                    nvgFill(vg)
-                end
-            end
-            S.angleRects = angleRects
-
-            -- 桌前宣纸场口牌
-            local tagW, tagH = 138, 50
-            local tagX, tagY = 16, min(dockY - tagH - 10, floor(deskCy + heroSz * 0.28))
-            Draw.PaperCard(vg, tagX, tagY, tagW, tagH, 8)
-            Draw.TextFit(vg, tagX + 12, tagY + 17, lot.originName or "老坑原石", tagW - 22, 11.5, { 40, 26, 18, 255 }, "l", "m", "serif", "bold")
-            local clueText = ang.seen and (ang.tag or "已鉴皮") or "未压灯鉴皮"
-            local clueCol = (ang.seen and ang.hasCrack) and { 166, 36, 42, 255 }
-                or ((ang.seen and (ang.glowPower or 0) >= 0.72) and { 26, 116, 76, 255 } or { 112, 86, 56, 255 })
-            Draw.TextFit(vg, tagX + 12, tagY + 35, clueText, tagW - 22, 11, clueCol, "l", "m", "serif", "bold")
 
             -- 底部底座九宫格描底
+            local dockH = 144
+            local dockY = h - 12 - dockH
             Draw.RoundRect(vg, 14, dockY + 3, w - 28, dockH - 2, 10, nvgRGBA(0, 0, 0, 115))
             Draw.NineSlice(vg, "Textures/UI/panel_jade_modal.png", 12, dockY, w - 24, dockH, { dstX = 20, dstY = 18, srcX = 46, srcY = 46 }, 0.98)
         end,
-        onUp = function(x, y)
+        onDown = function(x, y, w, h)
             if not S then return end
+            S.down = { x = x, y = y, lastX = x, lastY = y, moved = false }
+
             for _, lr in ipairs(S.lotRects or {}) do
                 if x >= lr.x and x <= lr.x + lr.w and y >= lr.y and y <= lr.y + lr.h then
-                    S.lotIdx = lr.idx
-                    S.angle = "front"
-                    Audio.Play("click", 0.7)
-                    refreshUI()
+                    S.tappedLot = lr.idx
                     return
                 end
             end
-            for key, ar in pairs(S.angleRects or {}) do
-                if x >= ar.x and x <= ar.x + ar.w and y >= ar.y and y <= ar.y + ar.h then
-                    S.angle = key
-                    Audio.Play("click", 0.65)
-                    refreshUI()
-                    return
+            S.tappedLot = nil
+
+            if S.tool == "torch" then
+                local sess = PublicAuction.EnsureSession()
+                if (sess.lampSecLeft or 0) > 0.01 then
+                    local hit = raycastStoneAt(x, y, w, h)
+                    if hit then
+                        setTorch(true, hit.localPos, x, y)
+                        Audio.Play("whoosh", 0.55)
+                        return
+                    end
                 end
             end
-            local sr = S.stoneRect
-            if sr and x >= sr.x and x <= sr.x + sr.w and y >= sr.y and y <= sr.y + sr.h then
-                triggerLamp()
+
+            S.turning = true
+            S.turn:Start()
+        end,
+        onMove = function(x, y, w, h)
+            if not S or not S.down or S.tappedLot then return end
+            local dx = x - S.down.lastX
+            local dy = y - S.down.lastY
+            if math.abs(x - S.down.x) > 4 or math.abs(y - S.down.y) > 4 then
+                S.down.moved = true
+            end
+            S.down.lastX = x
+            S.down.lastY = y
+
+            if S.torching then
+                local sess = PublicAuction.EnsureSession()
+                if (sess.lampSecLeft or 0) <= 0.01 then
+                    setTorch(false)
+                    refreshTorchBtnLabel()
+                    return
+                end
+                local hit = raycastStoneAt(x, y, w, h)
+                if hit then
+                    setTorch(true, hit.localPos, x, y)
+                else
+                    S.torchScreen = { x = x, y = y }
+                end
+                return
+            end
+
+            if S.turning then
+                S.turn:Move(dx, dy)
             end
         end,
+        onUp = function(x, y)
+            if not S then return end
+            if S.tappedLot then
+                local tapIdx = S.tappedLot
+                S.tappedLot = nil
+                S.down = nil
+                for _, lr in ipairs(S.lotRects or {}) do
+                    if lr.idx == tapIdx and x >= lr.x and x <= lr.x + lr.w and y >= lr.y and y <= lr.y + lr.h then
+                        if tapIdx ~= S.lotIdx then
+                            loadLot3D(tapIdx)
+                            Audio.Play("click", 0.7)
+                            refreshUI()
+                        end
+                        return
+                    end
+                end
+                return
+            end
+            if S.torching then
+                setTorch(false)
+            end
+            if S.turning then
+                S.turn:End()
+                S.turning = false
+            end
+            S.down = nil
+        end,
+    }
+
+    local toolRow = UI.Panel {
+        position = "absolute",
+        bottom = 164,
+        left = 0,
+        width = "100%",
+        alignItems = "center",
+        pointerEvents = "box-none",
+        children = {
+            UI.Panel {
+                width = 232,
+                flexDirection = "row",
+                gap = 8,
+                pointerEvents = "box-none",
+                children = { rotToolBtn, torchToolBtn },
+            },
+        },
     }
 
     local dockPanel = UI.Panel {
         position = "absolute",
         left = 12, right = 12, bottom = 12,
-        height = 148,
-        paddingHorizontal = 14, paddingVertical = 12, gap = 7,
+        height = 144,
+        paddingHorizontal = 14, paddingVertical = 10, gap = 6,
         justifyContent = "center",
         pointerEvents = "box-none",
         children = {
             lotMetaLbl,
             UI.Panel {
                 width = "100%", flexDirection = "row", gap = 6,
-                children = { tierBtns[1], tierBtns[2], tierBtns[3], lampBtn },
+                children = { tierBtns[1], tierBtns[2], tierBtns[3] },
             },
             UI.Panel {
                 width = "100%", flexDirection = "row", gap = 8,
@@ -588,7 +711,7 @@ function M.Build()
     page = UI.Panel {
         id = "publicAuctionPage",
         width = "100%", height = "100%",
-        visible = false, pointerEvents = "auto",
+        visible = false, pointerEvents = "box-none",
         children = {
             canvas,
             topbar,
@@ -598,6 +721,7 @@ function M.Build()
                 pointerEvents = "box-none",
                 children = { guestTabBtn, pubTabBtn, dayBtn },
             },
+            toolRow,
             dockPanel,
             resMask,
         },
@@ -608,25 +732,49 @@ end
 
 function M.Enter(data)
     data = data or {}
-    Gfx.Set3DActive(false)
-    Gfx.SetBgColor(0.024, 0.018, 0.015)
     if resMask then resMask:SetVisible(false) end
     local sess = PublicAuction.EnsureSession()
+
+    local root = Gfx.scene:CreateChild("PublicAuctionStage")
+    Bench.Setup(root, { bg = { 0.025, 0.020, 0.017 }, cam = { 0, 1.04, -6.55 }, look = { 0, -0.06, 0 }, fov = 38, floor = "wood", floorY = -1.32, shadowR = 1.48 })
+    local spin = root:CreateChild("AuctionSpin")
+    spin.position = Vector3(0, 0.10, 0)
+    local turn = Bench.Turn.new(spin, { mode = "trackball", yaw = data.qaYaw or 18, pitch = data.qaPitch or -12, auto = 0 })
+
     S = {
+        root = root,
+        spin = spin,
+        turn = turn,
+        lotNode = nil,
+        field = nil,
+        boulderMat = nil,
+        rockMat = nil,
+        gem = nil,
+        lotRough = nil,
         lotIdx = tonumber(data.lotIdx) or 1,
-        angle = data.angle or "front",
+        tool = data.qaTorchRay and "torch" or "rotate",
+        torching = false,
+        torchScreen = nil,
         tierIdx = 1,
         useCoInvest = false,
-        beamT = 0,
         lotRects = {},
-        angleRects = {},
-        stoneRect = nil,
         lastResult = nil,
+        qaHoldTorch = data.qaTorchRay == true,
     }
-    if data.qaInspect then
-        PublicAuction.InspectAngle(S.lotIdx, S.angle)
-        S.beamT = 1.0
+
+    loadLot3D(S.lotIdx, data.qaYaw, data.qaPitch)
+
+    if data.qaTorchRay then
+        local sw, sh = App.w or 390, App.h or 844
+        local cx = data.qaRayX or (sw * 0.5)
+        local cy = data.qaRayY or (sh * 0.45)
+        local hit = raycastStoneAt(cx, cy, sw, sh)
+        if hit then
+            setTorch(true, hit.localPos, cx, cy)
+            S.qaHitOk = true
+        end
     end
+
     if data.qaResult then
         local lot = sess.lots[S.lotIdx]
         if lot then
@@ -645,14 +793,33 @@ function M.Enter(data)
 end
 
 function M.Update(dt)
-    if S and (S.beamT or 0) > 0 then
-        S.beamT = max(0, S.beamT - dt * 1.4)
+    if not S then return end
+    if S.turn then S.turn:Update(dt) end
+    if S.gem then S.gem:Update() end
+    if S.torching then
+        if not S.qaHoldTorch then
+            local rem, ok = PublicAuction.DrainLamp(dt)
+            refreshTorchBtnLabel()
+            if not ok or rem <= 0.01 then
+                setTorch(false)
+                Kit.ShowToast("手电电量已尽", true)
+            end
+        end
     end
 end
 
 function M.Exit()
+    setTorch(false)
+    clearLot3D()
+    if S and S.root then
+        S.root:Remove()
+    end
     if resMask then resMask:SetVisible(false) end
     S = nil
+end
+
+function M.DebugState()
+    return S
 end
 
 return M

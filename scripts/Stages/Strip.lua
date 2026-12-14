@@ -35,54 +35,6 @@ local page, takeBtn, nextBtn
 ---@type table<string, table>
 local toolBtns = {}
 
-local function makeCrystal(rough)
-    Pack.InitRoughShape(rough)
-    local sh = Pack.Shape3D(rough.shapeId)
-    local r = Judge.Rng((rough.seed * 13 + 1) & 0xFFFFFFFF)
-    local planes = Cuts.NaturalRough(rough.habit, rough.shapeId, r)
-    local sc = (rough.size or 1.0) * 0.72 * (sh.cryScale or 1.0)
-    local scaled = {}
-    for _, p in ipairs(planes) do
-        scaled[#scaled + 1] = { n = p.n, d = p.d * sc, polish = 0.14, tier = p.tier }
-    end
-    local rot = Poly.Mat4Euler((r() - 0.5) * 0.44, r() * 6.28, (r() - 0.5) * 0.44)
-    local rotated = Poly.TransformPlanes(scaled, rot)
-    local bx = sh.notch and -0.14 or 0.0
-    local by = sh.notch and -0.14 or 0.0
-    local off = Poly.Mat4Translation(bx + (r() - 0.5) * 0.14, by + (r() - 0.5) * 0.12, (r() - 0.5) * 0.14)
-    local res = Poly.TransformPlanes(rotated, off)
-    local check = Poly.BuildPolytope(res)
-    if #check.faces < 6 or Poly.VolumeOf(check) < 0.05 then
-        return scaled
-    end
-    return res
-end
-
-local function crystalInfo(planes)
-    local poly = Poly.BuildPolytope(planes)
-    local vs = Poly.VerticesOf(poly)
-    local cx, cy, cz = 0, 0, 0
-    for _, v in ipairs(vs) do cx, cy, cz = cx + v.x, cy + v.y, cz + v.z end
-    local inv = 1 / max(1, #vs)
-    local center = V(cx * inv, cy * inv, cz * inv)
-    local ext = 0.0
-    for _, v in ipairs(vs) do ext = max(ext, sqrt(v.x * v.x + v.y * v.y + v.z * v.z)) end
-
-    local samples = {}
-    for _, f in ipairs(poly.faces) do
-        local n = planes[f.pid].n
-        local fx, fy, fz = 0, 0, 0
-        for _, v in ipairs(f.verts) do fx, fy, fz = fx + v.x, fy + v.y, fz + v.z end
-        local fc = V(fx / #f.verts, fy / #f.verts, fz / #f.verts)
-        samples[#samples + 1] = { p = fc, n = n }
-        for k = 1, #f.verts, 2 do
-            local v = f.verts[k]
-            samples[#samples + 1] = { p = V(v.x * 0.75 + fc.x * 0.25, v.y * 0.75 + fc.y * 0.25, v.z * 0.75 + fc.z * 0.25), n = n }
-        end
-    end
-    return { poly = poly, vs = vs, c = center, ext = ext, samples = samples, vol = Poly.VolumeOf(poly) }
-end
-
 local function countSolidVoxels(field)
     if not field or not field.d then return 999 end
     local d = field.d
@@ -221,7 +173,7 @@ local function hammerAt(hr)
             if #candPoly.faces >= 6 and candVol >= minVol then
                 S.planes = candPlanes
                 S.gem:SetPlanes(S.planes)
-                S.info = crystalInfo(S.planes)
+                S.info = Rough.CrystalInfo(S.planes)
                 S.sess.chipLoss = (S.sess.chipLoss or 0) + (1 - S.info.vol / max(1e-6, before))
                 Audio.Play("tink")
                 S.sparks:Emit(hr.worldPos, 12, { speed = 2.6, up = 0.4, life = 0.45, dir = hr.worldNormal })
@@ -507,8 +459,8 @@ function M.Enter(data)
     local root = Gfx.scene:CreateChild("StripStage")
     Bench.Setup(root, { cam = { 0, 1.4 * 0.92, -7.8 * 0.92 }, look = { 0, 0.12, 0 }, fov = 40, floorY = -1.55, shadowR = 1.65 })
 
-    local planes = makeCrystal(rough)
-    local info = crystalInfo(planes)
+    local planes = Rough.BuildCrystalPlanes(rough)
+    local info = Rough.CrystalInfo(planes)
     local rockMat = RockMat.Create({ scale = 6.5, bump = 0.28, rough = 0.86, sparkle = 0.45 })
 
     S = {
@@ -596,6 +548,8 @@ function M.Enter(data)
         cloud = 0.22,
         seed = rough.seed,
         planes = planes,
+        phenom = rough.phenom or rough.rare,
+        isRough = true,
         tint = Judge.EffectiveTint(rough.species, rough.phenom or rough.rare),
     })
     gem:SetClarity(rough.clarity, rough.seed, info.ext)

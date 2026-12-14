@@ -230,6 +230,9 @@ function M.Build(parent, data, opts)
                 cloud = data.cloud or 0.0,
                 seed = data.seed or 101,
                 planes = planes,
+                phenom = data.phenom or data.rare,
+                cut = cutKey,
+                isRough = false,
                 tint = Judge.EffectiveTint(data.species or "sapphire", data.phenom or data.rare),
             })
             if data.rare == "galaxy" or data.unique then gem:SetGalaxy(data.seed or 101, 1.0) end
@@ -244,6 +247,9 @@ function M.Build(parent, data, opts)
                 cloud = data.cloud or 0.0,
                 seed = data.seed or 101,
                 planes = planes,
+                phenom = data.phenom or data.rare,
+                cut = cutKey,
+                isRough = false,
                 tint = Judge.EffectiveTint(data.species or "sapphire", data.phenom or data.rare),
             })
             if data.rare == "galaxy" or data.unique then gem:SetGalaxy(data.seed or 101, 1.0) end

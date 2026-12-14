@@ -22,6 +22,8 @@ uniform vec4 u_feather = vec4(0.0, 1.0, 0.0, 0.0);
 uniform vec4 u_feather_c = vec4(0.0, 0.0, 0.0, 0.0);
 uniform vec4 u_edge_col = vec4(1.0, 0.886, 0.69, 1.0);
 uniform vec4 u_glow = vec4(0.0, 0.0, 0.0, 0.0);
+// x = mode (0=none, 1=star, 2=catseye, 3=trapiche, 4=fluorescence), y = strength, z = tintShift, w = boost
+uniform vec4 u_phenom = vec4(0.0, 0.0, 0.0, 0.0);
 
 varying vec3 v_pos;
 varying vec3 v_n;
@@ -255,6 +257,40 @@ void fragment() {
     col = mix(col, env(N, 6.0) * body * 1.6 + col * 0.25, cloud);
     col = mix(col, (env(N, 6.5) * 0.9 + env(reflect(Vd, N), 5.0) * 0.6) * mix(vec3(1.0), body, 0.65), frostAcc * 0.55 * (1.0 - pol));
     col += u_glow.rgb * body;
+    if (u_phenom.x > 0.5 && u_phenom.y > 0.01) {
+        vec3 Lw = normalize(vec3(-0.32, 0.86, -0.40));
+        vec3 L_obj = normalize(vec3(dot(u_rot_x, Lw), dot(u_rot_y, Lw), dot(u_rot_z, Lw)));
+        vec3 V_in = normalize(u_cam_obj - P);
+        vec3 H_obj = normalize(V_in + L_obj);
+        float domeMask = smoothstep(-0.08, 0.25, N.y) * smoothstep(-0.1, 0.35, dot(N, H_obj));
+        vec3 diff = N - H_obj;
+        float d2 = dot(diff.xz, diff.xz);
+        if (u_phenom.x < 1.5) {
+            float r0 = exp(-pow(max(abs(diff.z), 0.0001), 1.35) * 30.0);
+            float r1 = exp(-pow(max(abs(diff.x * 0.8660254 + diff.z * 0.5), 0.0001), 1.35) * 30.0);
+            float r2 = exp(-pow(max(abs(diff.x * 0.8660254 - diff.z * 0.5), 0.0001), 1.35) * 30.0);
+            float core = exp(-d2 * 22.0) * 0.9;
+            float star = (r0 + r1 + r2 + core) * exp(-d2 * 3.0) * domeMask * u_phenom.y;
+            col += mix(vec3(1.0, 0.97, 0.95), body + vec3(0.75), 0.35) * star * 1.45;
+        } else if (u_phenom.x < 2.5) {
+            float slit = exp(-pow(max(abs(diff.x), 0.0001), 1.3) * 38.0) * exp(-diff.z * diff.z * 2.2) * domeMask * u_phenom.y;
+            float silkGlow = exp(-d2 * 4.5) * 0.25 * domeMask * u_phenom.y;
+            col += vec3(1.0, 0.96, 0.80) * (slit * 1.85 + silkGlow);
+        } else if (u_phenom.x < 3.5) {
+            float rad = length(P.xz);
+            vec2 pn = P.xz / max(rad, 0.001);
+            float s0 = 1.0 - smoothstep(0.04, 0.11, abs(pn.y));
+            float s1 = 1.0 - smoothstep(0.04, 0.11, abs(pn.x * 0.8660254 + pn.y * 0.5));
+            float s2 = 1.0 - smoothstep(0.04, 0.11, abs(pn.x * 0.8660254 - pn.y * 0.5));
+            float hexCore = 1.0 - smoothstep(0.10, 0.17, rad);
+            float spokeMask = clamp(max(max(s0, max(s1, s2)) * smoothstep(0.08, 0.15, rad), hexCore), 0.0, 1.0) * u_phenom.y;
+            col += mix(body, vec3(0.16, 0.96, 0.42), 0.55) * (1.0 - spokeMask) * 1.15 * u_phenom.y;
+            col = mix(col, col * vec3(0.04, 0.07, 0.05), spokeMask * 0.92);
+        } else {
+            float fres = pow(1.0 - cosi, 2.2);
+            col += body * vec3(1.18, 1.02, 1.12) * (0.24 + 0.48 * fres) * u_phenom.y;
+        }
+    }
     col *= u_params.w;
 
     float edgeStr = u_params2.z;

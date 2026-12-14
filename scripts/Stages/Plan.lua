@@ -538,6 +538,8 @@ function M.Enter(data)
         cloud = 0.20,
         seed = rough.seed,
         planes = xtal,
+        phenom = rough.phenom or rough.rare,
+        isRough = true,
         tint = Judge.EffectiveTint(rough.species, rough.phenom or rough.rare),
     })
     local vs = Poly.VerticesOf(Poly.BuildPolytope(xtal))

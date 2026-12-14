@@ -6,6 +6,7 @@ local Kit = require("Gui/Kit")
 local Audio = require("Core/Audio")
 local Task = require("Core/Task")
 local Gfx = require("Core/Gfx")
+local Judge = require("Core/Judge")
 local Fx = require("Core/Fx")
 local Gem = require("Gem/Gem")
 local Poly = require("Gem/Poly")
@@ -215,7 +216,17 @@ function M.Enter(data)
     spin.scale = Vector3(GS, GS, GS)
 
     local rough = sess.rough
-    local gem = Gem.new(spin, { species = rough.species, sat = rough.sat, clarity = rough.clarity, seed = rough.seed, planes = planes })
+    local gem = Gem.new(spin, {
+        species = rough.species,
+        sat = rough.sat,
+        clarity = rough.clarity,
+        seed = rough.seed,
+        planes = planes,
+        phenom = rough.phenom or rough.rare,
+        cut = sess.cutId,
+        isRough = false,
+        tint = Judge.EffectiveTint(rough.species, rough.phenom or rough.rare),
+    })
     gem:SetClarity(rough.clarity, rough.seed, 1.0)
     if rough.rare == "galaxy" then gem:SetGalaxy(rough.seed, 1.0) end
     if sess.crackLocal then
