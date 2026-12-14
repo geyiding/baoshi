@@ -13,6 +13,7 @@ local Poly = require("Gem/Poly")
 local Species = require("Data/Species")
 local Rough = require("Gem/Rough")
 local Judge = require("Core/Judge")
+local Economy = require("Core/Economy")
 local Bench = require("Stages/Bench")
 local App = require("App")
 
@@ -108,10 +109,18 @@ local function selectCut(id)
     S.ghostNode = gn
 
     local sp = Species.SPECIES[S.sess.rough.species]
+    local mInfo = f.mInfo or Config.CutMasteryInfo(Store.state, id)
+    local spec = Cuts.CUT_SPECS[id] or Cuts.CUT_SPECS.round
     S.infoCt = string.format("%.2fct", f.ct)
     S.infoYield = string.format("%d%%", math.floor(f.yield * 100 + 0.5))
-    S.infoDia = string.format("%.1fmm", f.s * Config.ROUGH_MM * 2)
-    S.noteLine = CUTS_NOTE[id] or sp.note
+    S.infoRisk = mInfo.riskText or "稳妥"
+    S.infoRiskWarn = mInfo.riskPct > 18
+    S.infoVal = string.format("~%d金", f.estVal or 0)
+    if f.order then
+        S.noteLine = string.format("委托指定 · %s · 赏%d金", f.order.title, f.order.reward or 0)
+    else
+        S.noteLine = (spec and spec.tag) or (CUTS_NOTE[id] or sp.note)
+    end
 end
 
 function M.Build()
@@ -143,17 +152,22 @@ function M.Build()
             local sp = Species.SPECIES[S.sess.rough.species]
             Draw.Text(vg, w * 0.5, 82, string.format("%s · 原晶 %.2fct", sp.name, S.sess.roughCt or 0), 13, C.text2, "c", "m", "serif", "bold", 1)
 
-            -- 三项切工指标
+            -- 四项切工权衡指标（估重 / 保重 / 工艺风险 / 预估身价）
             local cardY = h - 210
-            Draw.PlaqueBox(vg, 18, cardY, w - 36, 58, 10)
-            local colW = (w - 36) / 3
-            local vals = { { S.infoCt or "--", "成品估重" }, { S.infoYield or "--", "保重率" }, { S.infoDia or "--", "腰径" } }
+            Draw.PlaqueBox(vg, 14, cardY, w - 28, 58, 10)
+            local colW = (w - 28) / 4
+            local vals = {
+                { S.infoCt or "--", "估重", C.gold },
+                { S.infoYield or "--", "保重率", C.paper },
+                { S.infoRisk or "--", "工艺风险", S.infoRiskWarn and C.warn or C.jade },
+                { S.infoVal or "--", "预估身价", C.gold },
+            }
             for i, v in ipairs(vals) do
-                local cx = 18 + colW * (i - 0.5)
-                Draw.Text(vg, cx, cardY + 21, v[1], 15, C.gold, "c", "m", "sans", "bold")
-                Draw.Text(vg, cx, cardY + 41, v[2], 11, C.text2, "c", "m", "serif")
+                local cx = 14 + colW * (i - 0.5)
+                Draw.TextFit(vg, cx, cardY + 21, v[1], colW - 8, 13.5, v[3], "c", "m", "sans", "bold")
+                Draw.Text(vg, cx, cardY + 41, v[2], 10.5, C.text2, "c", "m", "serif")
             end
-            Draw.TextFit(vg, w * 0.5, h - 137, S.noteLine or "", w - 40, 12, C.text2, "c", "m", "serif")
+            Draw.TextFit(vg, w * 0.5, h - 137, S.noteLine or "", w - 34, 12, C.text2, "c", "m", "serif")
         end,
         onDown = function(x, y)
             if not S then return end
@@ -265,7 +279,7 @@ function M.Enter(data)
 
     local fits = {}
     local sp = Species.SPECIES[rough.species]
-    local bestId, bestCt = "round", -1
+    local bestId, bestVal = "round", -1
     for _, id in ipairs(CUT_ORDER) do
         local cut = Cuts.NormalizeCut(Cuts.CUTS[id].make())
         local f = fitCut(cut, xtal, (rough.seed + #id * 31) & 0xFFFFFFFF)
@@ -273,12 +287,17 @@ function M.Enter(data)
         f.cut = cut
         f.yield = vol / max(1e-6, sess.xtalVol)
         f.ct = vol * (Config.ROUGH_MM ^ 3) * 1e-3 * sp.density / 0.2
+        f.estVal = Judge.EstimatePlanValue(rough, id, f.ct, sess.crackInside)
+        f.mInfo = Config.CutMasteryInfo(Store.state, id)
+        f.order = Economy.FindOrderForCut(rough.species, id)
         fits[id] = f
-        if f.ct > bestCt then bestCt = f.ct; bestId = id end
+        local rankScore = f.estVal + (f.order and 800 or 0)
+        if rankScore > bestVal then bestVal = rankScore; bestId = id end
     end
 
     for _, id in ipairs(CUT_ORDER) do
-        cutBtns[id]:SetText(id == bestId and (Cuts.CUTS[id].name .. "*") or Cuts.CUTS[id].name)
+        local tag = fits[id].order and "·委" or (id == bestId and "*" or "")
+        cutBtns[id]:SetText(Cuts.CUTS[id].name .. tag)
     end
 
     S = {
@@ -287,9 +306,9 @@ function M.Enter(data)
         spin = spin,
         gem = gem,
         fits = fits,
-        turn = Bench.Turn.new(spin, { mode = "trackball", yaw = 18, pitch = -16, auto = 20.0 }),
+        turn = Bench.Turn.new(spin, { mode = "trackball", yaw = 0, pitch = -14, auto = 0.0 }),
     }
-    selectCut(rough.species == "emerald" and "emerald" or bestId)
+    selectCut(bestId)
     Kit.RefreshChrome()
 end
 

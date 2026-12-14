@@ -1,14 +1,14 @@
--- 展柜主页：3×3 深红木黄铜压条丝绒九格展柜 + 点格特写3D鉴赏与证书交互
+-- 展柜主页：纯 2D 3×3 深红木黄铜丝绒展柜（零常驻 3D，放百件零卡顿） + 点格进入单件 3D 手转鉴赏
 local UI = require("urhox-libs/UI")
 local Theme = require("Gui/Theme")
 local Draw = require("Gui/Draw")
 local Kit = require("Gui/Kit")
+local PieceIcon2D = require("Gui/PieceIcon2D")
 local Store = require("Core/Store")
 local Economy = require("Core/Economy")
 local Audio = require("Core/Audio")
 local Config = require("Config")
 local Gfx = require("Core/Gfx")
-local Tex = require("Core/Tex")
 local Judge = require("Core/Judge")
 local Backpack = require("Gui/Backpack")
 local Bench = require("Stages/Bench")
@@ -18,13 +18,7 @@ local App = require("App")
 local M = {}
 local C = Theme.C
 
-local floor, min, max, sqrt, abs, sin, cos, PI =
-    math.floor, math.min, math.max, math.sqrt, math.abs, math.sin, math.cos, math.pi
-
----@type number[]
-local COLS = { -0.86, 0.0, 0.86 }
----@type number[]
-local ROWS = { 1.12, 0.12, -0.88 }
+local floor, min, max, sqrt = math.floor, math.min, math.max, math.sqrt
 
 ---@type table|nil
 local S = nil
@@ -34,187 +28,6 @@ local page, processBtn, inspectPanel, nameMask, nameInput, shelfBar, shelfLbl
 local certTitleLbl, certSubLbl, certQuoteLbl, certSellBtn, certDeliverBtn, shopTitleLbl, marketDot
 ---@type table[]
 local certFactLabels = {}
-
-local function slotCoords(idx0)
-    local s0 = idx0 % 9
-    local c = (s0 % 3) + 1
-    local r = floor(s0 / 3) + 1
-    return COLS[c], ROWS[r]
-end
-
-local function displayScale(p)
-    if p.kind == "jade" then
-        if p.product == "bangle" then return 0.31
-        elseif p.product == "cabochon" then return 0.23
-        elseif p.product == "seal" then return 0.30
-        elseif p.product == "plaque" then return 0.29
-        else return 0.31 end
-    end
-    if p.mount == "ring" then return 0.285
-    elseif p.mount == "pendant" then return 0.78
-    else return 0.28 end
-end
-
-local function displayLift(p)
-    if p.kind == "jade" then
-        if p.product == "bangle" then return -0.08
-        elseif p.product == "cabochon" then return 0.08
-        else return -0.08 end
-    end
-    if p.mount == "ring" then return -0.10
-    elseif p.mount == "pendant" then return -0.08
-    else return 0.0 end
-end
-
-local function makeBox(parent, w, h, d, x, y, z, mat)
-    local n = parent:CreateChild("CabBox")
-    n.position = Vector3(x, y, z)
-    local cg = n:CreateComponent("CustomGeometry")
-    local hx, hy, hz = w * 0.5, h * 0.5, d * 0.5
-    local uS, vS = max(1, floor(w + 0.5)), max(1, floor(h + 0.5))
-    local faces = {
-        { Vector3(0, 0, -1), Vector3(-hx, -hy, -hz), Vector3(-hx, hy, -hz), Vector3(hx, hy, -hz), Vector3(hx, -hy, -hz), uS, vS },
-        { Vector3(0, 0, 1), Vector3(hx, -hy, hz), Vector3(hx, hy, hz), Vector3(-hx, hy, hz), Vector3(-hx, -hy, hz), uS, vS },
-        { Vector3(-1, 0, 0), Vector3(-hx, -hy, hz), Vector3(-hx, hy, hz), Vector3(-hx, hy, -hz), Vector3(-hx, -hy, -hz), 1, vS },
-        { Vector3(1, 0, 0), Vector3(hx, -hy, -hz), Vector3(hx, hy, -hz), Vector3(hx, hy, hz), Vector3(hx, -hy, hz), 1, vS },
-        { Vector3(0, 1, 0), Vector3(-hx, hy, -hz), Vector3(-hx, hy, hz), Vector3(hx, hy, hz), Vector3(hx, hy, -hz), uS, 1 },
-        { Vector3(0, -1, 0), Vector3(-hx, -hy, hz), Vector3(-hx, -hy, -hz), Vector3(hx, -hy, -hz), Vector3(hx, -hy, hz), uS, 1 },
-    }
-    cg:SetNumGeometries(1)
-    cg:BeginGeometry(0, TRIANGLE_LIST)
-    for _, f in ipairs(faces) do
-        local nrm, a, b, c, dd, uu, vv = f[1], f[2], f[3], f[4], f[5], f[6], f[7]
-        cg:DefineVertex(a); cg:DefineNormal(nrm); cg:DefineTexCoord(Vector2(0, vv))
-        cg:DefineVertex(b); cg:DefineNormal(nrm); cg:DefineTexCoord(Vector2(0, 0))
-        cg:DefineVertex(c); cg:DefineNormal(nrm); cg:DefineTexCoord(Vector2(uu, 0))
-        cg:DefineVertex(a); cg:DefineNormal(nrm); cg:DefineTexCoord(Vector2(0, vv))
-        cg:DefineVertex(c); cg:DefineNormal(nrm); cg:DefineTexCoord(Vector2(uu, 0))
-        cg:DefineVertex(dd); cg:DefineNormal(nrm); cg:DefineTexCoord(Vector2(uu, vv))
-    end
-    cg:Commit()
-    cg:SetMaterial(mat)
-    return n
-end
-
-local function makePedestal(parent, x, y, r, h, mat)
-    local n = parent:CreateChild("Cushion")
-    n.position = Vector3(x, y, 0.0)
-    local cg = n:CreateComponent("CustomGeometry")
-    local segs = 28
-    cg:SetNumGeometries(1)
-    cg:BeginGeometry(0, TRIANGLE_LIST)
-    local up = Vector3(0, 1, 0)
-    local rt = r * 0.90
-    for i = 0, segs - 1 do
-        local a0 = (i / segs) * PI * 2
-        local a1 = ((i + 1) / segs) * PI * 2
-        local c0, s0, c1, s1 = cos(a0), sin(a0), cos(a1), sin(a1)
-        cg:DefineVertex(Vector3(0, h * 0.5, 0)); cg:DefineNormal(up); cg:DefineTexCoord(Vector2(0.5, 0.5))
-        cg:DefineVertex(Vector3(c1 * rt, h * 0.5, s1 * rt)); cg:DefineNormal(up); cg:DefineTexCoord(Vector2(0.5 + c1 * 0.4, 0.5 + s1 * 0.4))
-        cg:DefineVertex(Vector3(c0 * rt, h * 0.5, s0 * rt)); cg:DefineNormal(up); cg:DefineTexCoord(Vector2(0.5 + c0 * 0.4, 0.5 + s0 * 0.4))
-
-        local n0 = Vector3(c0, 0.15, s0).normalized
-        local n1 = Vector3(c1, 0.15, s1).normalized
-        local p0t = Vector3(c0 * rt, h * 0.5, s0 * rt)
-        local p1t = Vector3(c1 * rt, h * 0.5, s1 * rt)
-        local p0b = Vector3(c0 * r, -h * 0.5, s0 * r)
-        local p1b = Vector3(c1 * r, -h * 0.5, s1 * r)
-        cg:DefineVertex(p0b); cg:DefineNormal(n0); cg:DefineTexCoord(Vector2(i / segs, 1))
-        cg:DefineVertex(p1t); cg:DefineNormal(n1); cg:DefineTexCoord(Vector2((i + 1) / segs, 0))
-        cg:DefineVertex(p0t); cg:DefineNormal(n0); cg:DefineTexCoord(Vector2(i / segs, 0))
-        cg:DefineVertex(p0b); cg:DefineNormal(n0); cg:DefineTexCoord(Vector2(i / segs, 1))
-        cg:DefineVertex(p1b); cg:DefineNormal(n1); cg:DefineTexCoord(Vector2((i + 1) / segs, 1))
-        cg:DefineVertex(p1t); cg:DefineNormal(n1); cg:DefineTexCoord(Vector2((i + 1) / segs, 0))
-    end
-    cg:Commit()
-    cg:SetMaterial(mat)
-    return n
-end
-
-local velvetBackTexCache = nil
-local function getVelvetBackTex()
-    if velvetBackTexCache then return velvetBackTexCache end
-    local W, H = 96, 128
-    local img = Gfx.NewImage(W, H)
-    local c = Color(0, 0, 0, 1)
-    for y = 0, H - 1 do
-        local v = (y + 0.5) / H
-        local wy = 1.66 - v * 3.12
-        for x = 0, W - 1 do
-            local u = (x + 0.5) / W
-            local wx = -1.48 + u * 2.96
-            local weave = 1.0 + ((y % 3 == 0) and 0.04 or -0.02)
-            local r, g, b = 0.09 * weave, 0.022 * weave, 0.032 * weave
-            for _, ry in ipairs(ROWS) do
-                for _, cx in ipairs(COLS) do
-                    local dx = (wx - cx) / 0.44
-                    local dy = (wy - (ry + 0.05)) / 0.50
-                    local d2 = dx * dx + dy * dy
-                    if d2 < 1.2 then
-                        local pool = max(0, 1 - sqrt(d2) / 1.05) ^ 1.55
-                        r = r + 0.28 * pool
-                        g = g + 0.14 * pool
-                        b = b + 0.07 * pool
-                    end
-                end
-            end
-            c.r, c.g, c.b, c.a = min(1, r), min(1, g), min(1, b), 1
-            img:SetPixel(x, y, c)
-        end
-    end
-    velvetBackTexCache = Gfx.ImageToTexture(img, nil, true, false)
-    return velvetBackTexCache
-end
-
-local function buildCase(cabRoot)
-    -- 1. 酒红暗纹丝绒背板（带每格顶射暖光晕）
-    local back = cabRoot:CreateChild("VelvetBack")
-    back.position = Vector3(0, 0.12, 0.56)
-    local bcg = back:CreateComponent("CustomGeometry")
-    local hw, hh = 1.48, 1.56
-    bcg:SetNumGeometries(1)
-    bcg:BeginGeometry(0, TRIANGLE_LIST)
-    local bn = Vector3(0, 0, -1)
-    bcg:DefineVertex(Vector3(-hw, -hh, 0)); bcg:DefineNormal(bn); bcg:DefineTexCoord(Vector2(0, 1))
-    bcg:DefineVertex(Vector3(-hw, hh, 0)); bcg:DefineNormal(bn); bcg:DefineTexCoord(Vector2(0, 0))
-    bcg:DefineVertex(Vector3(hw, hh, 0)); bcg:DefineNormal(bn); bcg:DefineTexCoord(Vector2(1, 0))
-    bcg:DefineVertex(Vector3(-hw, -hh, 0)); bcg:DefineNormal(bn); bcg:DefineTexCoord(Vector2(0, 1))
-    bcg:DefineVertex(Vector3(hw, hh, 0)); bcg:DefineNormal(bn); bcg:DefineTexCoord(Vector2(1, 0))
-    bcg:DefineVertex(Vector3(hw, -hh, 0)); bcg:DefineNormal(bn); bcg:DefineTexCoord(Vector2(1, 1))
-    bcg:Commit()
-    bcg:SetMaterial(Gfx.MatTex(getVelvetBackTex(), 0.92, 0.0, { 1.15, 1.05, 1.0 }))
-
-    -- 2. 深红木横梁隔板 + 竖立柱 + 18K 黄铜前缘压条
-    local woodMat = Gfx.MatTex(Tex.Wood("#381d0e"), 0.46, 0.04, { 1.04, 0.94, 0.86 })
-    local brassMat = Gfx.MatMetal({ 0.98, 0.80, 0.42 }, 0.22, { envI = 2.0, cabinet = 1.0 })
-    for _, y in ipairs({ 1.62, 0.62, -0.38, -1.38 }) do
-        makeBox(cabRoot, 2.94, 0.07, 0.90, 0, y, 0.14, woodMat)
-        makeBox(cabRoot, 2.94, 0.024, 0.025, 0, y + 0.026, -0.31, brassMat)
-    end
-    for i, x in ipairs({ -1.45, -0.43, 0.43, 1.45 }) do
-        local thick = (i == 1 or i == 4) and 0.12 or 0.032
-        makeBox(cabRoot, thick, 3.07, 0.90, x, 0.12, 0.14, woodMat)
-    end
-
-    -- 3. 九格酒红丝绒小圆台
-    local cushionMat = Gfx.MatTex(Tex.Velvet("#6e1c2b"), 0.88, 0.0, { 1.05, 1.0, 1.0 })
-    for _, y in ipairs(ROWS) do
-        for _, x in ipairs(COLS) do
-            makePedestal(cabRoot, x, y - 0.45, 0.27, 0.08, cushionMat)
-        end
-    end
-
-    -- 4. 三层格顶暖色点光源（照亮金属切面与宝石）
-    for rIdx, y in ipairs(ROWS) do
-        local ln = cabRoot:CreateChild("ShelfLight" .. rIdx)
-        ln.position = Vector3(0, y + 0.42, -0.78)
-        local pl = ln:CreateComponent("Light")
-        pl.lightType = LIGHT_POINT
-        pl.color = Color(1.0, 0.89, 0.72)
-        pl.brightness = 4.8
-        pl.range = 4.6
-    end
-end
 
 local function refreshHaulAndBadges()
     local n = #(Store.state.haul or {})
@@ -248,18 +61,8 @@ local function normalizePieceSlots()
     end
 end
 
-local function clearCabinetSlots()
-    if not S then return end
-    for _, item in ipairs(S.items or {}) do
-        if item.handle then item.handle:Destroy() end
-        if item.holder then item.holder:Remove() end
-    end
-    S.items = {}
-end
-
 local function rebuildCabinetSlots()
-    if not S or not S.cabinetRoot then return end
-    clearCabinetSlots()
+    if not S then return end
     normalizePieceSlots()
     local ps = Store.state.pieces or {}
     local cap = Config.CabinetCapacity(Store.state)
@@ -272,54 +75,19 @@ local function rebuildCabinetSlots()
 
     local firstSlot = (S.shelfPage - 1) * 9 + 1
     local lastSlot = firstSlot + 8
+    local slotMap = {}
     for _, p in ipairs(ps) do
         local sl = p.slot or 1
         if sl >= firstSlot and sl <= lastSlot then
-            local idx0 = sl - firstSlot
-            local cx, cy = slotCoords(idx0)
-            local holder = S.cabinetRoot:CreateChild("CabSlot_" .. sl)
-            local sc = displayScale(p)
-            local baseY = cy + displayLift(p)
-            holder.position = Vector3(cx, baseY, 0.0)
-            holder.scale = Vector3(sc, sc, sc)
-            local handle = Piece.Build(holder, p, { bounces = 4, steps = 12, hideChain = true, cabinet = 1.0, envI = 2.05 })
-            S.items[#S.items + 1] = {
-                slot = sl,
-                idx0 = idx0,
-                cx = cx,
-                cy = cy,
-                piece = p,
-                holder = holder,
-                handle = handle,
-                phase = idx0 * 0.72,
-            }
+            slotMap[sl - firstSlot] = p
         end
     end
+    S.slotMap = slotMap
 end
 
-local function setCabinetCamera()
-    Gfx.SetBgColor(0.020, 0.014, 0.013)
-    if Gfx.zone then
-        Gfx.zone.ambientColor = Color(0.16, 0.12, 0.10)
-        Gfx.zone.fogStart = 18.0
-        Gfx.zone.fogEnd = 40.0
-    end
-    if Gfx.cameraNode and Gfx.camera then
-        Gfx.cameraNode.position = Vector3(0, 0.14, -9.8)
-        Gfx.cameraNode:LookAt(Vector3(0, 0.08, 0))
-        Gfx.camera.fov = 33.5
-    end
-    if Gfx.keyNode and Gfx.keyLight then
-        Gfx.keyNode.position = Vector3(-2.5, 4.5, -6.5)
-        Gfx.keyNode:LookAt(Vector3(0, 0.1, 0))
-        Gfx.keyLight.brightness = 1.85
-    end
-    if Gfx.rimNode and Gfx.rimLight then
-        Gfx.rimNode.position = Vector3(4.0, 2.5, 5.0)
-        Gfx.rimNode:LookAt(Vector3(0, 0.1, 0))
-        Gfx.rimLight.brightness = 0.85
-    end
-    Gfx.SetBloom(0.50, 1.08, 3.8)
+local function setHome2DBackground()
+    Gfx.Set3DActive(false)
+    Gfx.SetBgColor(0.024, 0.016, 0.014)
 end
 
 local function closeInspect()
@@ -330,8 +98,7 @@ local function closeInspect()
     S.inspectPiece = nil
     S.matchOrderIdx = nil
     if inspectPanel then inspectPanel:SetVisible(false) end
-    if S.cabinetRoot then S.cabinetRoot:SetDeepEnabled(true) end
-    setCabinetCamera()
+    setHome2DBackground()
     rebuildCabinetSlots()
 end
 
@@ -341,7 +108,6 @@ local function openInspect(piece)
     if not info then return end
 
     S.inspectPiece = piece
-    if S.cabinetRoot then S.cabinetRoot:SetDeepEnabled(false) end
     if shelfBar then shelfBar:SetVisible(false) end
 
     if S.inspectHandle then S.inspectHandle:Destroy(); S.inspectHandle = nil end
@@ -351,7 +117,8 @@ local function openInspect(piece)
     Bench.Setup(S.inspectRoot, { cam = { 0, 1.35, -7.8 }, look = { 0, -0.42, 0 }, fov = 36, floor = "leather", floorY = -1.22, shadowR = 1.1 })
     local itemNode = S.inspectRoot:CreateChild("InspectTurn")
     itemNode.position = (piece.kind == "jade" or piece.mount == "pendant") and Vector3(0, 0.34, 0) or Vector3(0, 0.08, 0)
-    S.inspectTurn = Bench.Turn.new(itemNode, { mode = "turntable", yaw = -24, pitch = -14, auto = 14.0, minP = -95, maxP = 95 })
+    -- 取消自转：正面静止进入，玩家可自由拖转细赏
+    S.inspectTurn = Bench.Turn.new(itemNode, { mode = "turntable", yaw = 0, pitch = -12, auto = 0.0, minP = -95, maxP = 95 })
     S.inspectHandle = Piece.Build(itemNode, piece, { bounces = 5, steps = 20 })
 
     certTitleLbl:SetText(info.title .. (info.unique and " · 孤品" or ""))
@@ -435,14 +202,30 @@ function M.Build()
         },
     }
 
-    local mineBtn = Kit.Btn {
-        text = "下矿",
-        variant = "primary",
-        flexGrow = 1.1,
+    local codexBtn = Kit.Btn {
+        text = "图鉴",
+        variant = "secondary",
+        flexGrow = 0.9,
         flexBasis = 0,
         height = 44,
-        paddingHorizontal = 6,
-        onClick = function() App.Goto("mine", {}) end,
+        paddingHorizontal = 4,
+        fontSize = 12.5,
+        onClick = function() App.Goto("codex", {}) end,
+    }
+
+    local compareBtn = Kit.Btn {
+        text = "品相",
+        variant = "secondary",
+        flexGrow = 0.9,
+        flexBasis = 0,
+        height = 44,
+        paddingHorizontal = 4,
+        fontSize = 12.5,
+        onClick = function()
+            local first = Store.state.pieces and Store.state.pieces[1]
+            local sp = (first and first.kind == "jade") and "jade" or (first and first.species) or "sapphire"
+            App.Goto("compare", { species = sp })
+        end,
     }
 
     marketDot = UI.Panel {
@@ -457,32 +240,30 @@ function M.Build()
         variant = "gold",
         width = "100%",
         height = 44,
-        paddingHorizontal = 6,
+        paddingHorizontal = 4,
+        fontSize = 13,
         onClick = function() App.Goto("market", { tab = 1 }) end,
     }
     local marketWrap = UI.Panel {
-        flexGrow = 1.1, flexBasis = 0, position = "relative", overflow = "visible",
+        flexGrow = 1.05, flexBasis = 0, position = "relative", overflow = "visible",
         children = { marketBtn, marketDot },
     }
 
-    local compareBtn = Kit.Btn {
-        text = "品相",
-        variant = "secondary",
-        flexGrow = 0.95,
+    local mineBtn = Kit.Btn {
+        text = "下矿",
+        variant = "primary",
+        flexGrow = 1.05,
         flexBasis = 0,
         height = 44,
-        paddingHorizontal = 6,
-        onClick = function()
-            local first = Store.state.pieces and Store.state.pieces[1]
-            local sp = (first and first.kind == "jade") and "jade" or (first and first.species) or "sapphire"
-            App.Goto("compare", { species = sp })
-        end,
+        paddingHorizontal = 4,
+        fontSize = 13,
+        onClick = function() App.Goto("mine", {}) end,
     }
 
     -- 单件特写鉴赏宣纸证书（下半屏浮动卡，上方保持 3D 拖转区）
     certTitleLbl = UI.Label { text = "藏品", fontSize = 18, fontFamily = "serif", fontWeight = "bold", fontColor = { 28, 20, 14, 255 } }
     certSubLbl = UI.Label { text = "估价", fontSize = 13, fontColor = { 163, 38, 46, 255 }, fontWeight = "bold" }
-    certQuoteLbl = UI.Label { text = "", width = "100%", fontSize = 12, fontColor = { 68, 52, 38, 255 }, whiteSpace = "wrap" }
+    certQuoteLbl = UI.Label { text = "", width = "100%", fontSize = 11.5, fontColor = { 68, 52, 38, 255 }, whiteSpace = "wrap" }
     certFactLabels = {}
     local factCols = {}
     for i = 1, 4 do
@@ -611,29 +392,60 @@ function M.Build()
             local rank = Economy.GetRank(Store.state.fame)
             local cap = Config.CabinetCapacity(Store.state)
             local curN = #(Store.state.pieces or {})
-            Draw.Text(vg, w * 0.5, 68, string.format("第 %d 天 · %s · 展位 %d/%d", Store.state.day or 1, rank.name, curN, cap), 12, C.text2, "c", "m", "serif", "bold", 0.5)
+            local hasShelfNav = shelfBar and shelfBar.props and shelfBar.props.visible
+            Draw.Text(vg, w * 0.5, 64, string.format("第 %d 天 · %s · 展位 %d/%d", Store.state.day or 1, rank.name, curN, cap), 12, C.text2, "c", "m", "serif", "bold", 0.5)
 
-            local byIdx = {}
-            for _, it in ipairs(S.items or {}) do byIdx[it.idx0] = it.piece end
+            local topY = hasShelfNav and 94 or 80
+            local hasHaul = #(Store.state.haul or {}) > 0
+            local botPad = hasHaul and 126 or 78
+            local availH = max(240, h - topY - botPad)
+            local availW = min(w - 18, 412)
+            local cellW = floor(availW / 3)
+            local cellH = min(floor(cellW * 1.16), floor(availH / 3))
+            cellW = min(cellW, floor(cellH * 0.96))
+            local gridW = cellW * 3
+            local gridH = cellH * 3
+            local x0 = floor((w - gridW) * 0.5)
+            local y0 = topY + floor((availH - gridH) * 0.5)
 
-            local maxNameW = w * 0.28
+            -- 红木外框底座
+            Draw.RoundRect(vg, x0 - 4, y0 - 4, gridW + 8, gridH + 8, 8, nvgRGBA(28, 15, 9, 255), nvgRGBA(168, 134, 82, 135), 1.2)
+
+            local boothImg = Draw.GetImage(vg, "Textures/Cabinet/booth_bg.png")
+            local slotRects = {}
+            local slotMap = S.slotMap or {}
             for idx0 = 0, 8 do
-                local cx, cy = slotCoords(idx0)
-                local sx, sy = Kit.WorldToCanvas(Vector3(cx, cy - 0.60, -0.34), w, h)
-                if sx and sy then
-                    local p = byIdx[idx0]
-                    if p then
-                        local g = Judge.GRADES[p.grade or 2] or Judge.GRADES[2]
-                        local badge = p.unique and "孤" or g.seal
-                        local bCol = p.unique and { 246, 214, 140, 255 } or (p.grade >= 3 and { 232, 196, 126, 255 } or { 216, 186, 132, 255 })
-                        local txt = badge .. " " .. (p.name or "藏品")
-                        Draw.TextFit(vg, sx, sy + 1, txt, maxNameW, 10.5, { 10, 6, 4, 210 }, "c", "m", "serif", "bold")
-                        Draw.TextFit(vg, sx, sy, txt, maxNameW, 10.5, bCol, "c", "m", "serif", "bold")
-                    else
-                        Draw.Text(vg, sx, sy, "空", 10, C.text3, "c", "m", "serif")
-                    end
+                local col = idx0 % 3
+                local row = floor(idx0 / 3)
+                local cx = x0 + col * cellW
+                local cy = y0 + row * cellH
+
+                if boothImg and boothImg > 0 and nvgImagePattern then
+                    nvgBeginPath(vg)
+                    nvgRect(vg, cx, cy, cellW, cellH)
+                    nvgFillPaint(vg, nvgImagePattern(vg, cx, cy, cellW, cellH, 0, boothImg, 1.0))
+                    nvgFill(vg)
+                else
+                    Draw.RoundRect(vg, cx + 1, cy + 1, cellW - 2, cellH - 2, 4, nvgRGBA(36, 12, 16, 250))
+                end
+
+                local p = slotMap[idx0]
+                slotRects[idx0 + 1] = { x = cx, y = cy, w = cellW, h = cellH, piece = p }
+
+                if p then
+                    PieceIcon2D.Draw(vg, p, cx + cellW * 0.5, cy + cellH * 0.45, cellW * 0.72, cellH * 0.62)
+                    local g = Judge.GRADES[p.grade or 2] or Judge.GRADES[2]
+                    local badge = p.unique and "孤" or g.seal
+                    local bCol = p.unique and { 248, 218, 144, 255 } or (p.grade >= 3 and { 234, 198, 128, 255 } or { 218, 188, 136, 255 })
+                    local txt = badge .. " " .. (p.name or "藏品")
+                    local ly = cy + cellH - 12
+                    Draw.RoundRect(vg, cx + 4, ly - 8, cellW - 8, 16, 4, nvgRGBA(16, 8, 6, 175))
+                    Draw.TextFit(vg, cx + cellW * 0.5, ly, txt, cellW - 12, 10, bCol, "c", "m", "serif", "bold")
+                else
+                    Draw.Text(vg, cx + cellW * 0.5, cy + cellH - 12, "空", 9.5, C.text3, "c", "m", "serif")
                 end
             end
+            S.slotRects = slotRects
         end,
         onDown = function(x, y)
             if not S then return end
@@ -651,7 +463,7 @@ function M.Build()
                 S.drag = { x = x, y = y }
             end
         end,
-        onUp = function(x, y, w, h)
+        onUp = function(x, y)
             if not S then return end
             if S.inspectPiece then
                 if S.inspectTurn then S.inspectTurn:End() end
@@ -663,23 +475,12 @@ function M.Build()
             if not tp then return end
             if sqrt((x - tp.x) ^ 2 + (y - tp.y) ^ 2) > 16 then return end
 
-            local ray = Kit.ScreenToRay(x, y, w, h)
-            if not ray or abs(ray.direction.z) < 1e-4 then return end
-            local t = -ray.origin.z / ray.direction.z
-            if t <= 0 then return end
-            local wx = ray.origin.x + ray.direction.x * t
-            local wy = ray.origin.y + ray.direction.y * t
-            local best, bestD = nil, 0.48
-            for _, it in ipairs(S.items or {}) do
-                local d = sqrt((wx - it.cx) ^ 2 + (wy - it.cy) ^ 2)
-                if d < bestD then
-                    bestD = d
-                    best = it
+            for _, sr in ipairs(S.slotRects or {}) do
+                if sr.piece and x >= sr.x and x <= sr.x + sr.w and y >= sr.y and y <= sr.y + sr.h then
+                    Audio.Play("click", 0.7)
+                    openInspect(sr.piece)
+                    return
                 end
-            end
-            if best then
-                Audio.Play("click", 0.7)
-                openInspect(best.piece)
             end
         end,
     }
@@ -693,15 +494,15 @@ function M.Build()
             topbar,
             shelfBar,
             UI.Panel {
-                position = "absolute", left = 0, right = 0, bottom = 76,
+                position = "absolute", left = 0, right = 0, bottom = 72,
                 alignItems = "center", pointerEvents = "box-none",
                 children = { processBtn },
             },
             UI.Panel {
-                position = "absolute", left = 12, right = 12, bottom = 20,
+                position = "absolute", left = 12, right = 12, bottom = 18,
                 flexDirection = "row", alignItems = "center", gap = 6,
                 pointerEvents = "box-none",
-                children = { compareBtn, marketWrap, mineBtn },
+                children = { codexBtn, compareBtn, marketWrap, mineBtn },
             },
             inspectPanel,
             nameMask,
@@ -715,12 +516,9 @@ function M.Enter(data)
     data = data or {}
     Economy.EnsureDaily()
     local root = Gfx.scene:CreateChild("CabinetStage")
-    local cabRoot = root:CreateChild("CabinetCase")
-    S = { root = root, cabinetRoot = cabRoot, items = {}, t = 0, shelfPage = 1 }
+    S = { root = root, slotMap = {}, slotRects = {}, shelfPage = 1 }
 
-    setCabinetCamera()
-    buildCase(cabRoot)
-
+    setHome2DBackground()
     if shopTitleLbl then shopTitleLbl:SetText(Store.ShopName() .. "珠宝") end
     rebuildCabinetSlots()
     refreshHaulAndBadges()
@@ -736,17 +534,9 @@ end
 
 function M.Update(dt)
     if not S then return end
-    S.t = S.t + dt
     if S.inspectPiece then
         if S.inspectTurn then S.inspectTurn:Update(dt) end
         if S.inspectHandle then S.inspectHandle:Update() end
-        return
-    end
-    for _, it in ipairs(S.items or {}) do
-        if it.holder then
-            it.holder.rotation = Quaternion(0, sin(S.t * 0.65 + it.phase) * 34.0, 0)
-        end
-        if it.handle then it.handle:Update() end
     end
 end
 
@@ -755,7 +545,6 @@ function M.Exit()
     if inspectPanel then inspectPanel:SetVisible(false) end
     if S then
         if S.inspectHandle then S.inspectHandle:Destroy() end
-        clearCabinetSlots()
         if S.root then S.root:Remove() end
     end
     S = nil

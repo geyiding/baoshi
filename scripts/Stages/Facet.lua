@@ -109,7 +109,8 @@ local function isCrown(t)
 end
 
 local function sweetWidth()
-    return BASE_SWEET * Config.FacetWindow(Store.state)
+    local cutId = (S and S.sess and S.sess.cutId) or "round"
+    return BASE_SWEET * Config.CutMasteryInfo(Store.state, cutId).sweetScale
 end
 
 local function gaugeV(off)
@@ -183,6 +184,21 @@ local function finishFacet()
     for _, p in ipairs(S.base) do
         outPlanes[#outPlanes + 1] = { n = { p.n.x, p.n.y, p.n.z }, d = p.d, tier = p.tier }
     end
+    local errSum, errCnt = 0, 0
+    for _, e in pairs(S.tierErr) do
+        errSum = errSum + abs(e)
+        errCnt = errCnt + 1
+    end
+    local avgErr = errCnt > 0 and (errSum / errCnt) or 0
+    local cutId = sess.cutId or "round"
+    local mInfo = Config.CutMasteryInfo(Store.state, cutId)
+    local craftFlaw = false
+    if avgErr > 0.024 and mInfo.riskPct > 0 then
+        craftFlaw = math.random(100) <= mInfo.riskPct
+    end
+    sess.craftFlaw = craftFlaw
+    local newLv, leveledUp = Store.AddMastery(cutId, 1)
+
     sess.facet = {
         planes = outPlanes,
         tierErr = S.tierErr,
@@ -190,7 +206,13 @@ local function finishFacet()
         mmPerUnit = S.mmPerUnit,
         carat = vol * (S.mmPerUnit ^ 3) * 1e-3 * sp.density / 0.2,
     }
-    S.hintMain = "刻面全部交棱完成"
+    if craftFlaw then
+        S.hintMain = "技艺尚浅带出微崩 · 抛光可掩"
+    elseif leveledUp then
+        S.hintMain = string.format("%s熟练升至 Lv.%d", Cuts.CUTS[cutId].name, newLv)
+    else
+        S.hintMain = "刻面全部交棱完成"
+    end
     Audio.Play("meet")
     Task.Run("facet", function()
         Task.Sleep(0.45)

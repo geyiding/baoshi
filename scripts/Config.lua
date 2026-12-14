@@ -13,10 +13,10 @@ M.CABINET_BASE_CAP = 9
 ---@type table<string, {name:string, max:integer, costs:integer[], descs:string[]}>
 M.UPGRADES = {
     faceting = {
-        name = "八角磨盘",
+        name = "切工技艺",
         max = 3,
         costs = { 800, 1800, 3500 },
-        descs = { "交棱窗口 +35%", "交棱窗口 +70%", "交棱窗口 +110%" },
+        descs = { "熟练+1·甜区+35%·瑕疵-10%", "熟练+2·甜区+70%·瑕疵-18%", "熟练+3·甜区翻倍·近零瑕疵" },
     },
     stripping = {
         name = "精雕台架",
@@ -69,6 +69,49 @@ end
 local FACET_MULT = { 1.0, 1.35, 1.70, 2.10 }
 local STRIP_MULT = { 1.0, 0.75, 0.50, 0.25 }
 local SALE_MULT = { 1.0, 1.10, 1.20, 1.35 }
+
+local MASTERY_XP = { 0, 2, 5, 10 }
+local CUT_BASE = {
+    round    = { diff = 3, sweet = 0.78, risk = 32 },
+    princess = { diff = 2, sweet = 0.90, risk = 18 },
+    oval     = { diff = 2, sweet = 0.95, risk = 14 },
+    emerald  = { diff = 1, sweet = 1.12, risk = 6  },
+}
+
+function M.MasteryLevel(xp)
+    xp = math.floor(tonumber(xp) or 0)
+    local lv = 0
+    for i = 2, #MASTERY_XP do
+        if xp >= MASTERY_XP[i] then lv = i - 1 end
+    end
+    return lv
+end
+
+function M.CutMasteryInfo(st, cutId)
+    local meta = CUT_BASE[cutId] or CUT_BASE.round
+    local xp = st and st.mastery and tonumber(st.mastery[cutId]) or 0
+    local mLv = M.MasteryLevel(xp)
+    local shopLv = math.floor(M.UpgradeLevel(st, "faceting"))
+    local skillLv = mLv + shopLv
+    local deficit = math.max(0, meta.diff - skillLv)
+    local riskPct = math.max(0, math.min(48, meta.risk + deficit * 9 - skillLv * 7))
+    local sweetScale = (FACET_MULT[shopLv + 1] or 2.10) * meta.sweet * (1.0 + mLv * 0.12)
+    local riskText
+    if riskPct <= 6 then riskText = "稳妥"
+    elseif riskPct <= 18 then riskText = string.format("微险 %d%%", riskPct)
+    else riskText = string.format("高险 %d%%", riskPct) end
+    return {
+        xp = xp,
+        masteryLv = mLv,
+        shopLv = shopLv,
+        skillLv = skillLv,
+        difficulty = meta.diff,
+        deficit = deficit,
+        riskPct = riskPct,
+        sweetScale = sweetScale,
+        riskText = riskText,
+    }
+end
 
 function M.FacetWindow(st)
     local lv = math.floor(M.UpgradeLevel(st, "faceting"))

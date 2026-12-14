@@ -106,8 +106,10 @@ local function fillBand(cg, rIn, thick, width, segU, segP, mat)
     cg:SetMaterial(mat)
 end
 
--- 生成圆环体（下托圈 / 瓜子扣 / 链环）
-local function fillTorus(cg, majorR, minorR, segU, segV, mat)
+-- 生成圆环体顶点并追加进现有 CustomGeometry（支持合并吊坠链环 DrawCall）
+local function appendTorus(cg, majorR, minorR, segU, segV, cx, cy, cz, rxDeg, ryDeg, rzDeg)
+    local q = Quaternion(rxDeg or 0, ryDeg or 0, rzDeg or 0)
+    local off = Vector3(cx or 0, cy or 0, cz or 0)
     ---@type Vector3[][]
     local verts = {}
     ---@type Vector3[][]
@@ -120,13 +122,12 @@ local function fillTorus(cg, majorR, minorR, segU, segV, mat)
             local v = (j / segV) * PI * 2
             local cv, sv = cos(v), sin(v)
             local r = majorR + minorR * cv
-            local x, y, z = r * cu, minorR * sv, r * su
-            verts[i][j] = Vector3(x, y, z)
-            norms[i][j] = Vector3(cv * cu, sv, cv * su)
+            local lp = Vector3(r * cu, minorR * sv, r * su)
+            local ln = Vector3(cv * cu, sv, cv * su)
+            verts[i][j] = off + (q * lp)
+            norms[i][j] = q * ln
         end
     end
-    cg:SetNumGeometries(1)
-    cg:BeginGeometry(0, TRIANGLE_LIST)
     for i = 0, segU - 1 do
         for j = 0, segV - 1 do
             local v00, n00 = verts[i][j], norms[i][j]
@@ -151,6 +152,13 @@ local function fillTorus(cg, majorR, minorR, segU, segV, mat)
             end
         end
     end
+end
+
+-- 生成圆环体（下托圈 / 瓜子扣）
+local function fillTorus(cg, majorR, minorR, segU, segV, mat)
+    cg:SetNumGeometries(1)
+    cg:BeginGeometry(0, TRIANGLE_LIST)
+    appendTorus(cg, majorR, minorR, segU, segV, 0, 0, 0, 0, 0, 0)
     cg:Commit()
     cg:SetMaterial(mat)
 end
@@ -329,7 +337,7 @@ function M.Create(parent, opts)
         local rIn, thick, width = 8.6, 1.7, 2.3
         local bandNode = root:CreateChild("Band")
         local bandCg = bandNode:CreateComponent("CustomGeometry")
-        fillBand(bandCg, rIn, thick, width, 64, 4, mat)
+        fillBand(bandCg, rIn, thick, width, 40, 4, mat)
 
         local seatY = rIn + thick + pavD * 0.82 + 0.4
         head.position = Vector3(0, seatY, 0)
@@ -388,18 +396,21 @@ function M.Create(parent, opts)
         fillTorus(jump:CreateComponent("CustomGeometry"), 0.72, 0.24, 20, 6, mat)
 
         if not opts.hideChain then
+            local chainNode = root:CreateChild("ChainBatch")
+            local ccg = chainNode:CreateComponent("CustomGeometry")
+            ccg:SetNumGeometries(1)
+            ccg:BeginGeometry(0, TRIANGLE_LIST)
             for _, side in ipairs({ -1, 1 }) do
                 for i = 1, 22 do
                     local t = i / 22.0
                     local lx = side * sin(t * PI * 0.5) * 14.0
                     local ly = rTop + 3.2 + t * 38.0 - sin(t * PI) * 3.0
                     local lz = 0.2 + t * 4.5
-                    local ln = root:CreateChild("Link")
-                    ln.position = Vector3(lx, ly, lz)
-                    ln.rotation = Quaternion((i % 2) * 90, 0, side * -35)
-                    fillTorus(ln:CreateComponent("CustomGeometry"), 0.50, 0.14, 12, 5, mat)
+                    appendTorus(ccg, 0.50, 0.14, 10, 5, lx, ly, lz, (i % 2) * 90, 0, side * -35)
                 end
             end
+            ccg:Commit()
+            ccg:SetMaterial(mat)
         end
     end
 

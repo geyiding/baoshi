@@ -52,9 +52,27 @@ end
 -- ---------------------------------------------------------------------------
 M.GEM_SPECIES_ORDER = { "amethyst", "aquamarine", "emerald", "ruby", "sapphire", "demantoid", "diamond" }
 M.GEM_CUT_ORDER = { "round", "oval", "emerald", "princess" }
+M.GEM_MOUNT_ORDER = { "ring", "pendant" }
 M.JADE_ZHONG_NAMES = { "豆种", "糯种", "糯冰种", "冰种", "玻璃种" }
 M.JADE_PROD_ORDER = { "bangle", "buckle", "cabochon" }
 M.EXOTIC_STONES = { "tianhuang", "jixue", "hetian" }
+
+local COMPARE_TEX = {
+    amethyst = "Textures/Compare/amethyst.png",
+    aquamarine = "Textures/Compare/aquamarine.png",
+    emerald = "Textures/Compare/emerald.png",
+    ruby = "Textures/Compare/ruby.png",
+    sapphire = "Textures/Compare/sapphire.png",
+    demantoid = "Textures/Compare/demantoid.png",
+    diamond = "Textures/Compare/diamond.png",
+    jade = "Textures/Compare/jade.png",
+    tianhuang = "Textures/Compare/tianhuang.png",
+    jixue = "Textures/Compare/jixue.png",
+    hetian = "Textures/Compare/hetian.png",
+}
+
+local CUT_SHORT = { round = "圆形", oval = "椭圆", emerald = "祖母绿", princess = "公主方" }
+local MOUNT_SHORT = { ring = "戒", pendant = "坠" }
 
 local function zhongBucket(z)
     if z > 0.82 then return 5 end
@@ -77,7 +95,8 @@ function M.CodexKey(piece)
     else
         local sp = piece.species or "sapphire"
         local ct = piece.cut or "round"
-        return string.format("gem:%s:%s", sp, ct)
+        local mt = (piece.mount == "pendant" or piece.kind == "pendant") and "pendant" or "ring"
+        return string.format("gem:%s:%s:%s", sp, ct, mt)
     end
 end
 
@@ -107,56 +126,121 @@ function M.EnsureStarterCodex()
     end
 end
 
-function M.CodexStats()
+-- 按「11种矿石 × 各自可制饰品（共68款）」构造图鉴树
+function M.GetStoneCodexCatalog()
     M.EnsureStarterCodex()
-    local exoticCount = 0
-    for _, sk in ipairs(M.EXOTIC_STONES) do
-        exoticCount = exoticCount + #JadeData.ProductsForStone(sk)
+    local codex = Store.state.codex or {}
+    local stones = {}
+    local totalAll, gotAll = 0, 0
+
+    for _, sk in ipairs(M.GEM_SPECIES_ORDER) do
+        local sp = Species.SPECIES[sk]
+        local items = {}
+        local gotStone = 0
+        for _, ck in ipairs(M.GEM_CUT_ORDER) do
+            for _, mt in ipairs(M.GEM_MOUNT_ORDER) do
+                local key = string.format("gem:%s:%s:%s", sk, ck, mt)
+                local legacyKey = (mt == "ring") and string.format("gem:%s:%s", sk, ck) or nil
+                local g = codex[key] or (legacyKey and codex[legacyKey]) or nil
+                if g ~= nil then gotStone = gotStone + 1 end
+                items[#items + 1] = {
+                    key = key,
+                    title = CUT_SHORT[ck] .. MOUNT_SHORT[mt],
+                    grade = g,
+                    pieceSpec = {
+                        kind = "gem",
+                        species = sk,
+                        cut = ck,
+                        mount = mt,
+                        metal = sk == "diamond" and "platinum" or ((sk == "amethyst" or sk == "aquamarine") and "silver" or "gold"),
+                        sat = 1.0,
+                        grade = g or 3,
+                    },
+                }
+            end
+        end
+        totalAll = totalAll + #items
+        gotAll = gotAll + gotStone
+        stones[#stones + 1] = {
+            id = sk,
+            cat = "gem",
+            name = sp.name,
+            icon = COMPARE_TEX[sk],
+            note = sp.note,
+            craftSummary = string.format("可制 %d 款饰品 · 4切工×2托型", #items),
+            unlocked = gotStone,
+            total = #items,
+            items = items,
+        }
     end
-    local total = #M.GEM_SPECIES_ORDER * #M.GEM_CUT_ORDER + #M.JADE_ZHONG_NAMES * #M.JADE_PROD_ORDER + exoticCount
-    local got = 0
-    for _ in pairs(Store.state.codex or {}) do got = got + 1 end
+
+    for _, sk in ipairs(JadeData.STONE_ORDER) do
+        local stDef = JadeData.STONES[sk]
+        local prods = JadeData.ProductsForStone(sk)
+        local items = {}
+        local gotStone = 0
+        for _, pk in ipairs(prods) do
+            local pName = JadeData.PRODUCTS[pk].name
+            local g = nil
+            if sk == "jade" then
+                for zi = 1, #M.JADE_ZHONG_NAMES do
+                    local k = string.format("jade:%d:%s", zi, pk)
+                    if codex[k] ~= nil and (g == nil or codex[k] > g) then g = codex[k] end
+                end
+            else
+                g = codex[string.format("stone:%s:%s", sk, pk)]
+            end
+            if g ~= nil then gotStone = gotStone + 1 end
+            local defHue = sk == "tianhuang" and "juhuang" or (sk == "jixue" and "dahong" or (sk == "hetian" and "yangzhi" or "green"))
+            items[#items + 1] = {
+                key = sk .. ":" .. pk,
+                title = pName,
+                grade = g,
+                pieceSpec = {
+                    kind = "jade",
+                    stone = sk,
+                    product = pk,
+                    hue = defHue,
+                    zhong = 0.78,
+                    green = 0.80,
+                    grade = g or 3,
+                },
+            }
+        end
+        totalAll = totalAll + #items
+        gotAll = gotAll + gotStone
+        stones[#stones + 1] = {
+            id = sk,
+            cat = "jade",
+            name = stDef.name,
+            icon = COMPARE_TEX[sk],
+            note = stDef.note,
+            craftSummary = string.format("可雕 %d 款器型", #items),
+            unlocked = gotStone,
+            total = #items,
+            items = items,
+        }
+    end
+
+    return stones, gotAll, totalAll
+end
+
+function M.CodexStats()
+    local _, got, total = M.GetStoneCodexCatalog()
     return got, total
 end
 
 function M.GetCodexEntries(cat)
-    M.EnsureStarterCodex()
-    local codex = Store.state.codex or {}
+    local stones = M.GetStoneCodexCatalog()
     local list = {}
-    if cat == "jade" then
-        for zi, zName in ipairs(M.JADE_ZHONG_NAMES) do
-            for _, pk in ipairs(M.JADE_PROD_ORDER) do
-                local key = string.format("jade:%d:%s", zi, pk)
+    for _, st in ipairs(stones) do
+        if (cat == "jade" and st.cat == "jade") or (cat ~= "jade" and st.cat == "gem") then
+            for _, it in ipairs(st.items) do
                 list[#list + 1] = {
-                    key = key,
-                    title = zName .. JadeData.PRODUCTS[pk].name,
-                    sub = JadeData.PRODUCTS[pk].note,
-                    grade = codex[key],
-                }
-            end
-        end
-        for _, sk in ipairs(M.EXOTIC_STONES) do
-            local stDef = JadeData.STONES[sk]
-            for _, pk in ipairs(JadeData.ProductsForStone(sk)) do
-                local key = string.format("stone:%s:%s", sk, pk)
-                list[#list + 1] = {
-                    key = key,
-                    title = stDef.prefix .. JadeData.PRODUCTS[pk].name,
-                    sub = JadeData.PRODUCTS[pk].note,
-                    grade = codex[key],
-                }
-            end
-        end
-    else
-        for _, sk in ipairs(M.GEM_SPECIES_ORDER) do
-            local sp = Species.SPECIES[sk]
-            for _, ck in ipairs(M.GEM_CUT_ORDER) do
-                local key = string.format("gem:%s:%s", sk, ck)
-                list[#list + 1] = {
-                    key = key,
-                    title = sp.name .. Cuts.CUTS[ck].name,
-                    sub = sp.note,
-                    grade = codex[key],
+                    key = it.key,
+                    title = st.name .. it.title,
+                    sub = st.note,
+                    grade = it.grade,
                 }
             end
         end
@@ -202,13 +286,14 @@ local function buildOrder(seed, fame, forceFirst)
         return {
             id = "ord_" .. tostring(seed),
             client = "街口银楼",
-            title = "良品紫水晶银戒",
+            title = "良品圆形紫水晶银戒",
             kind = "gem",
             species = "amethyst",
+            cut = "round",
             mount = "ring",
             metal = "silver",
             minGrade = 2,
-            reward = 1400,
+            reward = 1650,
             fame = 12,
         }
     end
@@ -241,20 +326,22 @@ local function buildOrder(seed, fame, forceFirst)
         local pool = fame >= 60 and { "ruby", "sapphire", "emerald", "diamond" } or { "amethyst", "aquamarine", "emerald", "ruby" }
         local spk = pool[floor(rng() * #pool) + 1]
         local sp = Species.SPECIES[spk]
+        local cutId = M.GEM_CUT_ORDER[floor(rng() * #M.GEM_CUT_ORDER) + 1]
         local metal = (spk == "amethyst" or spk == "aquamarine") and "silver" or (spk == "diamond" and "platinum" or "gold")
         local metalW = metal == "silver" and "银" or (metal == "platinum" and "铂" or "金")
         local mount = rng() < 0.65 and "ring" or "pendant"
         local mountW = mount == "ring" and "戒" or "坠"
         local minG = fame >= 120 and 3 or 2
         local gWord = minG >= 3 and "珍品" or "良品"
-        local reward = floor(sp.price * 2.1 * (minG >= 3 and 1.65 or 1.2) / 50) * 50
-        reward = max(1200, reward)
+        local reward = floor(sp.price * 2.55 * (minG >= 3 and 1.65 or 1.25) / 50) * 50
+        reward = max(1450, reward)
         return {
             id = "ord_" .. tostring(seed),
             client = client,
-            title = gWord .. sp.name .. metalW .. mountW,
+            title = gWord .. (CUT_SHORT[cutId] or "") .. sp.name .. metalW .. mountW,
             kind = "gem",
             species = spk,
+            cut = cutId,
             mount = mount,
             metal = metal,
             minGrade = minG,
@@ -296,10 +383,20 @@ function M.PieceMatchesOrder(piece, ord)
         return (piece.product or "buckle") == ord.product
     else
         if piece.species ~= ord.species then return false end
+        if ord.cut and (piece.cut or "round") ~= ord.cut then return false end
         if ord.mount and piece.mount ~= ord.mount then return false end
         if ord.metal and piece.metal ~= ord.metal then return false end
         return true
     end
+end
+
+function M.FindOrderForCut(species, cutId)
+    for _, ord in ipairs(Store.state.orders or {}) do
+        if ord.kind == "gem" and ord.species == species and (not ord.cut or ord.cut == cutId) then
+            return ord
+        end
+    end
+    return nil
 end
 
 function M.FindMatchingPieces(ord)

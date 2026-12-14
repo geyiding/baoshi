@@ -277,6 +277,30 @@ M.CUTS = {
     princess = { make = M.PrincessCut, name = "公主方", note = "锋利明亮", yieldHint = "保重中" },
 }
 
+-- 真实宝石学博弈与工艺熟练度参数
+M.CUT_SPECS = {
+    round = {
+        priceMul = 1.32, dispBonus = 0.14, colorBonus = 0.04, clarityWeight = 0.90,
+        difficulty = 3, sweetMul = 0.78, baseRisk = 32,
+        tag = "火彩溢价最高 · 极考技艺",
+    },
+    princess = {
+        priceMul = 1.18, dispBonus = 0.08, colorBonus = 0.06, clarityWeight = 1.00,
+        difficulty = 2, sweetMul = 0.90, baseRisk = 18,
+        tag = "四角锋锐高亮 · 中高熟练度佳",
+    },
+    oval = {
+        priceMul = 1.12, dispBonus = 0.04, colorBonus = 0.08, clarityWeight = 0.92,
+        difficulty = 2, sweetMul = 0.95, baseRisk = 14,
+        tag = "显台面显大 · 容瑕均衡",
+    },
+    emerald = {
+        priceMul = 0.92, dispBonus = 0.00, colorBonus = 0.16, clarityWeight = 1.48,
+        difficulty = 1, sweetMul = 1.12, baseRisk = 6,
+        tag = "保重最高 · 净差露瑕 · 极稳妥",
+    },
+}
+
 M.TIER_NAMES = {
     girdle = "腰棱",
     pav_main = "亭部主面",

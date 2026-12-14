@@ -2,6 +2,7 @@
 local Species = require("Data/Species")
 local JadeData = require("Data/JadeData")
 local JadeField = require("Core/JadeField")
+local Cuts = require("Data/Cuts")
 
 local M = {}
 
@@ -99,14 +100,20 @@ local function appraisalGem(rec, s)
             if e < -0.03 then over = over + 1 end
         end
     end
-    if weakest[1] == "cut" and weakest[2] < 0.7 then
+    if rec.craftFlaw then
+        lines[#lines + 1] = "熟练度未臻，交棱处带出些许细崩边。"
+    elseif weakest[1] == "cut" and weakest[2] < 0.7 then
         if under >= over then
             lines[#lines + 1] = "刻面没交上点，光从底下漏走了，台面里一片暗窗。"
         else
             lines[#lines + 1] = "磨过了头，比例走了样，克拉也丢了。"
         end
     elseif weakest[1] == "clarity" and weakest[2] < 0.7 then
-        lines[#lines + 1] = rec.crackInside and "开石时那一锤，在腹中留下了一道白絮。" or "腹中有包体，迎光可见。"
+        if (rec.cut or "round") == "emerald" then
+            lines[#lines + 1] = "祖母绿大台面如同开窗，腹中瑕翳一览无遗。"
+        else
+            lines[#lines + 1] = rec.crackInside and "开石时那一锤，在腹中留下了一道白絮。" or "腹中有包体，迎光可见。"
+        end
     elseif weakest[1] == "color" and weakest[2] < 0.7 then
         if rec.species == "diamond" then
             lines[#lines + 1] = "带了些黄气，不够白。"
@@ -128,8 +135,11 @@ local MULT_LIST = { [0] = 0.06, [1] = 0.25, [2] = 0.7, [3] = 1.25, [4] = 2.3 }
 
 function M.JudgeGem(rec)
     local sp = Species.SPECIES[rec.species]
+    local cutId = rec.cut or "round"
+    local spec = Cuts.CUT_SPECS[cutId] or Cuts.CUT_SPECS.round
     local color = M.ColorScore(rec.species, rec.sat)
-    local clarityEff = min(1.0, (rec.clarity or 0) + (rec.crackInside and 0.38 or 0.0))
+    local rawClarity = (rec.clarity or 0) + (rec.crackInside and 0.38 or 0.0) + (rec.craftFlaw and 0.22 or 0.0)
+    local clarityEff = min(1.0, rawClarity * (spec.clarityWeight or 1.0))
     local clarity = 1.0 - clarityEff
 
     local cutSum, cutCnt = 0.0, 0
@@ -140,6 +150,9 @@ function M.JudgeGem(rec)
         end
     end
     local cut = cutCnt > 0 and (cutSum / cutCnt) or 0.3
+    if rec.craftFlaw then
+        cut = cut * 0.78
+    end
     local polVal = max(0.0, min(1.0, rec.polish or 0.0))
     local polish = polVal ^ 1.6
 
@@ -159,8 +172,11 @@ function M.JudgeGem(rec)
     local carat = rec.carat or 0.0
     local metal = rec.metal and Species.METALS[rec.metal].price or 0
     local mult = MULT_LIST[g]
+    local dispExtra = (sp.disp >= 0.04) and (spec.dispBonus or 0) or 0
+    local colorExtra = (rec.species ~= "diamond" and (rec.sat or 1.0) >= 0.85) and (spec.colorBonus or 0) or 0
+    local cutMul = (spec.priceMul or 1.0) + dispExtra + colorExtra
     local settingFee = (rec.kind and rec.kind ~= "loose") and 120 or 0
-    local value = round((sp.price * (max(0.05, carat) ^ 1.5) * mult * (unique and 3.2 or 1.0) + metal + settingFee) / 10) * 10
+    local value = round((sp.price * (max(0.05, carat) ^ 1.5) * mult * cutMul * (unique and 3.2 or 1.0) + metal + settingFee) / 10) * 10
 
     return {
         q = q,
@@ -178,6 +194,25 @@ function M.JudgeGem(rec)
         },
         text = appraisalGem(rec, { color = color, clarity = clarity, cut = cut, polish = polish, g = g, unique = unique, clarityEff = clarityEff }),
     }
+end
+
+-- 设计切工页用于估算每种切工预期裸石身价（按良好手工交棱基准）
+function M.EstimatePlanValue(rough, cutId, carat, crackInside)
+    if not rough then return 0 end
+    local res = M.JudgeGem({
+        species = rough.species,
+        sat = rough.sat,
+        clarity = rough.clarity,
+        rare = rough.rare,
+        crackInside = crackInside,
+        cut = cutId,
+        carat = carat,
+        polish = 0.94,
+        tierErr = { t = 0.008 },
+        seed = rough.seed or 1,
+        kind = "loose",
+    })
+    return res and res.value or 0
 end
 
 function M.CaratOfGem(volUnits, scale, species)

@@ -14,7 +14,7 @@ local Store = require("Core/Store")
 
 local STAGE_ORDER = {
     "cabinet", "mine", "strip", "plan", "facet", "polish", "setting",
-    "jadecut", "jadeplan", "jadeshape", "reveal", "compare", "market",
+    "jadecut", "jadeplan", "jadeshape", "reveal", "compare", "market", "codex",
 }
 local STAGE_MODULES = {
     cabinet = "Stages/Cabinet",
@@ -30,6 +30,7 @@ local STAGE_MODULES = {
     reveal = "Stages/Reveal",
     compare = "Stages/Compare",
     market = "Stages/Market",
+    codex = "Stages/Codex",
 }
 
 local hostPanel = nil

@@ -35,6 +35,10 @@ function Gem.new(parent, opts)
         highlight = {},
         poly = nil,
         species = "amethyst",
+        _dirty = true,
+        _lq = nil,
+        _lp = nil,
+        _lc = nil,
     }, Gem)
 
     self:SetLook(opts)
@@ -162,11 +166,13 @@ function Gem:SetPlanes(planes, keepPolish)
     Poly.FillCustomGeometry(self.geom, self.poly)
     self.geom:SetMaterial(self.gm.mat)
     self:UploadPlanes()
+    self._dirty = true
     return self.poly
 end
 
 function Gem:UploadPlanes()
     GemMat.UploadPlanes(self.gm, self.planes, self.polish, self.highlight)
+    self._dirty = true
 end
 
 function Gem:SetPolishAll(v)
@@ -214,10 +220,25 @@ function Gem:Volume()
     return self.poly and Poly.VolumeOf(self.poly) or 0.0
 end
 
-function Gem:Update(cameraNode)
+function Gem:Update(cameraNode, force)
     cameraNode = cameraNode or Gfx.cameraNode
-    if not cameraNode then return end
-    local camObj = self.node:WorldToLocal(cameraNode.worldPosition)
+    if not cameraNode or not self.node then return end
+    local rot = self.node.worldRotation
+    local pos = self.node.worldPosition
+    local cpos = cameraNode.worldPosition
+    if not self._dirty and not force and self._lq and self._lp and self._lc then
+        local dr = math.abs(rot.w - self._lq.w) + math.abs(rot.x - self._lq.x) + math.abs(rot.y - self._lq.y) + math.abs(rot.z - self._lq.z)
+        local dp = math.abs(pos.x - self._lp.x) + math.abs(pos.y - self._lp.y) + math.abs(pos.z - self._lp.z)
+        local dc = math.abs(cpos.x - self._lc.x) + math.abs(cpos.y - self._lc.y) + math.abs(cpos.z - self._lc.z)
+        if dr < 1e-5 and dp < 1e-5 and dc < 1e-5 then
+            return
+        end
+    end
+    self._dirty = false
+    self._lq = Quaternion(rot.w, rot.x, rot.y, rot.z)
+    self._lp = Vector3(pos.x, pos.y, pos.z)
+    self._lc = Vector3(cpos.x, cpos.y, cpos.z)
+    local camObj = self.node:WorldToLocal(cpos)
     self.gm.mat:SetShaderParameter("u_cam_obj", Variant(camObj))
     Gfx.WriteNodeRotParams(self.gm.mat, self.node)
 end

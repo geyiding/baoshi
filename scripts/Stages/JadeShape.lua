@@ -427,7 +427,7 @@ function M.Enter(data)
     local wheel = makeGrindWheel(root)
     wheel:SetDeepEnabled(startPhase == "shape")
 
-    local turn = Bench.Turn.new(spin, { mode = "trackball", yaw = 18, pitch = -30, auto = (startPhase == "shape") and 48.0 or 0.0 })
+    local turn = Bench.Turn.new(spin, { mode = "trackball", yaw = 0, pitch = -26, auto = 0.0 })
     local sparks = Fx.Puffs.new(root, { max = 48, size = 0.14, color = { 0.86, 0.96, 1.0 }, additive = true, opacity = 0.9, drag = 2.0, gravity = 1.5 })
 
     S = {

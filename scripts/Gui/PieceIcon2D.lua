@@ -1,0 +1,147 @@
+-- 2D 成品复合图绘制：金属戒托/吊坠 + 切工着色宝石 + 玉石名石器型 + 朱红挂绳（纯 NanoVG 零 3D 开销）
+local Draw = require("Gui/Draw")
+local Species = require("Data/Species")
+local JadeData = require("Data/JadeData")
+
+local M = {}
+
+local min, max, floor = math.min, math.max, math.floor
+
+local CUT_SPRITES = {
+    round    = "Textures/Cabinet/cut_round.png",
+    oval     = "Textures/Cabinet/cut_oval.png",
+    emerald  = "Textures/Cabinet/cut_emerald.png",
+    princess = "Textures/Cabinet/cut_princess.png",
+}
+
+local JADE_SPRITES = {
+    bangle   = "Textures/Cabinet/jade_bangle.png",
+    buckle   = "Textures/Cabinet/jade_buckle.png",
+    cabochon = "Textures/Cabinet/jade_cabochon.png",
+    plaque   = "Textures/Cabinet/jade_plaque.png",
+    seal     = "Textures/Cabinet/jade_seal.png",
+}
+
+local function to255(c, a)
+    return floor(min(1, max(0, c)) * 255 + 0.5)
+end
+
+local function makeTint(rgb, alpha, lift, desat)
+    lift = lift or 0.0
+    desat = desat or 0.0
+    local r = (rgb[1] or 1) * (1 - desat) + desat * 0.6 + lift
+    local g = (rgb[2] or 1) * (1 - desat) + desat * 0.6 + lift
+    local b = (rgb[3] or 1) * (1 - desat) + desat * 0.6 + lift
+    return nvgRGBA(to255(r), to255(g), to255(b), floor((alpha or 1.0) * 255))
+end
+
+local function gemColor(piece, locked)
+    if locked then
+        return nvgRGBA(72, 76, 84, 155)
+    end
+    local sp = Species.SPECIES[piece.species or "sapphire"] or Species.SPECIES.sapphire
+    local t = sp.tint or { 0.3, 0.5, 0.9 }
+    local sat = tonumber(piece.sat) or 1.0
+    if piece.species == "diamond" then
+        return nvgRGBA(246, 250, 255, 255)
+    end
+    -- 在明亮高反差白钻底图上按饱和度柔亮着色，保留火彩棱面层次
+    local mix = min(1.0, max(0.35, sat * 0.78))
+    local r = 1.0 * (1 - mix) + min(1.0, t[1] * 1.18) * mix
+    local g = 1.0 * (1 - mix) + min(1.0, t[2] * 1.18) * mix
+    local b = 1.0 * (1 - mix) + min(1.0, t[3] * 1.18) * mix
+    return nvgRGBA(to255(r), to255(g), to255(b), 255)
+end
+
+local function metalColor(metalKey, locked)
+    if locked then
+        return nvgRGBA(78, 80, 86, 155)
+    end
+    local m = Species.METALS[metalKey or "gold"] or Species.METALS.gold
+    local c = m.color or { 1.0, 0.78, 0.38 }
+    return nvgRGBA(to255(min(1, c[1] * 1.04)), to255(min(1, c[2] * 1.02)), to255(min(1, c[3] * 1.02)), 255)
+end
+
+local function jadeColor(piece, locked)
+    if locked then
+        return nvgRGBA(72, 76, 82, 160)
+    end
+    local hue = piece.hue or "green"
+    local hd = JadeData.HUES[hue]
+    if hue == "none" then
+        return nvgRGBA(236, 240, 236, 245)
+    end
+    local base = hd and hd.col or { 0.14, 0.64, 0.30 }
+    local amt = min(1.0, max(0.25, tonumber(piece.green) or 0.75))
+    -- 柔和染透温润玉色，避免发黑
+    local r = 0.92 * (1 - amt * 0.72) + min(1.0, base[1] * 1.18) * (amt * 0.72)
+    local g = 0.93 * (1 - amt * 0.72) + min(1.0, base[2] * 1.18) * (amt * 0.72)
+    local b = 0.90 * (1 - amt * 0.72) + min(1.0, base[3] * 1.18) * (amt * 0.72)
+    return nvgRGBA(to255(r), to255(g), to255(b), 250)
+end
+
+-- 绘制单件成品 2D 复合图标
+function M.Draw(vg, piece, cx, cy, boxW, boxH, opts)
+    if not vg or not piece then return end
+    opts = opts or {}
+    local locked = opts.locked == true
+    local sz = min(boxW, boxH)
+    local alpha = locked and 0.65 or 1.0
+
+    -- 珍品/孤品淡金背光
+    if not locked and (piece.unique or (piece.grade or 0) >= 3) and nvgRadialGradient then
+        local glowR = sz * 0.56
+        local c0 = piece.unique and nvgRGBA(246, 210, 128, 72) or nvgRGBA(218, 178, 108, 42)
+        local pnt = nvgRadialGradient(vg, cx, cy, glowR * 0.12, glowR, c0, nvgRGBA(246, 210, 128, 0))
+        nvgBeginPath(vg)
+        nvgCircle(vg, cx, cy, glowR)
+        nvgFillPaint(vg, pnt)
+        nvgFill(vg)
+    end
+
+    if piece.kind == "jade" then
+        local prod = piece.product or "buckle"
+        local spr = JADE_SPRITES[prod] or JADE_SPRITES.buckle
+        local jTint = jadeColor(piece, locked)
+
+        if prod == "buckle" or prod == "plaque" then
+            -- 先绘背面微露朱红挂绳，再叠前方玉牌/平安扣
+            Draw.ImageBox(vg, "Textures/Cabinet/silk_cord.png", cx, cy - sz * 0.24, sz * 0.44, sz * 0.50, 0, locked and 0.35 or 0.96, locked and nvgRGBA(88, 72, 74, 140) or nil)
+            local py = cy + sz * 0.08
+            Draw.ImageBox(vg, spr, cx, py, sz * 0.72, sz * 0.72, 0, alpha, jTint)
+        elseif prod == "cabochon" then
+            -- 18K金蛋面戒圈底座 + 玉蛋面
+            local gTint = metalColor("gold", locked)
+            Draw.ImageBox(vg, "Textures/Cabinet/ring_band.png", cx, cy + sz * 0.04, sz * 0.78, sz * 0.78, 0, alpha, gTint)
+            Draw.ImageBox(vg, spr, cx, cy - sz * 0.21, sz * 0.34, sz * 0.40, 0, alpha, jTint)
+        elseif prod == "seal" then
+            Draw.ImageBox(vg, spr, cx, cy + sz * 0.02, sz * 0.72, sz * 0.76, 0, alpha, jTint)
+        else
+            -- 手镯
+            Draw.ImageBox(vg, spr, cx, cy + sz * 0.02, sz * 0.80, sz * 0.80, 0, alpha, jTint)
+        end
+        return
+    end
+
+    -- 宝石首饰：戒托 / 吊坠 + 切工宝石
+    local cutKey = piece.cut or "round"
+    local cutSpr = CUT_SPRITES[cutKey] or CUT_SPRITES.round
+    local mount = piece.mount or piece.kind or "ring"
+    if mount == "gem" then mount = "ring" end
+    local mTint = metalColor(piece.metal or "gold", locked)
+    local gTint = gemColor(piece, locked)
+
+    if mount == "pendant" then
+        Draw.ImageBox(vg, "Textures/Cabinet/pendant_frame.png", cx, cy, sz * 0.82, sz * 0.82, 0, alpha, mTint)
+        local gw = (cutKey == "round" or cutKey == "princess") and sz * 0.34 or sz * 0.30
+        local gh = (cutKey == "round" or cutKey == "princess") and sz * 0.34 or sz * 0.40
+        Draw.ImageBox(vg, cutSpr, cx, cy + sz * 0.13, gw, gh, 0, alpha, gTint)
+    else
+        Draw.ImageBox(vg, "Textures/Cabinet/ring_band.png", cx, cy + sz * 0.04, sz * 0.82, sz * 0.82, 0, alpha, mTint)
+        local gw = (cutKey == "round" or cutKey == "princess") and sz * 0.33 or sz * 0.28
+        local gh = (cutKey == "round" or cutKey == "princess") and sz * 0.33 or sz * 0.36
+        Draw.ImageBox(vg, cutSpr, cx, cy - sz * 0.22, gw, gh, 0, alpha, gTint)
+    end
+end
+
+return M

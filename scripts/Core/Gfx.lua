@@ -158,7 +158,7 @@ function M.Init(opts)
     kl.lightType = LIGHT_DIRECTIONAL
     kl.color = Color(1.0, 0.94, 0.86)
     kl.brightness = 1.6
-    kl.castShadows = true
+    kl.castShadows = false
     M.keyNode, M.keyLight = kn, kl
 
     -- 冷色轮廓辅光
@@ -197,12 +197,45 @@ function M.SetBgColor(r, g, b)
     end
 end
 
+M._3dActive = true
+M._bloomIntensity = 0.42
+
 function M.SetBloom(intensity, threshold, sizeScale)
+    if intensity ~= nil then M._bloomIntensity = intensity end
     if not M.zone or _G.BLOOM_MODE_UE == nil then return end
+    if not M._3dActive then return end
     M.zone.bloomMode = BLOOM_MODE_UE
     if intensity ~= nil then M.zone.bloomUEIntensity = intensity end
     if threshold ~= nil then M.zone.bloomUEThreshold = threshold end
     if sizeScale ~= nil then M.zone.bloomUESizeScale = sizeScale end
+end
+
+local INFRA_NAMES = { Zone = true, MainCamera = true, KeyLight = true, RimLight = true }
+
+function M.Set3DActive(active)
+    local en = (active ~= false)
+    M._3dActive = en
+    if M.keyLight then M.keyLight.enabled = en end
+    if M.rimLight then M.rimLight.enabled = en end
+    if M.zone then
+        if _G.BLOOM_MODE_UE ~= nil then M.zone.bloomMode = BLOOM_MODE_UE end
+        M.zone.bloomUEIntensity = en and (M._bloomIntensity or 0.42) or 0.0
+    end
+    if M.scene then
+        local kids = M.scene:GetChildren()
+        if kids then
+            for i = 1, #kids do
+                local n = kids[i]
+                if n and not INFRA_NAMES[n.name] then
+                    n:SetDeepEnabled(en)
+                end
+            end
+        end
+    end
+end
+
+function M.Is3DActive()
+    return M._3dActive ~= false
 end
 
 function M.ViewNorm()

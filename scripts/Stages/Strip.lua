@@ -249,7 +249,6 @@ local function takeOut()
     S.field.node:SetEnabled(false)
     S.debris:Burst(Vector3(0, 0.2, 0), 18, { speed = 2.4, up = 2.2, scale = 1.0 })
     S.dust:Emit(Vector3(0, 0.2, 0), 18, { speed = 1.0, up = 0.3, life = 1.8 })
-    S.turn.auto = 24.0
     S.gem:SetPolishAll(0.70)
 
     local sp = Species.SPECIES[S.rough.species]

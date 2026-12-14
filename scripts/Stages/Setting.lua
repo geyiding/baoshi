@@ -63,6 +63,7 @@ local function rebuildJewelry()
     })
     S.gem.node.parent = S.jw.seatNode
     S.gem.node.position = Vector3(0, 0, 0)
+    S.gem.node.rotation = Quaternion.IDENTITY
     S.gem.node.scale = Vector3(S.mm, S.mm, S.mm)
     S.jw:SetProngs(0.0)
 
@@ -88,7 +89,6 @@ end
 local function finishSetting()
     if not S or S.phase == "done" then return end
     S.phase = "done"
-    S.turn.auto = 24.0
     Audio.Play("reveal")
 
     local sess = S.sess
@@ -99,6 +99,7 @@ local function finishSetting()
         rare = sess.rough.rare,
         crackInside = sess.crackInside,
         crackSevere = sess.crackSevere,
+        craftFlaw = sess.craftFlaw,
         tierErr = sess.facet.tierErr,
         polish = sess.polish or 0.96,
         carat = sess.facet.carat,
@@ -133,6 +134,7 @@ local function finishSetting()
         polish = sess.polish or 0.96,
         crackInside = sess.crackInside,
         crackSevere = sess.crackSevere,
+        craftFlaw = sess.craftFlaw,
         score = outcome.q,
         grade = outcome.grade,
         price = finalPrice,
@@ -413,7 +415,7 @@ function M.Enter(data)
         mm = mm,
         piece = piece,
         gem = gem,
-        turn = Bench.Turn.new(piece, { mode = "turntable", yaw = -32, pitch = -14, auto = 15.0, minP = -95, maxP = 95 }),
+        turn = Bench.Turn.new(piece, { mode = "turntable", yaw = 0, pitch = -16, auto = 0.0, minP = -95, maxP = 95 }),
         sparks = Fx.Puffs.new(root, { max = 36, size = 0.16, color = { 1.0, 0.88, 0.56 }, additive = true, opacity = 1.0, drag = 1.5 }),
         phase = "choose",
         opt = { kind = (data and data.kind) or "ring", metal = (data and data.metal) or "gold", prongs = 4 },

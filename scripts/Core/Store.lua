@@ -146,6 +146,7 @@ local function freshState()
         haul = {},
         pieces = {},
         upgrades = {},
+        mastery = { round = 0, oval = 0, emerald = 0, princess = 0, jade = 0 },
         orders = {},
         market = {},
         auction = {},
@@ -171,6 +172,14 @@ local function normalizeState(d)
     st.haul = type(d.haul) == "table" and d.haul or {}
     st.pieces = (type(d.pieces) == "table" and #d.pieces > 0) and d.pieces or st.pieces
     st.upgrades = type(d.upgrades) == "table" and d.upgrades or {}
+    local dm = type(d.mastery) == "table" and d.mastery or {}
+    st.mastery = {
+        round = math.max(0, math.floor(tonumber(dm.round) or 0)),
+        oval = math.max(0, math.floor(tonumber(dm.oval) or 0)),
+        emerald = math.max(0, math.floor(tonumber(dm.emerald) or 0)),
+        princess = math.max(0, math.floor(tonumber(dm.princess) or 0)),
+        jade = math.max(0, math.floor(tonumber(dm.jade) or 0)),
+    }
     st.orders = type(d.orders) == "table" and d.orders or {}
     st.market = type(d.market) == "table" and d.market or {}
     st.auction = type(d.auction) == "table" and d.auction or {}
@@ -303,6 +312,7 @@ local function packCloudData()
     }
     local prog = {
         upgrades = st.upgrades,
+        mastery = st.mastery,
         haul = st.haul,
         orders = st.orders,
         market = st.market,
@@ -444,6 +454,7 @@ function M.FetchCloud(cb)
                             trips = cMeta.trips,
                             tripsToday = cMeta.tripsToday,
                             upgrades = cProg and cProg.upgrades,
+                            mastery = cProg and cProg.mastery,
                             haul = cProg and cProg.haul,
                             orders = cProg and cProg.orders,
                             market = cProg and cProg.market,
@@ -613,6 +624,17 @@ end
 function M.FormatTime(sec)
     if not sec or sec <= 0 then return "--" end
     return os.date("%m-%d %H:%M", sec)
+end
+
+function M.AddMastery(key, delta)
+    M.state.mastery = M.state.mastery or {}
+    local prevXp = math.floor(tonumber(M.state.mastery[key]) or 0)
+    local prevLv = Config.MasteryLevel(prevXp)
+    local newXp = prevXp + (delta or 1)
+    M.state.mastery[key] = newXp
+    local newLv = Config.MasteryLevel(newXp)
+    M.MarkDirty()
+    return newLv, newLv > prevLv, newXp
 end
 
 local idSeq = 0

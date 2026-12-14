@@ -3,6 +3,7 @@ local UI = require("urhox-libs/UI")
 local Theme = require("Gui/Theme")
 local Draw = require("Gui/Draw")
 local Kit = require("Gui/Kit")
+local Gfx = require("Core/Gfx")
 local Store = require("Core/Store")
 local Config = require("Config")
 local Pack = require("Core/Pack")
@@ -42,6 +43,10 @@ local function closeModal()
     state.pending = nil
     state.selTarget = nil
     if overlay then overlay:SetVisible(false) end
+    if state.prev3d ~= nil then
+        Gfx.Set3DActive(state.prev3d)
+        state.prev3d = nil
+    end
 end
 
 local function handleDismiss()
@@ -703,6 +708,10 @@ end
 function M.Open(opts)
     opts = opts or {}
     M.EnsureBuilt()
+    if state.prev3d == nil then
+        state.prev3d = Gfx.Is3DActive()
+    end
+    Gfx.Set3DActive(false)
     state.open = true
     state.mode = opts.mode or "cabinet"
     state.pending = opts.pending

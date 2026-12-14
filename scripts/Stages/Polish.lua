@@ -48,7 +48,6 @@ local function finishPolish()
     S.sess.polishArr = pArr
     Audio.Play("sparkle")
     S.hintMain = "镜面生辉"
-    S.turn.auto = 26.0
     Task.Run("polish", function()
         Task.Sleep(0.65)
         if not S then return end
@@ -167,7 +166,6 @@ function M.Build()
             if S.mode == "turn" then S.turn:End() end
             if S.mode == "rub" then
                 Audio.Loop("rub", 0)
-                S.turn.auto = 8.0
             end
             S.downP = nil
             S.mode = nil
@@ -243,7 +241,7 @@ function M.Enter(data)
         spin = spin,
         gem = gem,
         live = live,
-        turn = Bench.Turn.new(spin, { mode = "trackball", yaw = 22, pitch = -30, auto = 8.0 }),
+        turn = Bench.Turn.new(spin, { mode = "trackball", yaw = 0, pitch = -22, auto = 0.0 }),
         powder = Fx.Puffs.new(root, { max = 60, size = 0.11, color = { 0.95, 0.92, 0.88 }, opacity = 0.45, drag = 2.4, gravity = 0.5 }),
         glint = Fx.Puffs.new(root, { max = 40, size = 0.28, color = { 1.0, 0.96, 0.90 }, additive = true, opacity = 1.0, drag = 2.0 }),
         speed = 0,

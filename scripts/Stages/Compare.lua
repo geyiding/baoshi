@@ -389,6 +389,7 @@ end
 
 function M.Enter(data)
     data = data or {}
+    Gfx.Set3DActive(false)
     Gfx.SetBgColor(0.035, 0.028, 0.026)
     S = {
         kind = data.species or "sapphire",

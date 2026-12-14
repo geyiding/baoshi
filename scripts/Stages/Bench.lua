@@ -30,6 +30,7 @@ end
 
 function M.Setup(root, opts)
     opts = opts or {}
+    Gfx.Set3DActive(true)
     local bg = opts.bg or { 0.043, 0.035, 0.031 }
     Gfx.SetBgColor(bg[1], bg[2], bg[3])
     if Gfx.zone then
@@ -165,6 +166,13 @@ function Turn:End()
 end
 
 function Turn:Update(dt)
+    local moving = self.drag
+        or math.abs(self.vy) > 0.02
+        or math.abs(self.vp) > 0.02
+        or math.abs(self.auto) > 1e-4
+    if not moving then
+        return false
+    end
     if not self.drag then
         if self.mode == "turntable" then
             self.yaw = self.yaw + self.vy * dt + self.auto * dt
@@ -180,12 +188,13 @@ function Turn:Update(dt)
             end
         end
         local k = exp(-dt * 4.2)
-        self.vy = self.vy * k
-        self.vp = self.vp * k
+        self.vy = math.abs(self.vy * k) > 0.02 and (self.vy * k) or 0.0
+        self.vp = math.abs(self.vp * k) > 0.02 and (self.vp * k) or 0.0
     end
     if self.node then
         self.node.rotation = self.q
     end
+    return true
 end
 
 M.Turn = Turn

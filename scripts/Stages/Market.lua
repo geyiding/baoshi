@@ -8,7 +8,6 @@ local Economy = require("Core/Economy")
 local JadeData = require("Data/JadeData")
 local Judge = require("Core/Judge")
 local Audio = require("Core/Audio")
-local Bench = require("Stages/Bench")
 local Gfx = require("Core/Gfx")
 local App = require("App")
 
@@ -515,8 +514,8 @@ function M.Build()
 
     -- Tab 5: 图鉴（6项/页，显式上下翻页）
     codexStatLbl = UI.Label { text = "图鉴", fontSize = 13, fontColor = C.gold, fontWeight = "bold" }
-    codexGemBtn = Kit.Btn { text = "宝石(28)", variant = "secondary", flexGrow = 1, height = 34, fontSize = 12, onClick = function() st.codexCat = "gem"; st.codexPage = 1; refreshCodexTab() end }
-    codexJadeBtn = Kit.Btn { text = "名玉(24)", variant = "secondary", flexGrow = 1, height = 34, fontSize = 12, onClick = function() st.codexCat = "jade"; st.codexPage = 1; refreshCodexTab() end }
+    codexGemBtn = Kit.Btn { text = "宝石(56)", variant = "secondary", flexGrow = 1, height = 34, fontSize = 12, onClick = function() st.codexCat = "gem"; st.codexPage = 1; refreshCodexTab() end }
+    codexJadeBtn = Kit.Btn { text = "名玉(12)", variant = "secondary", flexGrow = 1, height = 34, fontSize = 12, onClick = function() st.codexCat = "jade"; st.codexPage = 1; refreshCodexTab() end }
     codexCards = {}
     local codexNodes = {}
     for slot = 1, 6 do
@@ -538,7 +537,13 @@ function M.Build()
     tabPanels[5] = UI.Panel {
         width = "100%", gap = 8, visible = false,
         children = {
-            codexStatLbl,
+            UI.Panel {
+                width = "100%", flexDirection = "row", justifyContent = "space-between", alignItems = "center",
+                children = {
+                    codexStatLbl,
+                    Kit.Btn { text = "全馆图鉴", variant = "gold", height = 32, minWidth = 88, fontSize = 12, paddingHorizontal = 8, onClick = function() App.Goto("codex", {}) end },
+                },
+            },
             UI.Panel { width = "100%", flexDirection = "row", gap = 8, children = { codexGemBtn, codexJadeBtn } },
             UI.Panel { width = "100%", flexDirection = "row", flexWrap = "wrap", gap = 8, justifyContent = "space-between", children = codexNodes },
             UI.Panel { width = "100%", flexDirection = "row", justifyContent = "space-between", alignItems = "center", children = { codexPrevBtn, codexPageLbl, codexNextBtn } },
@@ -617,9 +622,8 @@ end
 
 function M.Enter(data)
     data = data or {}
-    local root = Gfx.scene:CreateChild("MarketStage")
-    Bench.Setup(root, { bg = { 0.043, 0.035, 0.031 }, floor = false })
-    M._root = root
+    Gfx.Set3DActive(false)
+    Gfx.SetBgColor(0.043, 0.035, 0.031)
     pickMask:SetVisible(false)
     Economy.EnsureDaily()
     switchTab(tonumber(data.tab) or 1)
