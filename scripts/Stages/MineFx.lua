@@ -10,6 +10,7 @@ local Pack = require("Core/Pack")
 local Species = require("Data/Species")
 local JadeMat = require("Jade/JadeMat")
 local Field = require("Rock/Field")
+local Audio = require("Core/Audio")
 
 local M = {}
 local C = Theme.C
@@ -198,8 +199,8 @@ function M.BuildNoduleMesh(parent, nd)
     cg:Commit()
 
     local haloRgb = nd.meta and nd.meta.glowRgb or (isJade and { 0.65, 0.88, 0.69 } or { 0.90, 0.79, 0.58 })
-    local halo, haloMat = makeHaloSphere(grp, 0.48, haloRgb)
-    halo.scale = Vector3(sh.ax * 0.48, sh.ay * 0.48, sh.az * 0.48)
+    local halo, haloMat = makeHaloSphere(grp, 0.435, haloRgb)
+    halo.scale = Vector3(sh.ax * 0.435, sh.ay * 0.435, sh.az * 0.435)
     nd.halo = halo
     nd.haloMat = haloMat
     nd.haloRgb = haloRgb
@@ -313,7 +314,7 @@ function M.BuildGoldNugget(parent, pos, seed)
     grp.position = pos
     local mat = Gfx.MatMetal({ 1.0, 0.78, 0.24 }, 0.14, { envI = 2.2 })
     buildFacetedLump(grp, "GoldBody", 0.25, mat, seed, 1.15, 0.86, 0.92)
-    local halo, haloMat = makeHaloSphere(grp, 0.34, { 0.98, 0.80, 0.32 })
+    local halo, haloMat = makeHaloSphere(grp, 0.27, { 0.98, 0.80, 0.32 })
     return { node = grp, halo = halo, haloMat = haloMat, glowRgb = { 0.98, 0.80, 0.32 } }
 end
 
@@ -358,7 +359,7 @@ function M.BuildBlastCrystal(parent, pos, seed)
         local dir = Vector3(cos(ang) * 0.55, sin(ang) * 0.55, -0.75).normalized
         addCrystalTip(grp, dir, dir * 0.06, 0.085, 0.19, 0.32, mat, { (k % 3) * 8, k * 33, 0 })
     end
-    local halo, haloMat = makeHaloSphere(grp, 0.36, { 1.0, 0.44, 0.18 })
+    local halo, haloMat = makeHaloSphere(grp, 0.28, { 1.0, 0.44, 0.18 })
     return { node = grp, halo = halo, haloMat = haloMat, glowRgb = { 1.0, 0.44, 0.18 } }
 end
 
@@ -376,7 +377,7 @@ function M.BuildGeodeCluster(parent, pos, rgb, seed)
         local dir = Vector3(cos(ang) * tilt, sin(ang) * tilt, -0.82).normalized
         addCrystalTip(grp, dir, dir * 0.14, 0.075 + (k % 2) * 0.02, 0.20, 0.34 + (k % 3) * 0.05, cryMat, { 0, k * 29, 0 })
     end
-    local halo, haloMat = makeHaloSphere(grp, 0.46, rgb)
+    local halo, haloMat = makeHaloSphere(grp, 0.36, rgb)
     local seep, seepMat = M.BuildSeepGlow(grp, Vector3(0, 0, 0), 0.42, rgb)
     return {
         node = grp,
@@ -401,7 +402,7 @@ function M.BuildDescentCrack(parent, pos)
         local dir = Vector3(cos(ang) * 0.75, sin(ang) * 0.55, -0.5).normalized
         addCrystalTip(grp, dir, Vector3(cos(ang) * 0.24, sin(ang) * 0.18, -0.08), 0.05, 0.12, 0.20, rimMat, { 0, k * 40, 0 })
     end
-    local halo, haloMat = makeHaloSphere(grp, 0.44, { 0.42, 0.88, 0.60 })
+    local halo, haloMat = makeHaloSphere(grp, 0.34, { 0.42, 0.88, 0.60 })
     return { node = grp, halo = halo, haloMat = haloMat, glowRgb = { 0.42, 0.88, 0.60 } }
 end
 
@@ -667,7 +668,38 @@ function M.NewOverlay()
         flashT = 0,
         flashRgb = { 0.95, 0.80, 0.42 },
         descent = nil,
+        bagFlies = {},
+        diveFlies = {},
+        bagPulse = 0,
+        bagPopChips = {},
+        divePulse = 0,
+        pulseClock = 0,
     }, Overlay)
+end
+
+function Overlay:SpawnBagFly(worldPos, rough, rgb, delay)
+    if not worldPos or not rough then return end
+    Pack.InitRoughShape(rough)
+    local d = delay or 0
+    self.bagFlies[#self.bagFlies + 1] = {
+        pos = Vector3(worldPos.x, worldPos.y, worldPos.z),
+        rough = rough,
+        rgb = rgb or { 1.0, 0.82, 0.42 },
+        t = -d,
+        dur = 0.72,
+        arrived = false,
+    }
+end
+
+function Overlay:SpawnDiveFly(worldPos, rgb)
+    if not worldPos then return end
+    self.diveFlies[#self.diveFlies + 1] = {
+        pos = Vector3(worldPos.x, worldPos.y, worldPos.z),
+        rgb = rgb or { 0.42, 0.88, 0.60 },
+        t = 0,
+        dur = 0.60,
+        arrived = false,
+    }
 end
 
 function Overlay:SpawnFloat(worldPos, text, color, scale)
@@ -677,8 +709,8 @@ function Overlay:SpawnFloat(worldPos, text, color, scale)
     end
     local staggerY = 0
     local n = #self.floats
-    if n > 0 and self.floats[n].t < 0.30 then
-        staggerY = -18
+    if n > 0 and self.floats[n].t < 0.45 then
+        staggerY = -24
     end
     self.floats[#self.floats + 1] = {
         pos = Vector3(worldPos.x, worldPos.y, worldPos.z),
@@ -751,9 +783,72 @@ function Overlay:Update(dt)
             self.descent = nil
         end
     end
+
+    self.pulseClock = (self.pulseClock or 0) + dt
+    self.bagPulse = max(0, (self.bagPulse or 0) - dt * 2.2)
+    self.divePulse = max(0, (self.divePulse or 0) - dt * 1.4)
+
+    for i = #self.bagFlies, 1, -1 do
+        local bf = self.bagFlies[i]
+        bf.t = bf.t + dt
+        if bf.t >= bf.dur and not bf.arrived then
+            bf.arrived = true
+            self.bagPulse = 1.0
+            self.bagPopChips[#self.bagPopChips + 1] = { t = 0, dur = 0.65, label = "+1 入囊" }
+            Audio.Play("sparkle", 0.55)
+            table.remove(self.bagFlies, i)
+        end
+    end
+
+    for i = #self.diveFlies, 1, -1 do
+        local df = self.diveFlies[i]
+        df.t = df.t + dt
+        if df.t >= df.dur and not df.arrived then
+            df.arrived = true
+            self.divePulse = 1.4
+            Audio.Play("sparkle", 0.65)
+            table.remove(self.diveFlies, i)
+        end
+    end
+
+    for i = #self.bagPopChips, 1, -1 do
+        local ch = self.bagPopChips[i]
+        ch.t = ch.t + dt
+        if ch.t >= ch.dur then
+            table.remove(self.bagPopChips, i)
+        end
+    end
 end
 
-function Overlay:Draw(vg, w, h)
+local SPECIAL_TAG_INFO = {
+    gold = { label = "金矿", col = { 238, 206, 128, 255 }, w = 40 },
+    blast = { label = "震岩爆破", col = { 255, 146, 92, 255 }, w = 56 },
+    supply = { label = "+8体力", col = { 112, 224, 168, 255 }, w = 48 },
+    geode = { label = "爆宝晶洞", col = { 255, 224, 136, 255 }, w = 56 },
+    crack = { label = "暗道入口", col = { 112, 232, 176, 255 }, w = 56 },
+}
+
+function Overlay:Draw(vg, w, h, opts)
+    opts = opts or {}
+
+    -- 0. 已露出特殊机关精简标签（让金矿/爆破/体力/晶洞/暗道一眼可辨）
+    if opts.specials then
+        for _, sp in ipairs(opts.specials) do
+            if sp.found and not sp.taken then
+                local info = SPECIAL_TAG_INFO[sp.kind]
+                if info then
+                    local sx, sy = Kit.WorldToCanvas(sp.pos, w, h)
+                    if sx and sy then
+                        local pw, ph = info.w, 17
+                        local px = max(8, min(w - pw - 8, sx - pw * 0.5))
+                        local py = max(58, min(h - 104, sy + 20))
+                        Draw.RoundRect(vg, px, py, pw, ph, 8, nvgRGBA(11, 17, 15, 212), nvgRGBA(223, 193, 134, 135), 0.9)
+                        Draw.TextFit(vg, px + pw * 0.5, py + ph * 0.5, info.label, pw - 8, 10.5, info.col, "c", "m", "serif", "bold")
+                    end
+                end
+            end
+        end
+    end
     -- 1. 绝品大货/晶洞全屏柔和边缘高光微闪
     if self.flashT > 0 and nvgRadialGradient and nvgFillPaint then
         local a = (self.flashT / 0.34) ^ 1.4
@@ -777,7 +872,8 @@ function Overlay:Draw(vg, w, h)
             local alpha = p < 0.14 and (p / 0.14) or (p < 0.58 and 1.0 or (1.0 - (p - 0.58) / 0.42))
             local a255 = floor(255 * max(0, min(1, alpha)))
             local lift = p * 38
-            local tx, ty = sx + f.dx, sy - 14 + (f.dy or 0) - lift
+            local tx = max(68, min(w - 68, sx + f.dx))
+            local ty = sy - 14 + (f.dy or 0) - lift
             Draw.Text(vg, tx + 1, ty + 1.2, f.text, 13.5 * f.scale, { 10, 8, 8, 255 }, "c", "m", "serif", "bold", 0.5, a255)
             Draw.Text(vg, tx, ty, f.text, 13.5 * f.scale, f.color, "c", "m", "serif", "bold", 0.5, a255)
         end
@@ -853,6 +949,125 @@ function Overlay:Draw(vg, w, h)
         if a > 80 then
             Draw.Text(vg, w * 0.5, h * 0.46, string.format("第 %d 层 · %s", ds.floorNum, ds.stratumName), 18, C.gold, "c", "m", "serif", "bold", 1.5, a)
         end
+    end
+
+    -- 5. 矿囊收石弧线飞入特效与抵达脉冲
+    local bagTarget = opts.bagTarget or { x = 60, y = h - 43 }
+    for _, bf in ipairs(self.bagFlies) do
+        if bf.t >= 0 then
+            if not bf.sx then
+                local sx, sy = Kit.WorldToCanvas(bf.pos, w, h)
+                bf.sx = sx or (w * 0.5)
+                bf.sy = sy or (h * 0.45)
+            end
+            local sx, sy = bf.sx, bf.sy
+            local tx, ty = bagTarget.x, bagTarget.y
+            local popEnd = 0.22
+            local px, py, sc
+            if bf.t <= popEnd then
+                local k = bf.t / popEnd
+                local ease = 1.0 - (1.0 - k) * (1.0 - k)
+                px = sx
+                py = sy - 26 * ease
+                sc = 0.55 + (1.26 - 0.55) * ease
+                local rr = 14 + 28 * ease
+                nvgBeginPath(vg)
+                nvgCircle(vg, px, py, rr)
+                nvgStrokeColor(vg, nvgRGBA(242, 212, 138, floor(190 * (1.0 - k))))
+                nvgStrokeWidth(vg, 2.0)
+                nvgStroke(vg)
+            else
+                local u = min(1.0, (bf.t - popEnd) / max(0.05, bf.dur - popEnd))
+                local e = u * u * (3.0 - 2.0 * u)
+                local p0x, p0y = sx, sy - 26
+                local cx = (p0x + tx) * 0.5 + (sx < w * 0.5 and 34 or -34)
+                local cy = min(p0y, ty) - 46
+                local omt = 1.0 - e
+                px = omt * omt * p0x + 2 * omt * e * cx + e * e * tx
+                py = omt * omt * p0y + 2 * omt * e * cy + e * e * ty
+                sc = 1.26 + (0.42 - 1.26) * e
+
+                for tr = 1, 5 do
+                    local tu = max(0, e - tr * 0.055)
+                    local tom = 1.0 - tu
+                    local tpx = tom * tom * p0x + 2 * tom * tu * cx + tu * tu * tx
+                    local tpy = tom * tom * p0y + 2 * tom * tu * cy + tu * tu * ty
+                    nvgBeginPath(vg)
+                    nvgCircle(vg, tpx, tpy, max(2.2, 6.2 - tr * 0.8))
+                    nvgFillColor(vg, nvgRGBA(242, 212, 138, floor(165 * (1.0 - tr * 0.16))))
+                    nvgFill(vg)
+                end
+            end
+
+            local cr = floor(min(255, (bf.rgb[1] or 1) * 255))
+            local cg = floor(min(255, (bf.rgb[2] or 0.8) * 255))
+            local cb = floor(min(255, (bf.rgb[3] or 0.4) * 255))
+            if nvgRadialGradient and nvgFillPaint then
+                local gp = nvgRadialGradient(vg, px, py, 4, 28 * sc, nvgRGBA(cr, cg, cb, 145), nvgRGBA(cr, cg, cb, 0))
+                nvgBeginPath(vg)
+                nvgCircle(vg, px, py, 28 * sc)
+                nvgFillPaint(vg, gp)
+                nvgFill(vg)
+            end
+            local imgSz = 42 * sc
+            local drawn = bf.rough and bf.rough.sprite and Draw.ImageBox(vg, bf.rough.sprite, px, py, imgSz, imgSz, 0, 1.0)
+            if not drawn then
+                nvgBeginPath(vg)
+                nvgCircle(vg, px, py, 14 * sc)
+                nvgFillColor(vg, nvgRGBA(cr, cg, cb, 235))
+                nvgFill(vg)
+            end
+        end
+    end
+
+    if self.bagPulse > 0 and nvgRadialGradient and nvgFillPaint then
+        local bp = self.bagPulse
+        local rad = 34 + 14 * (1.0 - bp)
+        local bgp = nvgRadialGradient(vg, bagTarget.x, bagTarget.y, 4, rad, nvgRGBA(242, 212, 138, floor(95 * bp)), nvgRGBA(242, 212, 138, 0))
+        nvgBeginPath(vg)
+        nvgCircle(vg, bagTarget.x, bagTarget.y, rad)
+        nvgFillPaint(vg, bgp)
+        nvgFill(vg)
+    end
+
+    for _, ch in ipairs(self.bagPopChips) do
+        local p = ch.t / ch.dur
+        local ca = floor(255 * (1.0 - p))
+        Draw.Text(vg, bagTarget.x, h - 76 - p * 26, ch.label, 12.5, C.gold, "c", "m", "serif", "bold", 0.6, ca)
+    end
+
+    -- 6. 暗道光球飞入下潜按钮 + 免费下潜呼吸金绿光晕
+    local diveTarget = opts.diveTarget or { x = w * 0.5, y = h - 43 }
+    for _, df in ipairs(self.diveFlies) do
+        if not df.sx then
+            local sx, sy = Kit.WorldToCanvas(df.pos, w, h)
+            df.sx = sx or (w * 0.5)
+            df.sy = sy or (h * 0.45)
+        end
+        local u = min(1.0, df.t / df.dur)
+        local e = u * u * (3.0 - 2.0 * u)
+        local omt = 1.0 - e
+        local cx = (df.sx + diveTarget.x) * 0.5
+        local cy = min(df.sy, diveTarget.y) - 36
+        local px = omt * omt * df.sx + 2 * omt * e * cx + e * e * diveTarget.x
+        local py = omt * omt * df.sy + 2 * omt * e * cy + e * e * diveTarget.y
+        if nvgRadialGradient and nvgFillPaint then
+            local dp = nvgRadialGradient(vg, px, py, 2, 20, nvgRGBA(112, 232, 176, 230), nvgRGBA(112, 232, 176, 0))
+            nvgBeginPath(vg)
+            nvgCircle(vg, px, py, 20)
+            nvgFillPaint(vg, dp)
+            nvgFill(vg)
+        end
+    end
+
+    if (self.divePulse or 0) > 0 and nvgRadialGradient and nvgFillPaint then
+        local k = min(1.0, self.divePulse)
+        local rad = 52
+        local dgp = nvgRadialGradient(vg, diveTarget.x, diveTarget.y, 6, rad, nvgRGBA(130, 232, 180, floor(85 * k)), nvgRGBA(130, 232, 180, 0))
+        nvgBeginPath(vg)
+        nvgCircle(vg, diveTarget.x, diveTarget.y, rad)
+        nvgFillPaint(vg, dgp)
+        nvgFill(vg)
     end
 end
 

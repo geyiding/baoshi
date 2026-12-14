@@ -306,6 +306,12 @@ function M.ItemAtCell(haul, gx, gy)
     return nil, nil
 end
 
+function M.RoughSprite(r)
+    if not r then return "Textures/Rough/boulder_2x2.png" end
+    M.InitRoughShape(r)
+    return r.sprite or "Textures/Rough/boulder_2x2.png"
+end
+
 function M.NoduleRadius(rough)
     M.InitRoughShape(rough)
     return M.Shape3D(rough.shapeId).rad

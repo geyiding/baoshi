@@ -15,6 +15,8 @@ local Boulder = require("Jade/Boulder")
 local Pick = require("Jade/Pick")
 local Tex = require("Core/Tex")
 local Poly = require("Gem/Poly")
+local JadeField = require("Core/JadeField")
+local Economy = require("Core/Economy")
 local Bench = require("Stages/Bench")
 local App = require("App")
 
@@ -28,7 +30,7 @@ local min, max, floor, sin, cos, sqrt, PI =
 ---@type table|nil
 local S = nil
 ---@type table|nil
-local page, nextBtn
+local page, nextBtn, altBtn
 ---@type table<string, table>
 local toolBtns = {}
 
@@ -63,11 +65,122 @@ local function refreshToolButtons()
     if not S then return end
     for k, btn in pairs(toolBtns) do
         btn:SetStyle({ borderColor = S.tool == k and C.gold or C.line2 })
+        btn:SetVisible(not S.sliced)
     end
     toolBtns.torch:SetText(string.format("打灯(%d)", S.torchLeft))
     toolBtns.torch:SetDisabled(S.torchLeft <= 0 or S.sliced)
     toolBtns.window:SetDisabled(S.sliced)
     toolBtns.saw:SetDisabled(S.sliced)
+
+    if S.sliced then
+        local costRef = max(600, S.rough.costPaid or S.rough.ask or 1200)
+        local hasPartner = S.rough.partner ~= nil
+        local showAlt = hasPartner or S.fromAuction or (S.bestVal or 0) >= costRef * 2.0
+        if altBtn then
+            altBtn:SetVisible(showAlt)
+            altBtn:SetText(hasPartner and "合股分红" or "现场卖料")
+            altBtn:SetDisabled(S.cutting or S.soldOut)
+        end
+        nextBtn:SetVisible(true)
+        nextBtn:SetText(hasPartner and "买断取料" or "去取料")
+        nextBtn:SetDisabled(S.cutting or S.soldOut)
+    elseif S.windowOffer then
+        if altBtn then
+            altBtn:SetVisible(true)
+            altBtn:SetText("卖半明料")
+            altBtn:SetDisabled(S.cutting)
+        end
+        nextBtn:SetVisible(false)
+    else
+        if altBtn then altBtn:SetVisible(false) end
+        nextBtn:SetVisible(true)
+        nextBtn:SetText("去取料")
+        nextBtn:SetDisabled(true)
+    end
+end
+
+---@type string[]
+local WINDOW_BUYERS = { "南市玉器行", "城东藏家", "茶馆古玩客", "街口银楼" }
+
+local function buildWindowOffer(winG)
+    if not S or S.windowOffer then return end
+    local r = S.rough
+    local buyer = WINDOW_BUYERS[1]
+    for _, nm in ipairs(WINDOW_BUYERS) do
+        if nm ~= r.partner then buyer = nm; break end
+    end
+    local idx = ((r.seed or 1) % #WINDOW_BUYERS) + 1
+    local cand = WINDOW_BUYERS[idx]
+    if cand and cand ~= r.partner then buyer = cand end
+
+    local baseRef = max(900, floor(r.costPaid or r.ask or 1400))
+    local phBonus = r.phenom and 0.30 or 0
+    local qWin = (r.zhong or 0.5) * 0.55 + (winG or 0.4) * 0.45 + phBonus
+    local offer = floor(baseRef * (0.95 + qWin * 2.15) / 50) * 50
+    local zw = JadeData.ZhongWord(r.zhong, r.stone)
+    local cw = JadeData.ColorWord(r.hue, winG or 0.4, r.stone)
+    S.windowOffer = {
+        buyer = buyer,
+        offer = offer,
+        winG = winG,
+        desc = zw .. " · " .. cw,
+    }
+    Audio.Play("sparkle", 0.9)
+    refreshToolButtons()
+end
+
+local function sampleWindowCarve(lp)
+    if not S or S.sliced or not lp then return end
+    local gr = JadeField.JadeAt(lp.x, lp.y, lp.z, S.rough.J)
+    S.windowCarves = (S.windowCarves or 0) + 1
+    S.windowGreenSum = (S.windowGreenSum or 0) + gr
+    S.windowGreenMax = max(S.windowGreenMax or 0, gr)
+    if not S.windowOpened and S.windowCarves >= 5 then
+        S.windowOpened = true
+        local avgG = S.windowGreenSum / max(1, S.windowCarves)
+        local winG = max(S.windowGreenMax * 0.65, avgG)
+        buildWindowOffer(winG)
+    end
+end
+
+local function finishQuickSale(grossGold, soldVia)
+    if not S or S.soldOut then return end
+    S.soldOut = true
+    local r = S.rough
+    local isCo = r.partner ~= nil
+    local netGold = isCo and floor(grossGold * 0.5) or floor(grossGold)
+    local costRef = max(1, floor(r.costPaid or r.ask or 1200))
+    local mult = netGold / costRef
+
+    Store.state.money = floor((Store.state.money or 0) + netGold)
+    local fameGain = max(6, floor(mult * 5))
+    Store.state.fame = (Store.state.fame or 0) + fameGain
+    Store.state.stats.sold = (Store.state.stats.sold or 0) + 1
+
+    if Economy.RecordChronicle and (netGold >= 2400 or mult >= 2.5 or r.phenom) then
+        Economy.RecordChronicle({
+            id = "stone_" .. tostring(r.id or Store.NewId()),
+            name = (r.phenom and (JadeData.StoneName(r.stone) .. "明料")) or (JadeData.StoneName(r.stone) .. "玉料"),
+            origin = r.originName or "老坑场口",
+            phenomName = r.phenom,
+            cost = floor(r.costPaid or 0),
+            price = netGold,
+            multiple = mult,
+            day = Store.state.day or 1,
+            soldVia = soldVia,
+            pieceSpec = {
+                kind = "jade", stone = r.stone or "jade", product = "buckle",
+                hue = r.hue or "green", zhong = r.zhong or 0.7, green = 0.72, grade = 3,
+            },
+        }, true)
+    end
+    Store.MarkDirty()
+    Store.Flush()
+    Audio.Play("coin")
+    Audio.Play("stamp")
+    Kit.RefreshChrome()
+    Kit.ShowToast(string.format("%s +%d金", isCo and "合股分红" or soldVia, netGold))
+    App.Goto(S.fromAuction and "public_auction" or "workshop", {})
 end
 
 local function setTorch(on, lp)
@@ -130,6 +243,7 @@ local function performSawCut(x0, y0, x1, y1, w, h)
 
     S.cutting = true
     S.cutLine = nil
+    S.windowOffer = nil
     S.rubbing = false
     S.torching = false
     S.turning = false
@@ -217,7 +331,7 @@ local function performSawCut(x0, y0, x1, y1, w, h)
         for _, v in pairs(S.bests) do
             if v.e and v.e.value > bestVal then bestVal = v.e.value end
         end
-        local ask = S.rough.ask or 1200
+        local ask = max(600, S.rough.costPaid or S.rough.ask or 1200)
         local verdict = "平局收手"
         if bestVal >= ask * 2.2 then
             verdict = "大涨！"
@@ -230,10 +344,10 @@ local function performSawCut(x0, y0, x1, y1, w, h)
         end
         S.verdict = verdict
         S.bestVal = bestVal
+        S.buyoutCost = S.rough.partner and floor(bestVal * 0.36) or 0
         S.sliced = true
         S.cutting = false
         S.hintMain = string.format("%s · 最高可取 %d 金", verdict, floor(bestVal + 0.5))
-        nextBtn:SetDisabled(false)
         refreshToolButtons()
     end)
 end
@@ -267,14 +381,48 @@ function M.Build()
     local bTorch = toolBtn("torch", "打灯(3)", function() S.hintMain = "按住石面打灯看水头" end)
     local bSaw = toolBtn("saw", "切石", function() S.hintMain = "划过原石一刀切开" end)
 
+    altBtn = Kit.Btn {
+        text = "卖半明料",
+        variant = "gold",
+        width = 98,
+        height = 44,
+        paddingHorizontal = 4,
+        fontSize = 12.5,
+        visible = false,
+        onClick = function()
+            if not S or S.cutting or S.soldOut then return end
+            if not S.sliced and S.windowOffer then
+                finishQuickSale(S.windowOffer.offer, "转手半明料")
+            elseif S.sliced then
+                local v = floor((S.bestVal or 1000) * 0.85)
+                finishQuickSale(v, S.rough.partner and "合股分红" or "公盘抢收")
+            end
+        end,
+    }
+
     nextBtn = Kit.Btn {
         text = "去取料",
         variant = "primary",
-        width = 112,
+        width = 104,
         height = 44,
+        paddingHorizontal = 4,
+        fontSize = 13,
         disabled = true,
         onClick = function()
-            if not S or not S.sliced then return end
+            if not S or not S.sliced or S.soldOut then return end
+            if S.rough.partner then
+                local buyout = S.buyoutCost or floor((S.bestVal or 1000) * 0.36)
+                if (Store.state.money or 0) < buyout then
+                    Kit.ShowToast(string.format("买断需 %d 金，金币不足", buyout), true)
+                    return
+                end
+                Store.state.money = Store.state.money - buyout
+                S.rough.costPaid = (S.rough.costPaid or 0) + buyout
+                S.rough.partner = nil
+                Store.MarkDirty()
+                Kit.RefreshChrome()
+                Audio.Play("coin")
+            end
             local fb = S.halfB
             if S.halfA then S.halfA:Destroy(); S.halfA = nil end
             S.halfB = nil
@@ -303,9 +451,20 @@ function M.Build()
                     if v.e and v.e.green then cg = v.e.green; break end
                 end
                 local cw = JadeData.ColorWord(S.rough.hue, cg, S.rough.stone)
-                Draw.PlaqueBox(vg, 26, h - 196, w - 52, 54, 10)
+                Draw.PlaqueBox(vg, 26, h - 196, w - 52, 56, 10)
                 Draw.TextFit(vg, w * 0.5, h - 178, string.format("%s · %s · %s", S.verdict or "", zw, cw), w - 72, 15, C.gold, "c", "m", "serif", "bold", 0.8)
-                Draw.Text(vg, w * 0.5, h - 156, string.format("成品预估最高 %d 金", floor((S.bestVal or 0) + 0.5)), 12, C.paper, "c", "m", "sans", "bold")
+                local subStr = S.rough.partner
+                    and string.format("成品预估 %d金 · 买断伙伴需 %d金", floor((S.bestVal or 0) + 0.5), floor(S.buyoutCost or 0))
+                    or string.format("成品预估最高 %d 金", floor((S.bestVal or 0) + 0.5))
+                Draw.TextFit(vg, w * 0.5, h - 154, subStr, w - 72, 12, C.paper, "c", "m", "sans", "bold")
+            elseif S.windowOffer then
+                local wo = S.windowOffer
+                Draw.PaperCard(vg, 22, h - 208, w - 44, 58, 10)
+                Draw.TextFit(vg, 38, h - 190, "擦窗见料 · " .. wo.desc, w - 76, 12.5, { 48, 32, 20, 255 }, "l", "m", "serif", "bold")
+                local actTip = S.rough.partner
+                    and string.format("%s半明料出价 %d金(五五分成)", wo.buyer, wo.offer)
+                    or string.format("%s出价 %d金 · 可转手或再切一刀", wo.buyer, wo.offer)
+                Draw.TextFit(vg, 38, h - 166, actTip, w - 76, 12, { 156, 34, 42, 255 }, "l", "m", "serif", "bold")
             else
                 Draw.Hint(vg, w * 0.5, h - 150, S.hintMain, nil, false, 1.0)
             end
@@ -354,9 +513,10 @@ function M.Build()
                     S.rubbing = true
                     S.turn.auto = 0
                     local lp = hit.localPos
-                    S.field:Carve(lp.x, lp.y, lp.z, 0.18, 0.85, S.carveSeed)
+                    local rem = S.field:Carve(lp.x, lp.y, lp.z, 0.18, 0.85, S.carveSeed)
                     S.carveSeed = S.carveSeed + 1
                     S.field:RebuildDirty(10)
+                    if rem > 0 then sampleWindowCarve(lp) end
                     Audio.Loop("rub", 0.42)
                     return
                 end
@@ -386,6 +546,7 @@ function M.Build()
                     if rem > 0 then
                         S.carveSeed = S.carveSeed + 1
                         S.field:RebuildDirty(10)
+                        sampleWindowCarve(lp)
                         if S.dust and math.random() < 0.4 then
                             S.dust:Emit(hit.worldPos, 3, { speed = 0.8, up = 0.2, life = 0.8 })
                         end
@@ -444,7 +605,7 @@ function M.Build()
                 flexDirection = "row",
                 gap = 6,
                 pointerEvents = "box-none",
-                children = { bWin, bTorch, bSaw, nextBtn },
+                children = { bWin, bTorch, bSaw, altBtn, nextBtn },
             },
         },
     }
@@ -488,11 +649,20 @@ function M.Enter(data)
         tool = "window",
         torchLeft = 3,
         carveSeed = 1,
+        windowCarves = 0,
+        windowGreenSum = 0,
+        windowGreenMax = 0,
+        windowOpened = false,
+        windowOffer = nil,
+        fromAuction = data.fromAuction == true,
+        soldOut = false,
         sliced = false,
         cutting = false,
         hintMain = "在石皮上摩擦开窗，或切石见真章",
     }
-    nextBtn:SetDisabled(true)
+    if data.qaWindowOffer then
+        buildWindowOffer(tonumber(data.qaWindowOffer) or 0.72)
+    end
     refreshToolButtons()
     Kit.RefreshChrome()
 end

@@ -2,16 +2,18 @@
 local Draw = require("Gui/Draw")
 local Species = require("Data/Species")
 local JadeData = require("Data/JadeData")
+local Judge = require("Core/Judge")
 
 local M = {}
 
-local min, max, floor = math.min, math.max, math.floor
+local min, max, floor, cos, sin, PI = math.min, math.max, math.floor, math.cos, math.sin, math.pi
 
 local CUT_SPRITES = {
     round    = "Textures/Cabinet/cut_round.png",
     oval     = "Textures/Cabinet/cut_oval.png",
     emerald  = "Textures/Cabinet/cut_emerald.png",
     princess = "Textures/Cabinet/cut_princess.png",
+    cabochon = "Textures/Cabinet/jade_cabochon.png",
 }
 
 local JADE_SPRITES = {
@@ -39,10 +41,9 @@ local function gemColor(piece, locked)
     if locked then
         return nvgRGBA(72, 76, 84, 155)
     end
-    local sp = Species.SPECIES[piece.species or "sapphire"] or Species.SPECIES.sapphire
-    local t = sp.tint or { 0.3, 0.5, 0.9 }
+    local t = Judge.EffectiveTint(piece.species or "sapphire", piece.phenom or piece.rare)
     local sat = tonumber(piece.sat) or 1.0
-    if piece.species == "diamond" then
+    if piece.species == "diamond" and not (piece.phenom and Judge.PhenomInfo(piece.phenom) and Judge.PhenomInfo(piece.phenom).tint) then
         return nvgRGBA(246, 250, 255, 255)
     end
     -- 在明亮高反差白钻底图上按饱和度柔亮着色，保留火彩棱面层次
@@ -120,6 +121,15 @@ function M.Draw(vg, piece, cx, cy, boxW, boxH, opts)
             -- 手镯
             Draw.ImageBox(vg, spr, cx, cy + sz * 0.02, sz * 0.80, sz * 0.80, 0, alpha, jTint)
         end
+        if not locked and (piece.phenom == "spring_color" or piece.phenom == "tricolor") then
+            local pnt = nvgRadialGradient and nvgRadialGradient(vg, cx + sz * 0.12, cy - sz * 0.06, 2, sz * 0.22, nvgRGBA(168, 122, 232, 130), nvgRGBA(168, 122, 232, 0))
+            if pnt then
+                nvgBeginPath(vg)
+                nvgCircle(vg, cx + sz * 0.12, cy - sz * 0.06, sz * 0.22)
+                nvgFillPaint(vg, pnt)
+                nvgFill(vg)
+            end
+        end
         return
     end
 
@@ -131,16 +141,45 @@ function M.Draw(vg, piece, cx, cy, boxW, boxH, opts)
     local mTint = metalColor(piece.metal or "gold", locked)
     local gTint = gemColor(piece, locked)
 
+    local gcx, gcy, gsz = cx, cy, sz * 0.34
     if mount == "pendant" then
         Draw.ImageBox(vg, "Textures/Cabinet/pendant_frame.png", cx, cy, sz * 0.82, sz * 0.82, 0, alpha, mTint)
         local gw = (cutKey == "round" or cutKey == "princess") and sz * 0.34 or sz * 0.30
         local gh = (cutKey == "round" or cutKey == "princess") and sz * 0.34 or sz * 0.40
-        Draw.ImageBox(vg, cutSpr, cx, cy + sz * 0.13, gw, gh, 0, alpha, gTint)
+        gcy = cy + sz * 0.13
+        gsz = gw
+        Draw.ImageBox(vg, cutSpr, gcx, gcy, gw, gh, 0, alpha, gTint)
     else
         Draw.ImageBox(vg, "Textures/Cabinet/ring_band.png", cx, cy + sz * 0.04, sz * 0.82, sz * 0.82, 0, alpha, mTint)
         local gw = (cutKey == "round" or cutKey == "princess") and sz * 0.33 or sz * 0.28
         local gh = (cutKey == "round" or cutKey == "princess") and sz * 0.33 or sz * 0.36
-        Draw.ImageBox(vg, cutSpr, cx, cy - sz * 0.22, gw, gh, 0, alpha, gTint)
+        gcy = cy - sz * 0.22
+        gsz = gw
+        Draw.ImageBox(vg, cutSpr, gcx, gcy, gw, gh, 0, alpha, gTint)
+    end
+
+    -- 光学异象叠加（星光六射 / 猫眼线 / 达碧兹星轮）
+    if not locked then
+        local ph = piece.phenom or piece.rare
+        if (ph == "star" and cutKey == "cabochon") or ph == "trapiche" then
+            local r = gsz * 0.42
+            for ray = 0, 2 do
+                local a = ray * PI / 3.0
+                nvgBeginPath(vg)
+                nvgMoveTo(vg, gcx - cos(a) * r, gcy - sin(a) * r)
+                nvgLineTo(vg, gcx + cos(a) * r, gcy + sin(a) * r)
+                nvgStrokeColor(vg, ph == "trapiche" and nvgRGBA(12, 48, 28, 200) or nvgRGBA(255, 252, 240, 225))
+                nvgStrokeWidth(vg, 1.4)
+                nvgStroke(vg)
+            end
+        elseif ph == "catseye" and cutKey == "cabochon" then
+            nvgBeginPath(vg)
+            nvgMoveTo(vg, gcx, gcy - gsz * 0.44)
+            nvgLineTo(vg, gcx, gcy + gsz * 0.44)
+            nvgStrokeColor(vg, nvgRGBA(255, 250, 225, 240))
+            nvgStrokeWidth(vg, 2.0)
+            nvgStroke(vg)
+        end
     end
 end
 

@@ -270,14 +270,52 @@ function M.PrincessCut(o)
     }
 end
 
+function M.CabochonCut(o)
+    o = o or {}
+    local p = {
+        girdle = o.girdle or 0.06,
+        scaleZ = o.scaleZ or 0.78,
+    }
+    local planes = {}
+    local R, g = 1.0, p.girdle
+    planes[#planes + 1] = { n = V(0, -1, 0), d = g, tier = "girdle" }
+    for i = 0, 15 do
+        local a = (i / 16) * PI * 2.0
+        planes[#planes + 1] = { n = V(cos(a), 0, sin(a)), d = R, tier = "girdle" }
+    end
+    local th1 = rad(54)
+    local d1 = sin(th1) * R + cos(th1) * g
+    for i = 0, 15 do
+        local a = (i / 16) * PI * 2.0
+        planes[#planes + 1] = { n = V(sin(th1) * cos(a), cos(th1), sin(th1) * sin(a)), d = d1, tier = "dome_low" }
+    end
+    local th2 = rad(28)
+    local d2 = sin(th2) * 0.62 + cos(th2) * 0.44
+    for i = 0, 11 do
+        local a = (i / 12) * PI * 2.0
+        planes[#planes + 1] = { n = V(sin(th2) * cos(a), cos(th2), sin(th2) * sin(a)), d = d2, tier = "dome_mid" }
+    end
+    planes[#planes + 1] = { n = V(0, 1, 0), d = 0.62, tier = "dome_top" }
+
+    local m = Poly.MatScale(1.0, 1.0, p.scaleZ)
+    return {
+        id = "cabochon",
+        name = "高拱素面",
+        planes = Poly.TransformPlanes(planes, m),
+        params = p,
+        tiers = { "girdle", "dome_low", "dome_mid", "dome_top" },
+    }
+end
+
 M.CUTS = {
     round = { make = M.RoundBrilliant, name = "圆形明亮", note = "火彩最盛", yieldHint = "损耗大" },
     oval = { make = M.OvalBrilliant, name = "椭圆", note = "显大", yieldHint = "损耗中" },
     emerald = { make = M.EmeraldCut, name = "祖母绿", note = "显色显净", yieldHint = "保重高" },
     princess = { make = M.PrincessCut, name = "公主方", note = "锋利明亮", yieldHint = "保重中" },
+    cabochon = { make = M.CabochonCut, name = "高拱素面", note = "激星光猫眼", yieldHint = "保重极高" },
 }
 
--- 真实宝石学博弈与工艺熟练度参数
+-- 真实宝石学权衡与工艺熟练度参数
 M.CUT_SPECS = {
     round = {
         priceMul = 1.32, dispBonus = 0.14, colorBonus = 0.04, clarityWeight = 0.90,
@@ -299,6 +337,11 @@ M.CUT_SPECS = {
         difficulty = 1, sweetMul = 1.12, baseRisk = 6,
         tag = "保重最高 · 净差露瑕 · 极稳妥",
     },
+    cabochon = {
+        priceMul = 0.88, dispBonus = 0.00, colorBonus = 0.14, clarityWeight = 0.62,
+        difficulty = 1, sweetMul = 1.18, baseRisk = 4,
+        tag = "素面保重 · 激星光猫眼",
+    },
 }
 
 M.TIER_NAMES = {
@@ -315,6 +358,9 @@ M.TIER_NAMES = {
     crown1 = "冠部一级",
     crown2 = "冠部二级",
     crown3 = "冠部三级",
+    dome_low = "下弧面",
+    dome_mid = "上弧面",
+    dome_top = "穹顶",
 }
 
 function M.NormalizeCut(cut)

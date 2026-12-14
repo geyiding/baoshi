@@ -177,6 +177,7 @@ function M.EvalPick(rough, fieldB, kind, mat, fast)
         green = green,
         cotton = st.cotton,
         cracked = cracked,
+        phenom = rough.phenom,
         polish = 1.0,
         shape = 1.0,
         product = kind,

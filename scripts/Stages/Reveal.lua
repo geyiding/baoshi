@@ -20,7 +20,9 @@ local min, max, floor = math.min, math.max, math.floor
 ---@type table|nil
 local S = nil
 ---@type table|nil
-local page, sellBtn, collectBtn, actionRow, prevPieceBtn, nextPieceBtn, navRow
+local page, sellBtn, collectBtn, vipBtn, nameBtn, actionRow, prevPieceBtn, nextPieceBtn, navRow
+---@type table|nil
+local nameMask, nameInput
 
 local function splitQuote(txt, maxChars)
     if not txt or txt == "" then return {} end
@@ -40,6 +42,18 @@ local function splitQuote(txt, maxChars)
     return lines
 end
 
+local function refreshPieceButtons()
+    if not S or not S.piece then return end
+    local p = S.piece
+    local isTop = (p.grade or 0) >= 3 or p.unique == true or p.phenomName ~= nil
+    local multi = #(S.pieces or {}) > 1
+    if vipBtn then vipBtn:SetVisible(isTop) end
+    if nameBtn then
+        nameBtn:SetVisible(isTop)
+        nameBtn:SetStyle({ top = multi and 100 or 56 })
+    end
+end
+
 local function showPieceIndex(idx)
     if not S or #S.pieces == 0 then return end
     idx = ((idx - 1) % #S.pieces) + 1
@@ -51,6 +65,7 @@ local function showPieceIndex(idx)
         S.handle = Piece.Build(S.holder, S.piece, { bounces = 5, steps = 20 })
         S.handle:SetLight(1.0)
     end
+    refreshPieceButtons()
 end
 
 function M.Build()
@@ -97,7 +112,10 @@ function M.Build()
         text = "收入展柜",
         variant = "gold",
         flexGrow = 1,
+        flexBasis = 0,
         height = 46,
+        paddingHorizontal = 4,
+        fontSize = 13,
         onClick = function()
             if not S or not S.pieces or #S.pieces == 0 then return end
             local cap = Config.CabinetCapacity(Store.state)
@@ -123,14 +141,35 @@ function M.Build()
         end,
     }
 
+    vipBtn = Kit.Btn {
+        text = "包厢抢拍",
+        variant = "jade",
+        flexGrow = 1,
+        flexBasis = 0,
+        height = 46,
+        paddingHorizontal = 4,
+        fontSize = 13,
+        visible = false,
+        onClick = function()
+            if not S or not S.piece then return end
+            App.Goto("market", { vipPiece = S.piece })
+        end,
+    }
+
     sellBtn = Kit.Btn {
         text = "售出",
         variant = "primary",
         flexGrow = 1,
+        flexBasis = 0,
         height = 46,
+        paddingHorizontal = 4,
+        fontSize = 13,
         onClick = function()
             if not S or not S.pieces or #S.pieces == 0 then return end
             local price = floor(S.totalPrice or 0)
+            for _, p in ipairs(S.pieces) do
+                Economy.RecordPieceSold(p, floor(p.price or 0), "直接售出")
+            end
             Store.state.money = Store.state.money + price
             Store.state.stats.sold = (Store.state.stats.sold or 0) + #S.pieces
             Store.MarkDirty()
@@ -142,15 +181,93 @@ function M.Build()
         end,
     }
 
+    nameBtn = Kit.Btn {
+        text = "题名入谱",
+        variant = "gold",
+        position = "absolute",
+        right = 18,
+        top = 56,
+        width = 84,
+        height = 32,
+        paddingHorizontal = 4,
+        fontSize = 12,
+        visible = false,
+        onClick = function()
+            if not S or not S.piece or not nameMask then return end
+            if nameInput then nameInput:SetText(S.piece.name or "") end
+            nameMask:SetVisible(true)
+        end,
+    }
+
+    local function applyCustomName(txt)
+        if not S or not S.piece then return end
+        local clean = (txt or ""):gsub("^%s+", ""):gsub("%s+$", "")
+        if clean ~= "" then
+            S.piece.name = clean
+            if S.cert then S.cert.title = clean end
+        end
+        Economy.RecordPieceSold(S.piece, floor(S.piece.price or 0), "神料定名")
+        Store.Flush()
+        if nameMask then nameMask:SetVisible(false) end
+        Audio.Play("stamp")
+        Kit.ShowToast("已题名：" .. (S.piece.name or ""))
+    end
+
+    nameInput = UI.TextField {
+        width = "100%", height = 40, placeholder = "输入传世雅名",
+        fontSize = 14, textColor = C.paper,
+        backgroundColor = { 16, 12, 10, 240 }, borderColor = C.line2, borderWidth = 1, borderRadius = 8,
+    }
+    local nameSealCanvas = Kit.Canvas {
+        position = "relative", width = "100%", height = 82, pointerEvents = "none",
+        onDraw = function(vg, _, _, cw, ch)
+            if not S or not S.cert then return end
+            Draw.Seal(vg, cw * 0.5, ch * 0.5, 48, S.cert.seal or "孤", 240)
+        end,
+    }
+    nameMask = UI.Panel {
+        id = "revealNameMask",
+        position = "absolute", left = 0, top = 0, width = "100%", height = "100%",
+        backgroundColor = { 0, 0, 0, 180 },
+        justifyContent = "center", alignItems = "center",
+        visible = false, zIndex = 65, pointerEvents = "auto",
+        children = {
+            Kit.SkinPanel {
+                skin = "modal",
+                width = "90%", maxWidth = 396, padding = 20, gap = 10,
+                children = {
+                    UI.Label { text = "为传世神料题名", fontSize = 16, fontFamily = "serif", fontWeight = "bold", fontColor = C.gold, alignSelf = "center" },
+                    nameSealCanvas,
+                    nameInput,
+                    UI.Panel {
+                        width = "100%", flexDirection = "row", gap = 6,
+                        children = {
+                            Kit.Btn { text = "翠影凝霜", variant = "secondary", flexGrow = 1, height = 34, fontSize = 11.5, onClick = function() if nameInput then nameInput:SetText("翠影凝霜") end end },
+                            Kit.Btn { text = "龙脉天成", variant = "secondary", flexGrow = 1, height = 34, fontSize = 11.5, onClick = function() if nameInput then nameInput:SetText("龙脉天成") end end },
+                            Kit.Btn { text = "星河传世", variant = "secondary", flexGrow = 1, height = 34, fontSize = 11.5, onClick = function() if nameInput then nameInput:SetText("星河传世") end end },
+                        },
+                    },
+                    UI.Panel {
+                        width = "100%", flexDirection = "row", gap = 8,
+                        children = {
+                            Kit.Btn { text = "取消", variant = "secondary", flexGrow = 1, onClick = function() nameMask:SetVisible(false) end },
+                            Kit.Btn { text = "落款定名", variant = "gold", flexGrow = 1, onClick = function() applyCustomName(nameInput and nameInput:GetText()) end },
+                        },
+                    },
+                },
+            },
+        },
+    }
+
     actionRow = UI.Panel {
         position = "absolute",
-        left = 16,
-        right = 16,
+        left = 14,
+        right = 14,
         bottom = 24,
         flexDirection = "row",
-        gap = 10,
+        gap = 8,
         visible = false,
-        children = { collectBtn, sellBtn },
+        children = { collectBtn, vipBtn, sellBtn },
     }
 
     local canvas = Kit.Canvas {
@@ -203,7 +320,19 @@ function M.Build()
 
             local cap = Config.CabinetCapacity(Store.state)
             local curN = #(Store.state.pieces or {})
-            Draw.Text(vg, cx + 18, cy + ch - 20, string.format("展柜 %d / %d · 可拖动鉴赏", curN, cap), 11, { 120, 100, 82, 255 }, "l", "m", "serif")
+            local footLine
+            if cert.originName then
+                local cost = floor(cert.costPaid or 0)
+                if cost > 0 then
+                    local mult = math.floor((cert.price / cost) * 10 + 0.5) / 10
+                    footLine = string.format("%s · 本%d→%d金(%.1f倍)", cert.originName, cost, floor(cert.price), mult)
+                else
+                    footLine = string.format("%s · 亲挖直出 · 展柜 %d/%d", cert.originName, curN, cap)
+                end
+            else
+                footLine = string.format("展柜 %d / %d · 可拖动鉴赏", curN, cap)
+            end
+            Draw.TextFit(vg, cx + 18, cy + ch - 20, footLine, cw - 36, 11, { 120, 100, 82, 255 }, "l", "m", "serif")
 
             -- 朱砂印章落款
             if S.t >= 0.42 then
@@ -234,7 +363,7 @@ function M.Build()
         height = "100%",
         visible = false,
         pointerEvents = "box-none",
-        children = { canvas, topbar, navRow, actionRow },
+        children = { canvas, topbar, navRow, nameBtn, actionRow, nameMask },
     }
     M.page = page
     return page
@@ -315,8 +444,10 @@ function M.Enter(data)
 
     local multi = #pieces > 1
     if navRow then navRow:SetVisible(multi) end
-    collectBtn:SetText(multi and string.format("全收入柜(%d)", #pieces) or "收入展柜")
-    sellBtn:SetText(string.format("%s+%d金", multi and "全售出" or "售出 ", floor(totalPrice)))
+    if nameMask then nameMask:SetVisible(false) end
+    collectBtn:SetText(multi and "全部入柜" or "收入展柜")
+    sellBtn:SetText(multi and "全部售出" or "直接售出")
+    refreshPieceButtons()
     actionRow:SetVisible(false)
     Audio.Play("reveal")
     Kit.RefreshChrome()
@@ -352,6 +483,7 @@ function M.Update(dt)
 end
 
 function M.Exit()
+    if nameMask then nameMask:SetVisible(false) end
     if S then
         if S.handle then S.handle:Destroy() end
         if S.root then S.root:Remove() end

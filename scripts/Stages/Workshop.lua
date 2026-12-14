@@ -173,7 +173,7 @@ function M.Build()
         flexBasis = 0,
         height = 46,
         fontSize = 13.5,
-        onClick = function() App.Goto("mine", {}) end,
+        onClick = function() App.Goto("minemap", {}) end,
     }
 
     -- 老坑料盘弹窗（每日 3 块毛料）

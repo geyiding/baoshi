@@ -14,6 +14,7 @@ local min, max, floor, sin, abs =
     math.min, math.max, math.floor, math.sin, math.abs
 
 local holder = nil
+local activeDistrict = "local_pit"
 local baseSeed = ((os.time() * 97 + math.random(1, 999)) % 99999)
 ---@type table<integer, table>
 local cache = {}     -- [floorNum] = job
@@ -53,11 +54,12 @@ local function destroyJob(job)
     if job.floorRoot then job.floorRoot:Remove(); job.floorRoot = nil end
 end
 
-local function createJob(floorNum, rareBonus)
+local function createJob(floorNum, rareBonus, districtId)
     local h = ensureHolder()
     if not h then return nil end
 
-    local st = MineData.GetStratum(floorNum)
+    local dId = districtId or activeDistrict or "local_pit"
+    local st = MineData.GetStratum(floorNum, dId)
     local seed = (baseSeed + floorNum * 313) % 1000
     local floorRoot = h:CreateChild("Floor" .. tostring(floorNum))
     floorRoot:SetDeepEnabled(false)
@@ -108,7 +110,7 @@ local function createJob(floorNum, rareBonus)
         end
         if pos then
             local rs = ((baseSeed * 31 + floorNum * 1301 + i * 7919) % 99991) + 1
-            local rough = MineData.MakeFloorRough(rs, floorNum, rareBonus)
+            local rough = MineData.MakeFloorRough(rs, floorNum, rareBonus, { districtId = dId })
             local nr = Pack.NoduleRadius(rough)
             local meta = MineData.ClassifyRough(rough)
             nodules[#nodules + 1] = {
@@ -141,6 +143,7 @@ local function createJob(floorNum, rareBonus)
             built = MineFx.BuildDescentCrack(floorRoot, pos)
         end
         if not built then return end
+        if built.node then built.node:SetDeepEnabled(false) end
         specials[#specials + 1] = {
             kind = kind,
             pos = pos,
@@ -167,7 +170,7 @@ local function createJob(floorNum, rareBonus)
     if floorNum == 3 or math.random() < st.geodeChance then
         local gPos = tryPlace(-1.05, 1.05, -1.3, 1.5, 0.44, 0.28, 0.54, 0.26, true)
         if gPos then
-            local gSample = MineData.MakeFloorRough(baseSeed + floorNum * 991, floorNum + 1, rareBonus, { minTier = 2 })
+            local gSample = MineData.MakeFloorRough(baseSeed + floorNum * 991, floorNum + 1, rareBonus, { minTier = 2, districtId = dId })
             addSpecial("geode", 0.44, gPos, { glowRgb = MineData.RoughGlowRgb(gSample) })
         end
     end
@@ -176,6 +179,7 @@ local function createJob(floorNum, rareBonus)
     end
     local cX = (math.random() < 0.5 and -1 or 1) * (0.45 + math.random() * 0.65)
     addSpecial("crack", 0.36, tryPlace(cX - 0.35, cX + 0.35, -2.0, -0.7, 0.36, 0.20, 0.36, 0.22, true), {})
+    floorRoot:SetDeepEnabled(false)
 
     local veinSources = {}
     for _, nd in ipairs(nodules) do
@@ -293,6 +297,13 @@ function M.EnsureAhead(fromFloor)
     end
 end
 
+function M.SetDistrict(districtId)
+    local dId = districtId or "local_pit"
+    if dId == activeDistrict then return end
+    activeDistrict = dId
+    M.ResetForNextTrip()
+end
+
 function M.ResetForNextTrip()
     for _, job in pairs(cache) do
         destroyJob(job)
@@ -322,7 +333,7 @@ function M.Tick(_)
     local job = cache[f]
     if not job then
         local rb = Config.MineRareBonus(Store.state)
-        job = createJob(f, rb)
+        job = createJob(f, rb, activeDistrict)
         if not job then return end
         cache[f] = job
         return
@@ -332,7 +343,10 @@ function M.Tick(_)
     end
 end
 
-function M.TakeFloor(floorNum, targetParent, rareBonus)
+function M.TakeFloor(floorNum, targetParent, rareBonus, districtId)
+    if districtId and districtId ~= activeDistrict then
+        M.SetDistrict(districtId)
+    end
     local job = cache[floorNum]
     cache[floorNum] = nil
     for i = #queue, 1, -1 do
@@ -341,7 +355,7 @@ function M.TakeFloor(floorNum, targetParent, rareBonus)
         end
     end
     if not job then
-        job = createJob(floorNum, rareBonus or 0)
+        job = createJob(floorNum, rareBonus or 0, activeDistrict)
     end
     while job and job.phase ~= "ready" do
         stepJob(job, 18, 9999)

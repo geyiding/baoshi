@@ -23,8 +23,36 @@ M.GRADES = {
 }
 
 M.PHENOMENA = {
-    galaxy = { name = "星河", note = "体内悬着一河金星，转动时明灭" },
+    -- 宝石天然异象
+    galaxy       = { name = "星河", mult = 3.0, note = "体内金星流转，明灭如河" },
+    pigeon_blood = { name = "鸽血红", mult = 3.4, tint = { 0.96, 0.03, 0.11 }, note = "赤血荧光炽烈，红宝极境" },
+    cornflower   = { name = "矢车菊蓝", mult = 3.2, tint = { 0.14, 0.34, 0.98 }, note = "丝绒皇家蓝调，沉静高贵" },
+    paraiba      = { name = "帕拉伊巴", mult = 3.8, tint = { 0.06, 0.88, 0.94 }, note = "霓虹电光蓝绿，稀世艳彩" },
+    star         = { name = "六射星光", mult = 4.0, needCut = "cabochon", note = "高拱素面聚出六射星芒" },
+    catseye      = { name = "灵动猫眼", mult = 3.8, needCut = "cabochon", note = "素面弧顶现灵动眼线" },
+    trapiche     = { name = "达碧兹", mult = 3.8, note = "六辐天然星轮，世间奇观" },
+    fancy_pink   = { name = "艳彩粉钻", mult = 4.6, tint = { 0.98, 0.42, 0.66 }, note = "岩筒奇珍粉钻，火彩如霞" },
+    fancy_blue   = { name = "深海蓝钻", mult = 4.8, tint = { 0.28, 0.56, 0.98 }, note = "深渊蓝钻异象，孤品难求" },
+    -- 翡翠名石异象
+    dragon_stone   = { name = "龙石种", mult = 3.8, note = "寒光起荧似龙鳞，无棉无裂" },
+    imperial_green = { name = "帝王绿", mult = 3.0, note = "满色正阳浓绿，灯下起荧" },
+    spring_color   = { name = "春带彩", mult = 2.6, note = "紫春翠彩双色共生" },
+    tricolor       = { name = "福禄寿", mult = 3.4, note = "红绿紫三彩齐聚，万中无一" },
+    snow_cotton    = { name = "木那雪花", mult = 2.5, note = "点点雪花绵浮，意境清绝" },
+    sky_blue       = { name = "天空蓝", mult = 2.7, note = "冰晴蓝水通透，澄澈如空" },
 }
+
+function M.PhenomInfo(key)
+    if not key or key == "" then return nil end
+    return M.PHENOMENA[key]
+end
+
+function M.EffectiveTint(species, phenom)
+    local ph = phenom and M.PHENOMENA[phenom]
+    if ph and ph.tint then return ph.tint end
+    local sp = Species.SPECIES[species or "sapphire"]
+    return (sp and sp.tint) or { 0.3, 0.5, 0.9 }
+end
 
 function M.ColorScore(species, sat)
     if species == "diamond" then
@@ -76,8 +104,15 @@ end
 
 local function appraisalGem(rec, s)
     local sp = Species.SPECIES[rec.species]
+    local ph = s.phenomInfo
+    if s.phenomRuined and ph then
+        return "刻面切碎丝绢，" .. ph.name .. "尽失"
+    end
+    if s.phenomActive and ph then
+        return ph.note .. "，世间罕见"
+    end
     if s.unique then
-        return M.PHENOMENA[rec.rare].note .. "。这块" .. sp.name .. "，世上只此一颗。"
+        return "色光极绝，这块" .. sp.name .. "难得一见。"
     end
     local lines = {}
     local dims = {
@@ -168,7 +203,28 @@ function M.JudgeGem(rec)
     elseif q >= 0.38 then g = 1
     else g = 0 end
 
-    local unique = (rec.rare ~= nil and g >= 3) and true or false
+    local phenomKey = rec.phenom or rec.rare
+    local ph = phenomKey and M.PHENOMENA[phenomKey] or nil
+    local phenomActive, phenomRuined, phenomMul = false, false, 1.0
+    local unique = false
+    if ph then
+        if ph.needCut == "cabochon" then
+            if cutId == "cabochon" then
+                phenomActive = true
+                phenomMul = ph.mult or 3.6
+                unique = (g >= 2)
+            else
+                phenomRuined = true
+                phenomMul = 0.62
+                unique = false
+            end
+        else
+            phenomActive = (g >= 3)
+            phenomMul = phenomActive and (ph.mult or 3.0) or 1.25
+            unique = phenomActive
+        end
+    end
+
     local carat = rec.carat or 0.0
     local metal = rec.metal and Species.METALS[rec.metal].price or 0
     local mult = MULT_LIST[g]
@@ -176,13 +232,17 @@ function M.JudgeGem(rec)
     local colorExtra = (rec.species ~= "diamond" and (rec.sat or 1.0) >= 0.85) and (spec.colorBonus or 0) or 0
     local cutMul = (spec.priceMul or 1.0) + dispExtra + colorExtra
     local settingFee = (rec.kind and rec.kind ~= "loose") and 120 or 0
-    local value = round((sp.price * (max(0.05, carat) ^ 1.5) * mult * cutMul * (unique and 3.2 or 1.0) + metal + settingFee) / 10) * 10
+    local value = round((sp.price * (max(0.05, carat) ^ 1.5) * mult * cutMul * phenomMul + metal + settingFee) / 10) * 10
 
     return {
         q = q,
         grade = g,
         gradeInfo = M.GRADES[g],
         unique = unique,
+        phenom = phenomKey,
+        phenomActive = phenomActive,
+        phenomRuined = phenomRuined,
+        phenomName = phenomActive and ph and ph.name or nil,
         value = value,
         scores = { color = color, clarity = clarity, cut = cut, polish = polish },
         words = {
@@ -192,7 +252,11 @@ function M.JudgeGem(rec)
             polish = M.PolishWord(rec.polish or 0.0),
             carat = string.format("%.2f ct", carat),
         },
-        text = appraisalGem(rec, { color = color, clarity = clarity, cut = cut, polish = polish, g = g, unique = unique, clarityEff = clarityEff }),
+        text = appraisalGem(rec, {
+            color = color, clarity = clarity, cut = cut, polish = polish, g = g,
+            unique = unique, clarityEff = clarityEff,
+            phenomInfo = ph, phenomActive = phenomActive, phenomRuined = phenomRuined,
+        }),
     }
 end
 
@@ -204,6 +268,7 @@ function M.EstimatePlanValue(rough, cutId, carat, crackInside)
         sat = rough.sat,
         clarity = rough.clarity,
         rare = rough.rare,
+        phenom = rough.phenom or rough.rare,
         crackInside = crackInside,
         cut = cutId,
         carat = carat,
@@ -238,8 +303,11 @@ local HUE_MUL = {
     yangzhi = 1.02, biyu = 0.88, tangyu = 0.72, qingbai = 0.68,
 }
 
-local function jadeText(rec, w, unique, g)
+local function jadeText(rec, w, unique, g, ph)
     local stone = rec.stone or "jade"
+    if unique and ph then
+        return ph.note
+    end
     if unique then
         if stone == "tianhuang" then return "橘皮黄冻凝脂，萝卜丝纹毕现。仅此一方。"
         elseif stone == "jixue" then return "羊脂冻地大红袍，鲜活欲滴。难求一见。"
@@ -289,7 +357,11 @@ function M.JudgeJade(rec)
     else
         colorS = min(1.0, rec.green * 1.25) * hueMul + 0.25 * (1.0 - hueMul) * rec.green
     end
+    local ph = rec.phenom and M.PHENOMENA[rec.phenom] or nil
     local clean = max(0.0, 1.0 - rec.cotton * 1.4 - (rec.cracked and 0.6 or 0.0))
+    if rec.phenom == "snow_cotton" and not rec.cracked then
+        clean = max(0.86, 1.0 - (rec.cracked and 0.6 or 0.0))
+    end
     local shape = rec.shape ~= nil and rec.shape or 1.0
     local work = (max(0.0, min(1.0, rec.polish)) ^ 1.4) * shape
     local q = 0.36 * z + 0.32 * colorS + 0.18 * clean + 0.14 * work
@@ -310,16 +382,20 @@ function M.JudgeJade(rec)
         elseif stone == "jixue" and rec.hue == "dahong" and z > 0.76 and rec.green > 0.56 then unique = true
         elseif stone == "hetian" and rec.hue == "yangzhi" and z > 0.84 and rec.cotton < 0.06 then unique = true
         end
+        if ph and (z >= 0.62 or (rec.phenom == "snow_cotton" and z >= 0.55)) then
+            unique = true
+        end
     end
+    local phMul = (unique and ph and ph.mult) or (unique and 2.5 or 1.0)
     local zMul = 24.0 + (z ^ 3) * 1600.0
     local cMul = 1.0 + colorS * 9.0 * hueMul
     local prod = JadeData.PRODUCTS[rec.product] or JadeData.PRODUCTS.buckle
     local sMul = (JadeData.STONES[stone] and JadeData.STONES[stone].priceMul) or 1.0
-    local value = round(zMul * cMul * prod.mult * sMul * (0.35 + clean * 0.65) * (0.6 + work * 0.4) * (unique and 2.5 or 1.0) * (rec.metal and 1.1 or 1.0) / 10) * 10 + (rec.metal and 260 or 0)
+    local value = round(zMul * cMul * prod.mult * sMul * (0.35 + clean * 0.65) * (0.6 + work * 0.4) * phMul * (rec.metal and 1.1 or 1.0) / 10) * 10 + (rec.metal and 260 or 0)
     local words = {
-        zhong = JadeData.ZhongWord(z, stone),
-        color = JadeData.ColorWord(rec.hue, rec.green, stone),
-        clean = rec.cracked and "有裂" or (rec.cotton < 0.06 and "无棉" or (rec.cotton < 0.18 and "少棉" or "多棉")),
+        zhong = (ph and rec.phenom == "dragon_stone") and "龙石种" or JadeData.ZhongWord(z, stone),
+        color = (ph and unique) and ph.name or JadeData.ColorWord(rec.hue, rec.green, stone),
+        clean = rec.cracked and "有裂" or (rec.phenom == "snow_cotton" and "雪花意境" or (rec.cotton < 0.06 and "无棉" or (rec.cotton < 0.18 and "少棉" or "多棉"))),
         work = work > 0.9 and "极佳" or (work > 0.75 and "很好" or (work > 0.55 and "好" or "一般")),
     }
     return {
@@ -327,9 +403,11 @@ function M.JudgeJade(rec)
         grade = g,
         gradeInfo = M.GRADES[g],
         unique = unique,
+        phenom = rec.phenom,
+        phenomName = (unique and ph) and ph.name or nil,
         value = value,
         words = words,
-        text = jadeText(rec, words, unique, g),
+        text = jadeText(rec, words, unique, g, ph),
     }
 end
 

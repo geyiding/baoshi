@@ -189,6 +189,7 @@ local function goReveal()
             green = ev.green,
             cotton = ev.cotton,
             cracked = ev.cracked,
+            phenom = r.phenom,
             polish = pol,
             shape = 1.0,
             product = it.kind,
@@ -196,6 +197,9 @@ local function goReveal()
         })
         local finalPrice = floor(outcome.value * Config.SaleMultiplier(Store.state) + 0.5)
         outcome.value = finalPrice
+        local baseName = JadeData.JadeName({ stone = r.stone or "jade", hue = r.hue, zhong = r.zhong, green = ev.green, product = it.kind, metal = metalId })
+        local phName = outcome.phenomName
+        local recName = phName and not baseName:find(phName, 1, true) and (phName .. baseName) or baseName
         local rec = {
             id = Store.NewId(),
             kind = "jade",
@@ -206,6 +210,12 @@ local function goReveal()
             green = ev.green,
             cotton = ev.cotton,
             cracked = ev.cracked,
+            phenom = r.phenom,
+            phenomName = phName,
+            originId = r.originId,
+            originName = r.originName,
+            costPaid = r.costPaid,
+            partner = r.partner,
             polish = pol,
             shape = 1.0,
             seed = r.seed,
@@ -215,7 +225,7 @@ local function goReveal()
             score = outcome.q,
             price = finalPrice,
             unique = outcome.unique,
-            name = JadeData.JadeName({ stone = r.stone or "jade", hue = r.hue, zhong = r.zhong, green = ev.green, product = it.kind, metal = metalId }),
+            name = recName,
         }
         pieceRecords[#pieceRecords + 1] = rec
         outcomes[#outcomes + 1] = outcome

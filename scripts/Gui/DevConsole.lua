@@ -147,9 +147,9 @@ function M.Build()
 
     local stageJump = {
         { "大厅", "home" }, { "工坊", "workshop" }, { "展柜", "cabinet" }, { "图鉴", "codex" },
-        { "下矿", "mine" }, { "开石", "strip" }, { "设计", "plan" },
-        { "刻面", "facet" }, { "抛光", "polish" }, { "镶嵌", "setting" }, { "切玉", "jadecut" },
-        { "取料", "jadeplan" }, { "成型", "jadeshape" }, { "揭晓", "reveal" }, { "品相", "compare" },
+        { "矿图", "minemap" }, { "下矿", "mine" }, { "公盘", "public_auction" }, { "开石", "strip" },
+        { "设计", "plan" }, { "刻面", "facet" }, { "抛光", "polish" }, { "镶嵌", "setting" },
+        { "切玉", "jadecut" }, { "取料", "jadeplan" }, { "成型", "jadeshape" }, { "揭晓", "reveal" },
         { "经营", "market" },
     }
     local jumpBtns = {}
@@ -183,6 +183,24 @@ function M.Build()
                 local s = (os.time() * 17 + #(Store.state.warehouse or {})) % 90000 + 23
                 Store.AddWarehouseRough(JadeData.MakeJadeRough(s))
             end, "已放入工坊仓库"),
+            actionBtn("给星光红", function()
+                local r = Rough.MakeRough(os.time() % 9000 + 7, { force = "ruby" })
+                r.phenom = "star"
+                r.originName = "抹谷红宝"
+                r.costPaid = 2000
+                Store.AddWarehouseRough(r)
+            end, "已入仓库星光红"),
+            actionBtn("给帝王绿", function()
+                local r = JadeData.MakeJadeRough(os.time() % 9000 + 13, { stone = "jade", zhong = 0.88, hue = "green", colorAmt = 0.84, rind = "wusha" })
+                r.phenom = "imperial_green"
+                r.originName = "帕敢·莫湾基"
+                r.costPaid = 1500
+                Store.AddWarehouseRough(r)
+            end, "已入帝王绿料"),
+            actionBtn("全开矿区", function()
+                Store.state.unlockedDistricts = { local_pit = true, hpakant = true, mogok = true, muzo = true, kimberlite = true }
+                Store.MarkDirty()
+            end, "五大矿区全开"),
             actionBtn("赠臻品蓝宝", function()
                 Store.AddPiece({
                     kind = "gem", species = "sapphire", cut = "round", sat = 1.05, clarity = 0.02,

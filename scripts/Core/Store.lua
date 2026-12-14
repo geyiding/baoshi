@@ -147,11 +147,18 @@ local function freshState()
         warehouse = {},
         pieces = {},
         upgrades = {},
-        mastery = { round = 0, oval = 0, emerald = 0, princess = 0, jade = 0 },
+        mastery = { round = 0, oval = 0, emerald = 0, princess = 0, cabochon = 0, jade = 0 },
         orders = {},
+        buyers = {},
+        buyersDay = 0,
         market = {},
         auction = {},
+        pubAuction = nil,
         codex = {},
+        activeDistrict = "local_pit",
+        unlockedDistricts = { local_pit = true },
+        concessions = {},
+        chronicle = {},
         redeemedCodes = {},
         stats = { mined = 0, cut = 0, jadeCut = 0, sold = 0, unique = 0, deepestFloor = 1, geodes = 0 },
     }
@@ -186,12 +193,21 @@ local function normalizeState(d)
         oval = math.max(0, math.floor(tonumber(dm.oval) or 0)),
         emerald = math.max(0, math.floor(tonumber(dm.emerald) or 0)),
         princess = math.max(0, math.floor(tonumber(dm.princess) or 0)),
+        cabochon = math.max(0, math.floor(tonumber(dm.cabochon) or 0)),
         jade = math.max(0, math.floor(tonumber(dm.jade) or 0)),
     }
     st.orders = type(d.orders) == "table" and d.orders or {}
+    st.buyers = type(d.buyers) == "table" and d.buyers or {}
+    st.buyersDay = math.max(0, math.floor(tonumber(d.buyersDay) or 0))
     st.market = type(d.market) == "table" and d.market or {}
     st.auction = type(d.auction) == "table" and d.auction or {}
+    st.pubAuction = type(d.pubAuction) == "table" and d.pubAuction or nil
     st.codex = type(d.codex) == "table" and d.codex or {}
+    st.activeDistrict = type(d.activeDistrict) == "string" and d.activeDistrict or "local_pit"
+    st.unlockedDistricts = type(d.unlockedDistricts) == "table" and d.unlockedDistricts or { local_pit = true }
+    st.unlockedDistricts.local_pit = true
+    st.concessions = type(d.concessions) == "table" and d.concessions or {}
+    st.chronicle = type(d.chronicle) == "table" and d.chronicle or {}
     for _, p in ipairs(st.pieces) do
         if type(p) == "table" and p.kind == "jade" then
             if not p.stone or not JadeData.STONES[p.stone] then p.stone = "jade" end
@@ -331,9 +347,16 @@ local function packCloudData()
         haul = st.haul,
         warehouse = st.warehouse,
         orders = st.orders,
+        buyers = st.buyers,
+        buyersDay = st.buyersDay,
         market = st.market,
         auction = st.auction,
+        pubAuction = st.pubAuction,
         codex = st.codex,
+        activeDistrict = st.activeDistrict,
+        unlockedDistricts = st.unlockedDistricts,
+        concessions = st.concessions,
+        chronicle = st.chronicle,
         stats = st.stats,
         redeemedCodes = st.redeemedCodes,
     }
@@ -474,9 +497,16 @@ function M.FetchCloud(cb)
                             haul = cProg and cProg.haul,
                             warehouse = cProg and cProg.warehouse,
                             orders = cProg and cProg.orders,
+                            buyers = cProg and cProg.buyers,
+                            buyersDay = cProg and cProg.buyersDay,
                             market = cProg and cProg.market,
                             auction = cProg and cProg.auction,
+                            pubAuction = cProg and cProg.pubAuction,
                             codex = cProg and cProg.codex,
+                            activeDistrict = cProg and cProg.activeDistrict,
+                            unlockedDistricts = cProg and cProg.unlockedDistricts,
+                            concessions = cProg and cProg.concessions,
+                            chronicle = cProg and cProg.chronicle,
                             stats = cProg and cProg.stats,
                             redeemedCodes = cProg and cProg.redeemedCodes,
                             pieces = cPieces,

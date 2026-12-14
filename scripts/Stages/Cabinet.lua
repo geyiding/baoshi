@@ -17,14 +17,14 @@ local App = require("App")
 local M = {}
 local C = Theme.C
 
-local floor, min, max, sqrt = math.floor, math.min, math.max, math.sqrt
+local floor, min, max, ceil, sqrt = math.floor, math.min, math.max, math.ceil, math.sqrt
 
 ---@type table|nil
 local S = nil
 ---@type table|nil
-local page, inspectPanel, shelfBar, shelfLbl
+local page, inspectPanel, shelfBar, shelfLbl, modeBar, cabTabBtn, chrTabBtn, chrBar, chrPageLbl, chrPrevBtn, chrNextBtn
 ---@type table|nil
-local certTitleLbl, certSubLbl, certQuoteLbl, certSellBtn, certDeliverBtn
+local certTitleLbl, certSubLbl, certQuoteLbl, certSellBtn, certDeliverBtn, certVipBtn
 ---@type table[]
 local certFactLabels = {}
 
@@ -48,6 +48,31 @@ local function normalizePieceSlots()
     end
 end
 
+local function refreshChronicleBar()
+    if not S then return end
+    local list = Store.state.chronicle or {}
+    local totalP = max(1, ceil(#list / 4))
+    S.chrPage = max(1, min(totalP, S.chrPage or 1))
+    if chrBar then chrBar:SetVisible(S.tab == 2 and not S.inspectPiece) end
+    if chrPageLbl then chrPageLbl:SetText(string.format("%d / %d 页", S.chrPage, totalP)) end
+    if chrPrevBtn then chrPrevBtn:SetDisabled(S.chrPage <= 1) end
+    if chrNextBtn then chrNextBtn:SetDisabled(S.chrPage >= totalP) end
+end
+
+local function switchModeTab(tabIdx)
+    if not S then return end
+    S.tab = (tabIdx == 2) and 2 or 1
+    if cabTabBtn then cabTabBtn:SetStyle({ borderColor = S.tab == 1 and C.gold or C.line2 }) end
+    if chrTabBtn then chrTabBtn:SetStyle({ borderColor = S.tab == 2 and C.gold or C.line2 }) end
+    if shelfBar then
+        local cap = Config.CabinetCapacity(Store.state)
+        local ps = Store.state.pieces or {}
+        local totalShelves = max(1, ceil(max(cap, #ps) / 9))
+        shelfBar:SetVisible(S.tab == 1 and totalShelves > 1 and not S.inspectPiece)
+    end
+    refreshChronicleBar()
+end
+
 local function rebuildCabinetSlots()
     if not S then return end
     normalizePieceSlots()
@@ -55,7 +80,7 @@ local function rebuildCabinetSlots()
     local cap = Config.CabinetCapacity(Store.state)
     local totalShelves = max(1, math.ceil(max(cap, #ps) / 9))
     S.shelfPage = max(1, min(totalShelves, S.shelfPage or 1))
-    if shelfBar then shelfBar:SetVisible(totalShelves > 1 and not S.inspectPiece) end
+    if shelfBar then shelfBar:SetVisible(S.tab == 1 and totalShelves > 1 and not S.inspectPiece) end
     if shelfLbl then
         shelfLbl:SetText(string.format("第%d柜 · %d/%d", S.shelfPage, #ps, cap))
     end
@@ -85,8 +110,10 @@ local function closeInspect()
     S.inspectPiece = nil
     S.matchOrderIdx = nil
     if inspectPanel then inspectPanel:SetVisible(false) end
+    if modeBar then modeBar:SetVisible(true) end
     setHome2DBackground()
     rebuildCabinetSlots()
+    refreshChronicleBar()
 end
 
 local function openInspect(piece)
@@ -95,7 +122,9 @@ local function openInspect(piece)
     if not info then return end
 
     S.inspectPiece = piece
+    if modeBar then modeBar:SetVisible(false) end
     if shelfBar then shelfBar:SetVisible(false) end
+    if chrBar then chrBar:SetVisible(false) end
 
     if S.inspectHandle then S.inspectHandle:Destroy(); S.inspectHandle = nil end
     if S.inspectRoot then S.inspectRoot:Remove(); S.inspectRoot = nil end
@@ -121,9 +150,12 @@ local function openInspect(piece)
     if piece.master then
         certSellBtn:SetText("恩师赠藏")
         certSellBtn:SetDisabled(true)
+        if certVipBtn then certVipBtn:SetVisible(false) end
     else
-        certSellBtn:SetText(string.format("售出 +%d金", info.price))
+        certSellBtn:SetText("直接售出")
         certSellBtn:SetDisabled(false)
+        local canVip = (piece.grade or 0) >= 3 or piece.unique == true or piece.phenomName ~= nil
+        if certVipBtn then certVipBtn:SetVisible(canVip) end
     end
     local ordIdx = Economy.FindMatchingOrderForPiece(piece)
     if ordIdx then
@@ -150,9 +182,39 @@ function M.Build()
         end,
     }
 
+    cabTabBtn = Kit.Btn {
+        text = "珍宝展柜", variant = "secondary", flexGrow = 1, flexBasis = 0, height = 34, fontSize = 12,
+        onClick = function() Audio.Play("click", 0.65); switchModeTab(1) end,
+    }
+    chrTabBtn = Kit.Btn {
+        text = "传世战绩", variant = "secondary", flexGrow = 1, flexBasis = 0, height = 34, fontSize = 12,
+        onClick = function() Audio.Play("click", 0.65); switchModeTab(2) end,
+    }
+    modeBar = UI.Panel {
+        position = "absolute", left = 14, right = 14, top = 54,
+        flexDirection = "row", gap = 8, pointerEvents = "box-none",
+        children = { cabTabBtn, chrTabBtn },
+    }
+
+    chrPageLbl = UI.Label { text = "1 / 1 页", fontSize = 12, fontColor = C.gold, fontWeight = "bold", whiteSpace = "nowrap" }
+    chrPrevBtn = Kit.Btn {
+        text = "上页", variant = "secondary", width = 78, height = 36, fontSize = 12,
+        onClick = function() if S then S.chrPage = max(1, (S.chrPage or 1) - 1); refreshChronicleBar() end end,
+    }
+    chrNextBtn = Kit.Btn {
+        text = "下页", variant = "secondary", width = 78, height = 36, fontSize = 12,
+        onClick = function() if S then S.chrPage = (S.chrPage or 1) + 1; refreshChronicleBar() end end,
+    }
+    chrBar = UI.Panel {
+        position = "absolute", left = 18, right = 18, bottom = 18,
+        flexDirection = "row", justifyContent = "space-between", alignItems = "center",
+        visible = false, pointerEvents = "box-none",
+        children = { chrPrevBtn, chrPageLbl, chrNextBtn },
+    }
+
     shelfLbl = UI.Label { text = "第1柜 · 3/9", fontSize = 11.5, fontFamily = Theme.Family("第1柜", "serif"), fontWeight = "bold", fontColor = C.gold }
     shelfBar = UI.Panel {
-        position = "absolute", left = 0, right = 0, top = 56,
+        position = "absolute", left = 0, right = 0, top = 112,
         flexDirection = "row", justifyContent = "center", alignItems = "center", gap = 10,
         visible = false, pointerEvents = "box-none",
         children = {
@@ -186,11 +248,12 @@ function M.Build()
     end
 
     certSellBtn = Kit.Btn {
-        text = "售出", variant = "primary", flexGrow = 1, flexBasis = 0, height = 42,
+        text = "直接售出", variant = "primary", flexGrow = 1, flexBasis = 0, height = 42, paddingHorizontal = 4, fontSize = 12,
         onClick = function()
             if not S or not S.inspectPiece or S.inspectPiece.master then return end
             local p = S.inspectPiece
             local price = floor(p.price or 0)
+            Economy.RecordPieceSold(p, price, "展柜直售")
             Store.RemovePiece(p.id)
             Store.state.money = Store.state.money + price
             Store.state.stats.sold = (Store.state.stats.sold or 0) + 1
@@ -203,8 +266,18 @@ function M.Build()
         end,
     }
 
+    certVipBtn = Kit.Btn {
+        text = "包厢抢拍", variant = "jade", flexGrow = 1, flexBasis = 0, height = 42, paddingHorizontal = 4, fontSize = 12, visible = false,
+        onClick = function()
+            if not S or not S.inspectPiece or S.inspectPiece.master then return end
+            local p = S.inspectPiece
+            closeInspect()
+            App.Goto("market", { vipPiece = p })
+        end,
+    }
+
     certDeliverBtn = Kit.Btn {
-        text = "交委托", variant = "gold", flexGrow = 1, flexBasis = 0, height = 42, visible = false,
+        text = "交委托", variant = "gold", flexGrow = 1, flexBasis = 0, height = 42, paddingHorizontal = 4, fontSize = 12, visible = false,
         onClick = function()
             if not S or not S.inspectPiece or not S.matchOrderIdx then return end
             local ok, a, b = Economy.DeliverOrder(S.matchOrderIdx, S.inspectPiece.id)
@@ -218,7 +291,7 @@ function M.Build()
     }
 
     local putBackBtn = Kit.Btn {
-        text = "放回", variant = "secondary", flexGrow = 1, flexBasis = 0, height = 42,
+        text = "放回", variant = "secondary", flexGrow = 0.8, flexBasis = 0, height = 42, paddingHorizontal = 4, fontSize = 12,
         onClick = function()
             Audio.Play("click")
             closeInspect()
@@ -235,7 +308,7 @@ function M.Build()
             certSubLbl,
             UI.Panel { width = "100%", flexDirection = "row", paddingVertical = 4, children = factCols },
             certQuoteLbl,
-            UI.Panel { width = "100%", flexDirection = "row", gap = 8, marginTop = 4, children = { putBackBtn, certSellBtn, certDeliverBtn } },
+            UI.Panel { width = "100%", flexDirection = "row", gap = 6, marginTop = 4, children = { putBackBtn, certVipBtn, certSellBtn, certDeliverBtn } },
         },
     }
 
@@ -247,13 +320,63 @@ function M.Build()
                 return
             end
 
+            if S.tab == 2 then
+                local list = Store.state.chronicle or {}
+                Draw.TextFit(vg, w * 0.5, 102, string.format("传世神料档案 · 共记 %d 件奇珍", #list), w - 28, 12.5, C.gold, "c", "m", "serif", "bold")
+                if #list == 0 then
+                    local cw = min(w - 36, 340)
+                    local cx = floor((w - cw) * 0.5)
+                    local cy = floor(h * 0.36)
+                    Draw.NineSlice(vg, "Textures/UI/card_jade_item.png", cx, cy, cw, 112, { dstX = 12, dstY = 12, srcX = 24, srcY = 24 }, 0.98)
+                    Draw.TextFit(vg, w * 0.5, cy + 44, "尚无传世神料记录", cw - 32, 15, C.gold, "c", "m", "serif", "bold")
+                    Draw.TextFit(vg, w * 0.5, cy + 74, "切出高价神料或大涨后自动记入", cw - 32, 12, C.text2, "c", "m", "serif")
+                    return
+                end
+                local pIdx = max(1, S.chrPage or 1)
+                local startI = (pIdx - 1) * 4 + 1
+                local topY = 122
+                local botLimit = h - 68
+                local gapY = 10
+                local cardH = min(114, max(88, floor((botLimit - topY - gapY * 3) / 4)))
+                local cardW = w - 24
+                for slot = 0, 3 do
+                    local rec = list[startI + slot]
+                    if not rec then break end
+                    local cy = topY + slot * (cardH + gapY)
+                    Draw.NineSlice(vg, "Textures/UI/card_jade_item.png", 12, cy, cardW, cardH, { dstX = 12, dstY = 12, srcX = 24, srcY = 24 }, 0.98)
+                    if rec.pieceSpec then
+                        PieceIcon2D.Draw(vg, rec.pieceSpec, 46, cy + cardH * 0.5, 56, 56)
+                    else
+                        Draw.Seal(vg, 46, cy + cardH * 0.5, 36, "神")
+                    end
+                    local midX = 82
+                    local rightW = 92
+                    local midW = cardW - 82 - rightW - 10
+                    local titleStr = rec.name or "传世佳作"
+                    if rec.phenomName and not titleStr:find(rec.phenomName, 1, true) then
+                        titleStr = titleStr .. " · " .. rec.phenomName
+                    end
+                    Draw.TextFit(vg, midX, cy + cardH * 0.30, titleStr, midW, 13.5, C.gold, "l", "m", "serif", "bold")
+                    local origStr = string.format("%s · %s", rec.origin or "老坑", rec.soldVia or "成交")
+                    Draw.TextFit(vg, midX, cy + cardH * 0.54, origStr, midW, 11, C.paper, "l", "m", "serif")
+                    local costStr = (rec.cost or 0) > 0 and string.format("成本 %d金 · 第%d天", floor(rec.cost), floor(rec.day or 1)) or string.format("亲挖直出 · 第%d天", floor(rec.day or 1))
+                    Draw.TextFit(vg, midX, cy + cardH * 0.76, costStr, midW, 10.5, C.text2, "l", "m", "serif")
+
+                    local rx = 12 + cardW - 12
+                    Draw.TextFit(vg, rx, cy + cardH * 0.36, string.format("%d金", floor(rec.price or 0)), rightW, 14, C.paper, "r", "m", "sans", "bold")
+                    local multBadge = (rec.cost or 0) > 0 and string.format("%.1f倍", rec.multiple or 1) or "传世珍品"
+                    Draw.TextFit(vg, rx, cy + cardH * 0.68, multBadge, rightW, 11.5, C.jade, "r", "m", "serif", "bold")
+                end
+                return
+            end
+
             local rank = Economy.GetRank(Store.state.fame)
             local cap = Config.CabinetCapacity(Store.state)
             local curN = #(Store.state.pieces or {})
             local hasShelfNav = shelfBar and shelfBar.props and shelfBar.props.visible
-            Draw.Text(vg, w * 0.5, 64, string.format("第 %d 天 · %s · 展位 %d/%d", Store.state.day or 1, rank.name, curN, cap), 12, C.text2, "c", "m", "serif", "bold", 0.5)
+            Draw.Text(vg, w * 0.5, 98, string.format("第 %d 天 · %s · 展位 %d/%d", Store.state.day or 1, rank.name, curN, cap), 12, C.text2, "c", "m", "serif", "bold", 0.5)
 
-            local topY = hasShelfNav and 94 or 80
+            local topY = hasShelfNav and 150 or 116
             local botPad = 24
             local availH = max(260, h - topY - botPad)
             local availW = min(w - 18, 412)
@@ -332,6 +455,7 @@ function M.Build()
             if not tp then return end
             if sqrt((x - tp.x) ^ 2 + (y - tp.y) ^ 2) > 16 then return end
 
+            if S.tab == 2 then return end
             for _, sr in ipairs(S.slotRects or {}) do
                 if sr.piece and x >= sr.x and x <= sr.x + sr.w and y >= sr.y and y <= sr.y + sr.h then
                     Audio.Play("click", 0.7)
@@ -349,7 +473,9 @@ function M.Build()
         children = {
             canvas,
             topbar,
+            modeBar,
             shelfBar,
+            chrBar,
             inspectPanel,
         },
     }
@@ -361,9 +487,10 @@ function M.Enter(data)
     data = data or {}
     Economy.EnsureDaily()
     local root = Gfx.scene:CreateChild("CabinetStage")
-    S = { root = root, slotMap = {}, slotRects = {}, shelfPage = 1 }
+    S = { root = root, slotMap = {}, slotRects = {}, shelfPage = 1, chrPage = 1, tab = 1 }
 
     setHome2DBackground()
+    switchModeTab(tonumber(data.tab) or 1)
     rebuildCabinetSlots()
     Kit.RefreshChrome()
 
@@ -383,6 +510,7 @@ end
 
 function M.Exit()
     if inspectPanel then inspectPanel:SetVisible(false) end
+    if chrBar then chrBar:SetVisible(false) end
     if S then
         if S.inspectHandle then S.inspectHandle:Destroy() end
         if S.root then S.root:Remove() end

@@ -89,9 +89,17 @@ local CUTS_NOTE = {
     oval = "椭圆明亮 · 显台面显大",
     emerald = "祖母绿阶梯 · 保重显深色",
     princess = "公主方 · 四角利落闪耀",
+    cabochon = "高拱素面 · 聚星光猫眼",
 }
 
-local CUT_ORDER = { "round", "oval", "emerald", "princess" }
+local CUT_ORDER = { "round", "oval", "emerald", "princess", "cabochon" }
+local SHORT_CUT_NAME = {
+    round = "圆钻",
+    oval = "椭圆",
+    emerald = "祖母",
+    princess = "公主",
+    cabochon = "素面",
+}
 
 local function fillMultiWireGeometry(geom, polys)
     geom:Clear()
@@ -288,12 +296,13 @@ function M.Build()
     local row = {}
     for _, id in ipairs(CUT_ORDER) do
         local b = Kit.Btn {
-            text = Cuts.CUTS[id].name,
+            text = SHORT_CUT_NAME[id] or Cuts.CUTS[id].name,
             variant = "secondary",
             flexGrow = 1,
-            height = 46,
-            paddingHorizontal = 4,
-            fontSize = 13,
+            flexBasis = 0,
+            height = 44,
+            paddingHorizontal = 2,
+            fontSize = 11.5,
             onClick = function() selectCut(id) end,
         }
         cutBtns[id] = b
@@ -322,6 +331,17 @@ function M.Build()
             Draw.StepDots(vg, w * 0.5, 62, 5, 2)
             local sp = Species.SPECIES[S.sess.rough.species]
             Draw.Text(vg, w * 0.5, 82, string.format("%s · 原晶 %.2fct", sp.name, S.sess.roughCt or 0), 13, C.text2, "c", "m", "serif", "bold", 1)
+
+            local phenom = S.sess.rough.phenom or S.sess.rough.rare
+            if phenom == "star" or phenom == "catseye" then
+                local ph = Judge.PhenomInfo(phenom)
+                local phName = ph and ph.name or "光学异象"
+                local isCab = S.cutId == "cabochon"
+                local tipText = isCab and ("高拱素面激发" .. phName) or "见丝绢异象 · 刻面将切碎星光"
+                local tipCol = isCab and C.jade or C.warn
+                Draw.RoundRect(vg, 28, h - 282, w - 56, 24, 6, nvgRGBA(16, 22, 20, 228), Theme.Nvg(tipCol, 195), 1.0)
+                Draw.TextFit(vg, w * 0.5, h - 270, tipText, w - 68, 11.5, tipCol, "c", "m", "serif", "bold")
+            end
 
             -- 四项切工权衡指标（估重 / 保重 / 工艺风险 / 预估身价）
             local cardY = h - 250
@@ -380,7 +400,7 @@ function M.Build()
                 right = 14,
                 bottom = 76,
                 flexDirection = "row",
-                gap = 6,
+                gap = 4,
                 pointerEvents = "box-none",
                 children = row,
             },
@@ -420,6 +440,11 @@ function M.Build()
                                         sat = r0.sat,
                                         clarity = r0.clarity,
                                         rare = r0.rare,
+                                        phenom = r0.phenom,
+                                        originId = r0.originId,
+                                        originName = r0.originName,
+                                        costPaid = r0.costPaid and math.floor(r0.costPaid / S.splitN) or nil,
+                                        partner = r0.partner,
                                         seed = ((r0.seed or 1) + i * 137) & 0x7FFFFFFF,
                                         size = r0.size,
                                         shapeId = "s1x1",
@@ -506,7 +531,15 @@ function M.Enter(data)
 
     ---@type table
     local rough = sess.rough
-    local gem = Gem.new(spin, { species = rough.species, sat = rough.sat, clarity = rough.clarity, cloud = 0.20, seed = rough.seed, planes = xtal })
+    local gem = Gem.new(spin, {
+        species = rough.species,
+        sat = rough.sat,
+        clarity = rough.clarity,
+        cloud = 0.20,
+        seed = rough.seed,
+        planes = xtal,
+        tint = Judge.EffectiveTint(rough.species, rough.phenom or rough.rare),
+    })
     local vs = Poly.VerticesOf(Poly.BuildPolytope(xtal))
     local ext = 0.0
     for _, v in ipairs(vs) do ext = max(ext, math.sqrt(v.x * v.x + v.y * v.y + v.z * v.z)) end
@@ -575,15 +608,19 @@ function M.Enter(data)
 
     local bestId, bestVal = "round", -1
     local fits1 = splits[1].byCut
+    local opticalNeedCab = (rough.phenom == "star" or rough.phenom == "catseye")
     for _, id in ipairs(CUT_ORDER) do
         local pk = fits1[id]
         local rankScore = (pk.sumVal or 0) + (pk.order and 800 or 0)
-        if rankScore > bestVal then bestVal = rankScore; bestId = id end
+        if not (opticalNeedCab and id == "cabochon") and rankScore > bestVal then
+            bestVal = rankScore
+            bestId = id
+        end
     end
     for _, id in ipairs(CUT_ORDER) do
         local pk = fits1[id]
-        local tag = pk.order and "·委" or (id == bestId and "*" or "")
-        cutBtns[id]:SetText(Cuts.CUTS[id].name .. tag)
+        local tag = pk.order and "·委" or ((id == bestId and not opticalNeedCab) and "*" or "")
+        cutBtns[id]:SetText((SHORT_CUT_NAME[id] or Cuts.CUTS[id].name) .. tag)
     end
 
     S = {

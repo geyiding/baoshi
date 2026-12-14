@@ -110,6 +110,10 @@ local function calcExposure()
         end
         S.exp = open / #samples
     end
+    if S.exp >= 0.40 and (S.rough.phenom == "star" or S.rough.phenom == "catseye") and not S.opticalHinted then
+        S.opticalHinted = true
+        S.hintSub = "见定向丝绢 · 宜选素面"
+    end
     if S.exp >= 0.80 and not S.ready then
         S.ready = true
         takeBtn:SetDisabled(false)
@@ -592,6 +596,7 @@ function M.Enter(data)
         cloud = 0.22,
         seed = rough.seed,
         planes = planes,
+        tint = Judge.EffectiveTint(rough.species, rough.phenom or rough.rare),
     })
     gem:SetClarity(rough.clarity, rough.seed, info.ext)
     if rough.rare == "galaxy" then gem:SetGalaxy(rough.seed, info.ext) end

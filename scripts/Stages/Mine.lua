@@ -98,15 +98,24 @@ local function refreshMineButtons()
     end
     if diveBtn then
         local nextFloor = S.floor + 1
+        local remHits = max(1, 5 - floor(S.floorHits or 0))
         local canDive = S.crackFound or S.floorCollected >= 1 or S.floorHits >= 5
         local hasStam = S.crackFound or S.stamina >= 2
-        diveBtn:SetText(S.crackFound and string.format("免费潜%d层", floor(nextFloor)) or string.format("下潜%d层", floor(nextFloor)))
+        if S.crackFound then
+            diveBtn:SetText(string.format("免费潜%d层", floor(nextFloor)))
+        elseif not canDive then
+            diveBtn:SetText(string.format("挖%d镐可潜", remHits))
+        elseif hasStam then
+            diveBtn:SetText(string.format("潜%d层(-2体)", floor(nextFloor)))
+        else
+            diveBtn:SetText(string.format("缺体潜%d层", floor(nextFloor)))
+        end
         diveBtn:SetDisabled((not canDive) or (not hasStam) or S.collapsing or S.overlay:IsTransitioning())
     end
 end
 
--- 顺序入囊队列（仅在溢出或放弃时提示，正常入囊不刷屏 Toast）
-local function enqueueRoughs(list, idx, onAllDone)
+-- 顺序入囊队列（含弧线飞入特效；正常入囊不刷屏 Toast，仅溢出或放弃时提示）
+local function enqueueRoughs(list, idx, onAllDone, srcPos)
     idx = idx or 1
     if not S or idx > #list then
         if onAllDone then onAllDone() end
@@ -119,11 +128,17 @@ local function enqueueRoughs(list, idx, onAllDone)
 
     if Pack.TryAdd(Store.state.haul, cols, rows, rough) then
         Audio.Play("pop")
+        if srcPos and S.overlay then
+            local rgb = MineData.RoughGlowRgb(rough)
+            S.overlay:SpawnBagFly(srcPos, rough, rgb, (idx - 1) * 0.14)
+        end
+        S.recentItem = rough
+        S.recentItemT = 0.85
         S.hauledThisTrip = (S.hauledThisTrip or 0) + 1
         S.floorCollected = (S.floorCollected or 0) + 1
         Store.MarkDirty()
         refreshMineButtons()
-        enqueueRoughs(list, idx + 1, onAllDone)
+        enqueueRoughs(list, idx + 1, onAllDone, srcPos)
         return
     end
 
@@ -132,14 +147,19 @@ local function enqueueRoughs(list, idx, onAllDone)
         pending = rough,
         onPlaced = function()
             if not S then return end
+            if srcPos and S.overlay then
+                S.overlay:SpawnBagFly(srcPos, rough, MineData.RoughGlowRgb(rough), 0)
+            end
+            S.recentItem = rough
+            S.recentItemT = 0.85
             S.hauledThisTrip = (S.hauledThisTrip or 0) + 1
             S.floorCollected = (S.floorCollected or 0) + 1
             refreshMineButtons()
-            enqueueRoughs(list, idx + 1, onAllDone)
+            enqueueRoughs(list, idx + 1, onAllDone, srcPos)
         end,
         onReject = function()
             Kit.ShowToast("矿囊已满，放弃该石")
-            enqueueRoughs(list, idx + 1, onAllDone)
+            enqueueRoughs(list, idx + 1, onAllDone, srcPos)
         end,
         onChanged = refreshMineButtons,
     })
@@ -158,6 +178,12 @@ local function collectNodule(nd)
         local rgb = nd.meta and nd.meta.glowRgb or { 1.0, 0.80, 0.44 }
         emitGemSparks(nd.pos, 16, rgb, { speed = 2.8, up = 0.6, life = 0.8 })
         if S.lightFx then S.lightFx:MiniGlint(nd.pos, rgb, 0.75) end
+        if S.overlay then
+            S.overlay:SpawnBagFly(nd.pos, nd.rough, rgb, 0)
+            S.overlay:SpawnFloat(nd.pos, "+" .. Pack.DisplayLabel(nd.rough), C.gold, 0.92)
+        end
+        S.recentItem = nd.rough
+        S.recentItemT = 0.85
         S.hauledThisTrip = (S.hauledThisTrip or 0) + 1
         S.floorCollected = (S.floorCollected or 0) + 1
         Store.MarkDirty()
@@ -179,6 +205,11 @@ local function collectNodule(nd)
             local rgb = nd.meta and nd.meta.glowRgb or { 1.0, 0.80, 0.44 }
             emitGemSparks(nd.pos, 16, rgb, { speed = 2.8, up = 0.6, life = 0.8 })
             if S.lightFx then S.lightFx:MiniGlint(nd.pos, rgb, 0.75) end
+            if S.overlay then
+                S.overlay:SpawnBagFly(nd.pos, nd.rough, rgb, 0)
+            end
+            S.recentItem = nd.rough
+            S.recentItemT = 0.85
             S.hauledThisTrip = (S.hauledThisTrip or 0) + 1
             S.floorCollected = (S.floorCollected or 0) + 1
             refreshMineButtons()
@@ -244,6 +275,8 @@ local function refreshExposures(silent)
                         S.crackFound = true
                         Audio.Play("sparkle")
                         if S.lightFx then S.lightFx:MiniGlint(sp.pos, sp.glowRgb, 0.85) end
+                        S.overlay:SpawnFloat(sp.pos, "暗道已露", C.jade, 0.95)
+                        S.overlay.divePulse = 1.0
                     else
                         Audio.Play("sparkle")
                         if S.lightFx then S.lightFx:MiniGlint(sp.pos, sp.glowRgb, 0.75) end
@@ -273,7 +306,7 @@ local function descendNextFloor(free)
         S.stamina = S.stamina - 2
     end
     local nextFloor = S.floor + 1
-    local nextSt = MineData.GetStratum(nextFloor)
+    local nextSt = MineData.GetStratum(nextFloor, S.districtId)
     Audio.Play("whoosh", 0.85)
     Audio.Play("crumble", 0.5)
     S.overlay:StartDescent(nextFloor, nextSt.name, function()
@@ -324,6 +357,7 @@ local function collectSpecial(sp)
         S.dust:Emit(sp.pos, 18, { speed = 1.6, up = 0.4, life = 1.8 })
         emitGemSparks(sp.pos, 24, sp.glowRgb, { speed = 3.6, up = 0.9, life = 0.85 })
         if S.lightFx then S.lightFx:Burst(sp.pos, { 1.0, 0.42, 0.16 }, true) end
+        S.overlay:SpawnFloat(sp.pos, "震岩爆破!", { 255, 152, 96, 255 }, 1.05)
         refreshExposures(false)
     elseif sp.kind == "geode" then
         Audio.Play("crack", 0.95)
@@ -350,15 +384,20 @@ local function collectSpecial(sp)
 
         local rb = Config.MineRareBonus(Store.state)
         local gSeed = (os.time() * 43 + S.floor * 311 + S.geodesOpened * 197 + math.random(1, 999)) % 99999
-        local r1 = MineData.MakeFloorRough(gSeed + 11, S.floor + 1, rb, { minTier = 1 })
-        local r2 = MineData.MakeFloorRough(gSeed + 79, S.floor + 1, rb, { minTier = (S.floor >= 3 and 2 or 1) })
+        local r1 = MineData.MakeFloorRough(gSeed + 11, S.floor + 1, rb, { minTier = 1, districtId = S.districtId })
+        local r2 = MineData.MakeFloorRough(gSeed + 79, S.floor + 1, rb, { minTier = (S.floor >= 3 and 2 or 1), districtId = S.districtId })
         S.overlay:TriggerBanner("爆", "晶洞爆宝", string.format("珍料×2 · +%d金", floor(bonusGold)), sp.glowRgb, true)
         S.overlay:SpawnFloat(sp.pos, string.format("+%d 金", floor(bonusGold)), C.gold, 1.1)
         refreshExposures(true)
-        enqueueRoughs({ r1, r2 }, 1)
+        enqueueRoughs({ r1, r2 }, 1, nil, sp.pos)
     elseif sp.kind == "crack" then
-        descendNextFloor(true)
-        return
+        S.crackFound = true
+        Audio.Play("sparkle", 0.95)
+        Audio.Play("reveal", 0.85)
+        emitGemSparks(sp.pos, 22, sp.glowRgb, { speed = 3.0, up = 0.7, life = 0.8 })
+        if S.lightFx then S.lightFx:Burst(sp.pos, sp.glowRgb, false) end
+        S.overlay:SpawnDiveFly(sp.pos, sp.glowRgb)
+        S.overlay:TriggerBanner("通", "发现深层暗道", "可随时免费下潜", sp.glowRgb, false)
     end
     refreshMineButtons()
 end
@@ -468,9 +507,9 @@ buildFloor = function(floorNum)
     if S.floorRoot then S.floorRoot:Remove(); S.floorRoot = nil end
 
     local rareBonus = Config.MineRareBonus(Store.state)
-    local job = MinePreload.TakeFloor(floorNum, S.root, rareBonus)
+    local job = MinePreload.TakeFloor(floorNum, S.root, rareBonus, S.districtId)
     S.floor = floorNum
-    S.stratum = (job and job.stratum) or MineData.GetStratum(floorNum)
+    S.stratum = (job and job.stratum) or MineData.GetStratum(floorNum, S.districtId)
     S.stability = 100
     S.floorHits = 0
     S.floorCollected = 0
@@ -509,10 +548,10 @@ end
 
 function M.Build()
     local topbar = Kit.Topbar {
-        backText = "大厅",
+        backText = "矿图",
         onBack = function()
             flushTripToWarehouse()
-            App.Goto("home", {})
+            App.Goto("minemap", {})
         end,
     }
 
@@ -570,13 +609,15 @@ function M.Build()
             local pw = min(w - 28, 266)
             Draw.PlaqueBox(vg, w * 0.5 - pw * 0.5, 54, pw, 66, 10)
             local stName = S.stratum and S.stratum.name or "浅岩砾层"
+            local distTag = (S.district and S.district.id ~= "local_pit") and (S.district.name .. " · ") or ""
+            local titleStr = string.format("%s第%d层 · %s", distTag, floor(S.floor), stName)
             local hasStab = (S.stratum and (S.stratum.stabDrain or 0) > 0)
             if hasStab then
-                Draw.TextFit(vg, w * 0.5 - pw * 0.5 + 14, 70, string.format("第%d层 · %s", floor(S.floor), stName), pw - 92, 13, C.paper, "l", "m", "serif", "bold", 1.0)
+                Draw.TextFit(vg, w * 0.5 - pw * 0.5 + 14, 70, titleStr, pw - 92, 13, C.paper, "l", "m", "serif", "bold", 0.6)
                 local stabCol = S.stability <= 30 and C.danger or (S.stability <= 60 and C.warn or C.jade)
                 Draw.Text(vg, w * 0.5 + pw * 0.5 - 14, 70, string.format("稳固%d%%", floor(S.stability)), 11.5, stabCol, "r", "m", "sans", "bold")
             else
-                Draw.TextFit(vg, w * 0.5, 70, string.format("第%d层 · %s", floor(S.floor), stName), pw - 24, 13, C.paper, "c", "m", "serif", "bold", 1.2)
+                Draw.TextFit(vg, w * 0.5, 70, titleStr, pw - 24, 13, C.paper, "c", "m", "serif", "bold", 0.8)
             end
 
             local bw = pw - 42
@@ -609,7 +650,10 @@ function M.Build()
             Draw.RoundRect(vg, gx0 - 5, gy0 - 4, gw + 10, gh + 8, 6, nvgRGBA(16, 22, 20, 232), nvgRGBA(223, 193, 134, 150), 1.1)
             for r = 0, rows - 1 do
                 for c = 0, cols - 1 do
-                    local occ = Pack.ItemAtCell(haul, c, r) ~= nil
+                    local it = Pack.ItemAtCell(haul, c, r)
+                    local occ = it ~= nil
+                    local isRecent = occ and S.recentItem ~= nil and it == S.recentItem and (S.recentItemT or 0) > 0
+                    local cellCol = isRecent and nvgRGBA(255, 242, 185, 255) or (occ and Theme.Nvg(C.gold, 225) or nvgRGBA(32, 42, 38, 195))
                     Draw.RoundRect(
                         vg,
                         gx0 + c * cs + 1,
@@ -617,13 +661,19 @@ function M.Build()
                         cs - 2,
                         cs - 2,
                         1.5,
-                        occ and Theme.Nvg(C.gold, 225) or nvgRGBA(32, 42, 38, 195)
+                        cellCol
                     )
                 end
             end
 
             if S.overlay then
-                S.overlay:Draw(vg, w, h)
+                S.overlay:Draw(vg, w, h, {
+                    bagTarget = { x = 60, y = h - 43 },
+                    diveTarget = { x = w * 0.5, y = h - 43 },
+                    miniBagRect = S.miniBagRect,
+                    specials = S.specials,
+                    crackFound = S.crackFound,
+                })
             end
         end,
         onDown = function(x, y)
@@ -651,7 +701,8 @@ function M.Build()
                     local proj = oc:DotProduct(ray.direction)
                     if proj > 0 then
                         local closest = ray.origin + ray.direction * proj
-                        if (closest - item.pos):Length() <= item.r * 1.42 and proj < bestDist then
+                        local mul = (kind == "special") and 1.32 or 1.18
+                        if (closest - item.pos):Length() <= item.r * mul and proj < bestDist then
                             bestPick, bestType, bestDist = item, kind, proj
                         end
                     end
@@ -698,7 +749,12 @@ function M.Build()
     return page
 end
 
-function M.Enter()
+function M.Enter(data)
+    data = data or {}
+    local districtId = data.districtId or Store.state.activeDistrict or "local_pit"
+    Store.state.activeDistrict = districtId
+    MinePreload.SetDistrict(districtId)
+
     Gfx.Set3DActive(true)
     -- 每次下矿从空矿囊 0/16 出发，残留石料先收入工坊仓库
     Store.DepositHaulToWarehouse()
@@ -710,10 +766,12 @@ function M.Enter()
 
     S = {
         root = root,
+        districtId = districtId,
+        district = MineData.GetDistrict(districtId),
         floorRoot = nil,
         carveSeed = 1,
         floor = 1,
-        stratum = MineData.GetStratum(1),
+        stratum = MineData.GetStratum(1, districtId),
         lampCfg = lampCfg,
         stability = 100,
         floorHits = 0,
@@ -837,6 +895,10 @@ function M.Update(dt)
     end
 
     S.t = S.t + dt
+    if (S.recentItemT or 0) > 0 then
+        S.recentItemT = max(0, S.recentItemT - dt)
+        if S.recentItemT <= 0 then S.recentItem = nil end
+    end
     if S.overlay then S.overlay:Update(dt) end
     if S.lightFx then S.lightFx:Update(dt) end
 
@@ -882,14 +944,14 @@ function M.Update(dt)
             if not it.taken then
                 local rgb = it.haloRgb or it.glowRgb or { 0.90, 0.79, 0.58 }
                 if it.found and it.haloMat then
-                    local pulse = 0.14 + 0.10 * sin(S.t * 3.8 + it.pos.x)
+                    local pulse = 0.055 + 0.04 * sin(S.t * 3.8 + it.pos.x)
                     it.haloMat:SetShaderParameter("MatDiffColor", Variant(Color(rgb[1], rgb[2], rgb[3], pulse)))
-                    it.haloMat:SetShaderParameter("MatEmissiveColor", Variant(Color(rgb[1] * pulse * 0.55, rgb[2] * pulse * 0.55, rgb[3] * pulse * 0.55)))
+                    it.haloMat:SetShaderParameter("MatEmissiveColor", Variant(Color(rgb[1] * pulse * 0.45, rgb[2] * pulse * 0.45, rgb[3] * pulse * 0.45)))
                 elseif not it.found and it.seep and it.seep:IsEnabled() and it.seepMat then
-                    local sp = 0.08 + 0.08 * sin(S.t * 4.5 + it.pos.y)
-                    local boost = 0.50 + min(1.0, (it.exp or 0) * 3.0) * 0.60
+                    local sp = 0.05 + 0.045 * sin(S.t * 4.5 + it.pos.y)
+                    local boost = 0.50 + min(1.0, (it.exp or 0) * 3.0) * 0.55
                     it.seepMat:SetShaderParameter("MatDiffColor", Variant(Color(rgb[1], rgb[2], rgb[3], sp * boost)))
-                    it.seepMat:SetShaderParameter("MatEmissiveColor", Variant(Color(rgb[1] * sp * 0.85, rgb[2] * sp * 0.85, rgb[3] * sp * 0.85)))
+                    it.seepMat:SetShaderParameter("MatEmissiveColor", Variant(Color(rgb[1] * sp * 0.70, rgb[2] * sp * 0.70, rgb[3] * sp * 0.70)))
                 end
             end
         end

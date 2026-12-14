@@ -49,7 +49,7 @@ function M.Build()
         height = 46,
         paddingHorizontal = 4,
         fontSize = 13.5,
-        onClick = function() App.Goto("mine", {}) end,
+        onClick = function() App.Goto("minemap", {}) end,
     }
 
     marketDot = UI.Panel {
@@ -209,7 +209,7 @@ function M.Build()
             local tx3, ty3 = w * 0.50, oy + dh * 0.745
             local px3 = clampPlaqueX(w * 0.50, pw, w)
             local py3 = floor(min(h - 78 - ph, oy + dh * 0.825))
-            local deskSub = Economy.IsAuctionDay() and "夜市开拍" or "来客委托"
+            local deskSub = Economy.IsAuctionDay() and "公盘标王" or "来客·公盘"
             local r3 = Draw.CalloutPlaque(vg, {
                 x = px3, y = py3, w = pw, h = ph,
                 tx = tx3, ty = ty3,

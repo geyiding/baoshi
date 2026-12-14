@@ -105,7 +105,7 @@ function M.AutoFacet(sess, errScale)
 end
 
 local function isCrown(t)
-    return t == "table" or t:sub(1, 5) == "crown" or t == "star"
+    return t == "table" or t:sub(1, 5) == "crown" or t == "star" or t:sub(1, 4) == "dome"
 end
 
 local function sweetWidth()
@@ -452,7 +452,14 @@ function M.Enter(data)
     local gemPivot = root:CreateChild("GemPivot")
     gemPivot.scale = Vector3(GS, GS, GS)
     local rough = sess.rough
-    local gem = Gem.new(gemPivot, { species = rough.species, sat = rough.sat, clarity = rough.clarity, seed = rough.seed, planes = base })
+    local gem = Gem.new(gemPivot, {
+        species = rough.species,
+        sat = rough.sat,
+        clarity = rough.clarity,
+        seed = rough.seed,
+        planes = base,
+        tint = Judge.EffectiveTint(rough.species, rough.phenom or rough.rare),
+    })
     gem:SetClarity(rough.clarity, rough.seed, 1.0)
     if rough.rare == "galaxy" then gem:SetGalaxy(rough.seed, 1.0) end
     if sess.crack then

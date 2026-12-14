@@ -92,11 +92,13 @@ local function finishSetting()
     Audio.Play("reveal")
 
     local sess = S.sess
+    local phenomKey = sess.rough.phenom or sess.rough.rare
     local outcome = Judge.JudgeGem({
         species = sess.rough.species,
         sat = sess.rough.sat,
         clarity = sess.rough.clarity,
         rare = sess.rough.rare,
+        phenom = phenomKey,
         crackInside = sess.crackInside,
         crackSevere = sess.crackSevere,
         craftFlaw = sess.craftFlaw,
@@ -116,7 +118,13 @@ local function finishSetting()
     local sp = Species.SPECIES[sess.rough.species]
     local mountWord = S.opt.kind == "ring" and "戒" or "坠"
     local metalWord = S.opt.metal == "gold" and "金" or (S.opt.metal == "rose" and "玫瑰金" or (S.opt.metal == "platinum" and "铂" or "银"))
-    local pieceName = string.format("%s%s%s", sp.name, metalWord, mountWord)
+    local phName = outcome.phenomName
+    local pieceName
+    if phName then
+        pieceName = string.format("%s%s%s%s", phName, sp.name, metalWord, mountWord)
+    else
+        pieceName = string.format("%s%s%s", sp.name, metalWord, mountWord)
+    end
 
     S.pieceRecord = {
         id = Store.NewId(),
@@ -127,6 +135,12 @@ local function finishSetting()
         clarity = sess.rough.clarity,
         cloud = sess.rough.cloud or 0,
         rare = sess.rough.rare,
+        phenom = phenomKey,
+        phenomName = phName,
+        originId = sess.rough.originId,
+        originName = sess.rough.originName,
+        costPaid = sess.rough.costPaid,
+        partner = sess.rough.partner,
         unique = outcome.unique,
         seed = sess.rough.seed,
         carat = sess.facet.carat,
@@ -391,7 +405,14 @@ function M.Enter(data)
     local piece = root:CreateChild("SettingPiece")
     piece.scale = Vector3(MM, MM, MM)
 
-    local gem = Gem.new(root, { species = rough.species, sat = rough.sat, clarity = rough.clarity, seed = rough.seed, planes = planes })
+    local gem = Gem.new(root, {
+        species = rough.species,
+        sat = rough.sat,
+        clarity = rough.clarity,
+        seed = rough.seed,
+        planes = planes,
+        tint = Judge.EffectiveTint(rough.species, rough.phenom or rough.rare),
+    })
     gem:SetClarity(rough.clarity, rough.seed, 1.0)
     if rough.rare == "galaxy" then gem:SetGalaxy(rough.seed, 1.0) end
     if sess.crackLocal then

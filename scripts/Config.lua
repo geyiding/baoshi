@@ -82,6 +82,7 @@ local CUT_BASE = {
     princess = { diff = 2, sweet = 0.90, risk = 18 },
     oval     = { diff = 2, sweet = 0.95, risk = 14 },
     emerald  = { diff = 1, sweet = 1.12, risk = 6  },
+    cabochon = { diff = 1, sweet = 1.18, risk = 4  },
 }
 
 function M.MasteryLevel(xp)
