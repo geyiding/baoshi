@@ -317,7 +317,7 @@ local function drawUnifiedItem(vg, x0, y0, cs, item, gx, gy, rot, isSelected)
 
     local bx = x0 + (gx + bw * 0.5) * cs
     local by = y0 + (gy + bh * 0.5) * cs
-    local drawn = Draw.ImageBox(vg, item.sprite, bx, by, bw * cs - 10, bh * cs - 10, rot or 0, 1.0, nil, 1.04)
+    local drawn = Draw.ImageBox(vg, item.sprite, bx, by, bw * cs - 6, bh * cs - 6, rot or 0, 1.0, nil, 1.04)
     if not drawn then
         Draw.RoundRect(vg, bx - cs * 0.28, by - cs * 0.28, cs * 0.56, cs * 0.56, 6, Theme.Nvg(C.gold, 200))
     end

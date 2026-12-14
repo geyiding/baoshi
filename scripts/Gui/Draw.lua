@@ -185,9 +185,11 @@ function M.GetImage(vg, path)
     if not vg or not path or path == "" then return 0, 0, 0 end
     local rec = imgCache[path]
     if rec then
-        if rec.handle > 0 and rec.w == 0 and nvgImageSize then
+        if rec.handle > 0 and nvgImageSize then
             local ok, iw, ih = pcall(nvgImageSize, vg, rec.handle)
-            if ok and iw and iw > 0 then rec.w, rec.h = iw, ih end
+            if ok and iw and iw > 0 and ih and ih > 0 then
+                rec.w, rec.h = iw, ih
+            end
         end
         return rec.handle, rec.w, rec.h
     end

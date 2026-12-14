@@ -5,7 +5,7 @@ local Rough = require("Gem/Rough")
 
 local M = {}
 
-local floor, max, min = math.floor, math.max, math.min
+local floor, max, min, sqrt = math.floor, math.max, math.min, math.sqrt
 
 -- 0° 基准占格（相对左上角 0-based {dx, dy}）
 M.SHAPES = {
@@ -31,10 +31,15 @@ function M.Shape3D(shapeId)
     return M.SHAPE_3D[shapeId] or M.SHAPE_3D.s2x2
 end
 
+-- 柔和自然崩角凹缺：以右上角外侧球形凹面平滑削去一角，过渡圆润无机械直角
 function M.CornerNotch(ex, ey)
-    local cx = max(0, ex - 0.05)
-    local cy = max(0, ey - 0.05)
-    return min(cx, cy)
+    local dx = ex - 0.74
+    local dy = ey - 0.74
+    local dist = sqrt(dx * dx + dy * dy)
+    local r = 0.86
+    if dist >= r then return 0 end
+    local t = 1.0 - dist / r
+    return t * t * (3.0 - 2.0 * t) * 0.68
 end
 
 local MATRIX_LABEL = {
