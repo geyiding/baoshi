@@ -208,9 +208,7 @@ local function performSawCut(x0, y0, x1, y1, w, h)
         if S.halfANode then S.halfANode:SetEnabled(false) end
 
         -- 同步 Turn 控制器，避免 Update 覆盖对准旋转
-        local eul = targetSpinQ:EulerAngles()
-        S.turn.pitch = max(S.turn.minP, min(S.turn.maxP, eul.x))
-        S.turn.yaw = eul.y
+        S.turn:SetQuaternion(targetSpinQ)
         S.turn.auto = 0
 
         S.cut = { n = cutN, d = d }
@@ -468,7 +466,7 @@ function M.Enter(data)
     local bMat = JadeMat.BoulderMaterial(rough)
     Boulder.AttachBoulder(field, spin, bMat)
 
-    local turn = Bench.Turn.new(spin, { yaw = 22, pitch = -14, auto = 0 })
+    local turn = Bench.Turn.new(spin, { mode = "trackball", yaw = 22, pitch = -14, auto = 0 })
     local sawNode = makeSawDisc(root)
     local sparks = Fx.Puffs.new(root, { max = 48, size = 0.14, color = { 1.0, 0.78, 0.44 }, additive = true, opacity = 0.95, drag = 2.0, gravity = 3.0 })
     local dust = Fx.Puffs.new(root, { max = 48, size = 0.24, color = { 0.75, 0.74, 0.70 }, opacity = 0.38, drag = 1.6, gravity = 0.4 })

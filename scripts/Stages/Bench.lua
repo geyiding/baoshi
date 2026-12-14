@@ -37,6 +37,7 @@ function M.Setup(root, opts)
         Gfx.zone.fogStart = 5.5
         Gfx.zone.fogEnd = 13.5
     end
+    Gfx.SetBloom(0.42, 1.25, 3.8)
 
     local camPos = opts.cam or { 0, 1.5, -7.2 }
     local look = opts.look or { 0, 0.1, 0 }
@@ -86,23 +87,50 @@ function M.Setup(root, opts)
     }
 end
 
--- 惯性手转控制器（单位：度；pitch < 0 将顶部朝向 -Z 相机）
+-- 惯性手转控制器（trackball：相机空间四元数无死角；turntable：世界系俯仰×局部偏航）
 local Turn = {}
 Turn.__index = Turn
 
+local function makeTurntableQ(pitch, yaw)
+    return Quaternion(pitch, Vector3.RIGHT) * Quaternion(yaw, Vector3.UP)
+end
+
+local function camAxes()
+    local cn = Gfx.cameraNode
+    if cn then
+        return cn.worldRight, cn.worldUp
+    end
+    return Vector3.RIGHT, Vector3.UP
+end
+
 function Turn.new(node, opts)
     opts = opts or {}
-    return setmetatable({
+    local mode = opts.mode or "trackball"
+    local yaw = opts.yaw or 25.0
+    local pitch = opts.pitch or -18.0
+    local q = opts.q or makeTurntableQ(pitch, yaw)
+    local self = setmetatable({
         node = node,
-        yaw = opts.yaw or 25.0,
-        pitch = opts.pitch or -18.0,
-        minP = opts.minP or -68.0,
-        maxP = opts.maxP or 68.0,
+        mode = mode,
+        yaw = yaw,
+        pitch = pitch,
+        minP = opts.minP or -95.0,
+        maxP = opts.maxP or 95.0,
+        sens = opts.sens or 0.68,
+        pitchSens = opts.pitchSens or 0.58,
         vy = 0.0,
         vp = 0.0,
         auto = opts.auto or 0.0,
+        q = q,
         drag = false,
     }, Turn)
+    if node then node.rotation = self.q end
+    return self
+end
+
+function Turn:SetQuaternion(q)
+    self.q = q:Normalized()
+    if self.node then self.node.rotation = self.q end
 end
 
 function Turn:Start()
@@ -112,12 +140,24 @@ function Turn:Start()
 end
 
 function Turn:Move(dx, dy)
-    local dYaw = -dx * 0.45
-    local dPitch = -dy * 0.36
-    self.yaw = self.yaw + dYaw
-    self.pitch = max(self.minP, min(self.maxP, self.pitch + dPitch))
-    self.vy = dYaw * 42.0
-    self.vp = dPitch * 42.0
+    if self.mode == "turntable" then
+        local dYaw = -dx * self.sens
+        local dPitch = -dy * self.pitchSens
+        self.yaw = self.yaw + dYaw
+        self.pitch = max(self.minP, min(self.maxP, self.pitch + dPitch))
+        self.vy = dYaw * 48.0
+        self.vp = dPitch * 48.0
+        self.q = makeTurntableQ(self.pitch, self.yaw)
+    else
+        local dYaw = -dx * self.sens
+        local dPitch = -dy * self.sens
+        local camR, camU = camAxes()
+        local dq = Quaternion(dPitch, camR) * Quaternion(dYaw, camU)
+        self.q = (dq * self.q):Normalized()
+        self.vy = dYaw * 48.0
+        self.vp = dPitch * 48.0
+    end
+    if self.node then self.node.rotation = self.q end
 end
 
 function Turn:End()
@@ -126,14 +166,25 @@ end
 
 function Turn:Update(dt)
     if not self.drag then
-        self.yaw = self.yaw + self.vy * dt + self.auto * dt
-        self.pitch = max(self.minP, min(self.maxP, self.pitch + self.vp * dt))
-        local k = exp(-dt * 3.6)
+        if self.mode == "turntable" then
+            self.yaw = self.yaw + self.vy * dt + self.auto * dt
+            self.pitch = max(self.minP, min(self.maxP, self.pitch + self.vp * dt))
+            self.q = makeTurntableQ(self.pitch, self.yaw)
+        else
+            local stepY = self.vy * dt + self.auto * dt
+            local stepP = self.vp * dt
+            if math.abs(stepY) > 1e-4 or math.abs(stepP) > 1e-4 then
+                local camR, camU = camAxes()
+                local dq = Quaternion(stepP, camR) * Quaternion(stepY, camU)
+                self.q = (dq * self.q):Normalized()
+            end
+        end
+        local k = exp(-dt * 4.2)
         self.vy = self.vy * k
         self.vp = self.vp * k
     end
     if self.node then
-        self.node.rotation = Quaternion(self.pitch, self.yaw, 0)
+        self.node.rotation = self.q
     end
 end
 

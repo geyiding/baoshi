@@ -192,4 +192,87 @@ function M.BestPlacements(rough, fieldB, cut)
     return out
 end
 
+function M.Footprint(kind)
+    local mm = (JadeData.PRODUCTS[kind] and JadeData.PRODUCTS[kind].mm) or 40
+    local s = mm / M.JADE_UNIT_MM
+    if kind == "bangle" then
+        return { rOut = 1.17 * s, rIn = 0.83 * s }
+    elseif kind == "buckle" then
+        return { rOut = 1.0 * s, rIn = 0.0 }
+    else
+        return { rOut = 0.94 * s, rIn = 0.0 }
+    end
+end
+
+--- 判断切面上两件取料位置是否不重叠（支持手镯中心“取镯出芯”嵌套）
+function M.CanCoexist(itemA, itemB, cutN)
+    local u, v = M.FaceBasis(cutN)
+    local dx = itemA.f.x - itemB.f.x
+    local dy = itemA.f.y - itemB.f.y
+    local dz = itemA.f.z - itemB.f.z
+    local du = dx * u.x + dy * u.y + dz * u.z
+    local dv = dx * v.x + dy * v.y + dz * v.z
+    local dist = sqrt(du * du + dv * dv)
+    local fpA = M.Footprint(itemA.kind)
+    local fpB = M.Footprint(itemB.kind)
+    if dist >= (fpA.rOut + fpB.rOut + 0.015) then
+        return true
+    end
+    if itemA.kind == "bangle" and itemB.kind ~= "bangle" and fpA.rIn > fpB.rOut then
+        return (dist + fpB.rOut) <= (fpA.rIn - 0.02)
+    end
+    if itemB.kind == "bangle" and itemA.kind ~= "bangle" and fpB.rIn > fpA.rOut then
+        return (dist + fpA.rOut) <= (fpB.rIn - 0.02)
+    end
+    return false
+end
+
+--- 在切面及已有手镯空心处寻找指定形制的最佳非重叠空位
+function M.FindFreeSpot(rough, fieldB, cut, kind, existingItems)
+    local n, d = cut.n, cut.d
+    local u, v = M.FaceBasis(n)
+    local c0 = Poly.Scale3(n, d)
+    local best = nil
+
+    local function testPos(f)
+        local cand = { kind = kind, f = f }
+        for _, it in ipairs(existingItems or {}) do
+            if not M.CanCoexist(cand, it, n) then return end
+        end
+        local mat = M.PickMatrix(kind, n, f)
+        local e = M.EvalPick(rough, fieldB, kind, mat, true)
+        if e.fit <= 0.985 then return end
+        local score = e.value + e.fit * 10.0
+        if not best or score > best.score then
+            best = { score = score, f = f, e = e, M = mat }
+        end
+    end
+
+    -- 优先尝试手镯空心“取镯出芯”
+    if kind ~= "bangle" then
+        for _, it in ipairs(existingItems or {}) do
+            if it.kind == "bangle" then
+                testPos(V(it.f.x, it.f.y, it.f.z))
+            end
+        end
+    end
+
+    local R = fieldB.R0 or 0.9
+    for i = -4, 4 do
+        for j = -4, 4 do
+            local f = Poly.Add3(
+                Poly.Add3(c0, Poly.Scale3(u, (i / 4.0) * R * 0.82)),
+                Poly.Scale3(v, (j / 4.0) * R * 0.82)
+            )
+            testPos(f)
+        end
+    end
+
+    if best then
+        best.M = M.PickMatrix(kind, n, best.f)
+        best.e = M.EvalPick(rough, fieldB, kind, best.M, false)
+    end
+    return best
+end
+
 return M

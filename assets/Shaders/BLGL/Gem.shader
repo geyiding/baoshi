@@ -271,10 +271,10 @@ void fragment() {
     }
     col += info.y * vec3(0.10, 0.07, 0.03);
 
-    vec3 disp = neutral_tonemap(col);
     if (u_params3.y > 0.5) {
+        vec3 disp = neutral_tonemap(col);
         ALBEDO = srgb_encode(clamp(disp, vec3(0.0), vec3(1.0)));
     } else {
-        ALBEDO = vec3(aces_inv_ch(disp.r), aces_inv_ch(disp.g), aces_inv_ch(disp.b));
+        ALBEDO = clamp(col, vec3(0.0), vec3(16.0));
     }
 }

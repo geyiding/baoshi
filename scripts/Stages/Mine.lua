@@ -30,18 +30,23 @@ local page, doneBtn, chooseMask
 ---@type table[]
 local chooseSlots = {}
 
+local function ridge(x, y, s)
+    return 1.0 - abs(Field.Fbm(x, y, 0.5, 3, s)) * 2.0
+end
+
 local function surfZ(x, y)
     -- +Z 朝里（远离相机），-Z 朝相机；岩壁在 z >= surfZ 时为实心
-    local z = -0.35 * Field.Fbm(x * 0.25, y * 0.25, 0.5, 3, 3)
-    local layer = y * 0.65 + 0.85 * Field.Fbm(x * 0.28, y * 0.28, 1.5, 2, 7)
+    local z = -0.45 * Field.Fbm(x * 0.24, y * 0.24, 0.5, 3, 3)
+    z = z - 0.24 * ridge(x * 0.55, y * 0.55, 5)
+    local layer = y * 0.65 + 0.88 * Field.Fbm(x * 0.26, y * 0.26, 1.5, 2, 7)
     local f = layer - floor(layer)
-    z = z - (0.24 * (f ^ 3) - 0.10)
+    z = z - (0.28 * (f ^ 3) - 0.12)
     z = z - 0.10 * Field.Fbm(x * 1.4, y * 1.4, 2.5, 2, 9)
-    -- 两侧与顶部微向相机包拢，形成坑道纵深
+    -- 两侧与顶部向相机包拢，形成坑道纵深
     local side = max(0, min(1, (abs(x) - 1.35) / 1.4)) ^ 1.5
     local top = max(0, min(1, (y - 2.35) / 1.4)) ^ 1.5
-    z = z - 1.0 * side - 0.8 * top
-    return max(-1.25, min(0.85, z))
+    z = z - 1.05 * side - 0.85 * top
+    return max(-1.30, min(0.90, z))
 end
 
 local WALL_COLORS = {
@@ -114,15 +119,45 @@ local function buildNoduleMesh(parent, nd)
         end
     end
     cg:Commit()
+    local haloMat = Gfx.MatAlpha(isJade and { 0.65, 0.88, 0.69 } or { 0.90, 0.79, 0.58 }, 0.0, 1.0)
+    haloMat:SetShaderParameter("MatEmissiveColor", Variant(Color(0, 0, 0)))
+    local halo = grp:CreateChild("Halo")
+    halo.scale = Vector3(r * 1.18, r * (isJade and 0.98 or 1.18), r * 1.18)
+    local hcg = halo:CreateComponent("CustomGeometry")
+    hcg:SetNumGeometries(1)
+    hcg:BeginGeometry(0, TRIANGLE_LIST)
+    for i = 0, 7 do
+        local phi0, phi1 = (i / 8) * PI, ((i + 1) / 8) * PI
+        for j = 0, 11 do
+            local th0, th1 = (j / 12) * PI * 2, ((j + 1) / 12) * PI * 2
+            local function spPt(ph, th)
+                return Vector3(sin(ph) * cos(th), cos(ph), sin(ph) * sin(th))
+            end
+            local a, b, c2, d2 = spPt(phi0, th0), spPt(phi1, th0), spPt(phi0, th1), spPt(phi1, th1)
+            hcg:DefineVertex(a); hcg:DefineNormal(a)
+            hcg:DefineVertex(b); hcg:DefineNormal(b)
+            hcg:DefineVertex(c2); hcg:DefineNormal(c2)
+            hcg:DefineVertex(c2); hcg:DefineNormal(c2)
+            hcg:DefineVertex(b); hcg:DefineNormal(b)
+            hcg:DefineVertex(d2); hcg:DefineNormal(d2)
+        end
+    end
+    hcg:Commit()
+    hcg:SetMaterial(haloMat)
+    halo:SetEnabled(false)
+    nd.halo = halo
+    nd.haloMat = haloMat
+
     if isJade then
         local bm = JadeMat.BoulderMaterial(rough)
         cg:SetMaterial(bm)
     else
-        local rm = RockMat.Create({ scale = 8.0, bump = 0.25, rough = 0.65, sparkle = 1.2 })
+        local rm = RockMat.Create({ scale = 8.0, bump = 0.25, rough = 0.65, sparkle = 1.4 })
         cg:SetMaterial(rm.opaque)
         -- 露在外皮上的数粒发光晶尖
         local sp = Species.SPECIES[rough.species]
-        local tipMat = Gfx.MatPBR(sp.tint, 0.08, 0.12)
+        local tipMat = Gfx.MatPBR(sp.tint, 0.06, 0.14)
+        tipMat:SetShaderParameter("MatEmissiveColor", Variant(Color(sp.tint[1] * 0.14, sp.tint[2] * 0.14, sp.tint[3] * 0.14)))
         local cnt = 3 + (rough.seed % 3)
         for k = 1, cnt do
             local tip = grp:CreateChild("Tip" .. k)
@@ -151,6 +186,7 @@ local function buildNoduleMesh(parent, nd)
             tcg:SetMaterial(tipMat)
         end
     end
+    cg.castShadows = false
     return grp
 end
 
@@ -159,25 +195,28 @@ local function makeBoxBeam(parent, sx, sy, sz, pos, rotZ, mat)
     n.position = pos
     n.rotation = Quaternion(0, 0, rotZ)
     local cg = n:CreateComponent("CustomGeometry")
+    cg.castShadows = false
     local hx, hy, hz = sx * 0.5, sy * 0.5, sz * 0.5
+    local uF, vF = max(1, floor(sx * 1.2 + 0.5)), max(1, floor(sy * 1.2 + 0.5))
+    local uS = max(1, floor(sz * 1.2 + 0.5))
     local faces = {
-        { Vector3(0, 0, -1), Vector3(-hx, -hy, -hz), Vector3(-hx, hy, -hz), Vector3(hx, hy, -hz), Vector3(hx, -hy, -hz) },
-        { Vector3(0, 0, 1), Vector3(hx, -hy, hz), Vector3(hx, hy, hz), Vector3(-hx, hy, hz), Vector3(-hx, -hy, hz) },
-        { Vector3(-1, 0, 0), Vector3(-hx, -hy, hz), Vector3(-hx, hy, hz), Vector3(-hx, hy, -hz), Vector3(-hx, -hy, -hz) },
-        { Vector3(1, 0, 0), Vector3(hx, -hy, -hz), Vector3(hx, hy, -hz), Vector3(hx, hy, hz), Vector3(hx, -hy, hz) },
-        { Vector3(0, 1, 0), Vector3(-hx, hy, -hz), Vector3(-hx, hy, hz), Vector3(hx, hy, hz), Vector3(hx, hy, -hz) },
-        { Vector3(0, -1, 0), Vector3(-hx, -hy, hz), Vector3(-hx, -hy, -hz), Vector3(hx, -hy, -hz), Vector3(hx, -hy, hz) },
+        { Vector3(0, 0, -1), Vector3(-hx, -hy, -hz), Vector3(-hx, hy, -hz), Vector3(hx, hy, -hz), Vector3(hx, -hy, -hz), uF, vF },
+        { Vector3(0, 0, 1), Vector3(hx, -hy, hz), Vector3(hx, hy, hz), Vector3(-hx, hy, hz), Vector3(-hx, -hy, hz), uF, vF },
+        { Vector3(-1, 0, 0), Vector3(-hx, -hy, hz), Vector3(-hx, hy, hz), Vector3(-hx, hy, -hz), Vector3(-hx, -hy, -hz), uS, vF },
+        { Vector3(1, 0, 0), Vector3(hx, -hy, -hz), Vector3(hx, hy, -hz), Vector3(hx, hy, hz), Vector3(hx, -hy, hz), uS, vF },
+        { Vector3(0, 1, 0), Vector3(-hx, hy, -hz), Vector3(-hx, hy, hz), Vector3(hx, hy, hz), Vector3(hx, hy, -hz), uF, uS },
+        { Vector3(0, -1, 0), Vector3(-hx, -hy, hz), Vector3(-hx, -hy, -hz), Vector3(hx, -hy, -hz), Vector3(hx, -hy, hz), uF, uS },
     }
     cg:SetNumGeometries(1)
     cg:BeginGeometry(0, TRIANGLE_LIST)
     for _, f in ipairs(faces) do
-        local nrm, a, b, c, d = f[1], f[2], f[3], f[4], f[5]
-        cg:DefineVertex(a); cg:DefineNormal(nrm); cg:DefineTexCoord(Vector2(0, 1))
+        local nrm, a, b, c, d, uu, vv = f[1], f[2], f[3], f[4], f[5], f[6], f[7]
+        cg:DefineVertex(a); cg:DefineNormal(nrm); cg:DefineTexCoord(Vector2(0, vv))
         cg:DefineVertex(b); cg:DefineNormal(nrm); cg:DefineTexCoord(Vector2(0, 0))
-        cg:DefineVertex(c); cg:DefineNormal(nrm); cg:DefineTexCoord(Vector2(1, 0))
-        cg:DefineVertex(a); cg:DefineNormal(nrm); cg:DefineTexCoord(Vector2(0, 1))
-        cg:DefineVertex(c); cg:DefineNormal(nrm); cg:DefineTexCoord(Vector2(1, 0))
-        cg:DefineVertex(d); cg:DefineNormal(nrm); cg:DefineTexCoord(Vector2(1, 1))
+        cg:DefineVertex(c); cg:DefineNormal(nrm); cg:DefineTexCoord(Vector2(uu, 0))
+        cg:DefineVertex(a); cg:DefineNormal(nrm); cg:DefineTexCoord(Vector2(0, vv))
+        cg:DefineVertex(c); cg:DefineNormal(nrm); cg:DefineTexCoord(Vector2(uu, 0))
+        cg:DefineVertex(d); cg:DefineNormal(nrm); cg:DefineTexCoord(Vector2(uu, vv))
     end
     cg:Commit()
     cg:SetMaterial(mat)
@@ -250,6 +289,7 @@ local function strikeAt(wPos, wNorm)
             nd.exp = computeExposure(nd)
             if not nd.found and nd.exp >= 0.34 then
                 nd.found = true
+                if nd.halo then nd.halo:SetEnabled(true) end
                 Audio.Play("sparkle")
                 Kit.ShowToast("露出矿瘤！点它收进矿篓")
             end
@@ -369,6 +409,14 @@ function M.Build()
     local canvas = Kit.Canvas {
         onDraw = function(vg, _, _, w, h)
             if not S then return end
+            -- 矿洞暗角氛围
+            if nvgRadialGradient and nvgFillPaint then
+                local pnt = nvgRadialGradient(vg, w * 0.5, h * 0.48, min(w, h) * 0.32, max(w, h) * 0.72, nvgRGBA(0, 0, 0, 0), nvgRGBA(4, 3, 3, 175))
+                nvgBeginPath(vg)
+                nvgRect(vg, 0, 0, w, h)
+                nvgFillPaint(vg, pnt)
+                nvgFill(vg)
+            end
             -- 顶部标题与体力条（深色铭牌托底避免被木梁抢文字对比度）
             Draw.PlaqueBox(vg, w * 0.5 - 122, 54, 244, 62, 10)
             Draw.Text(vg, w * 0.5, 69, string.format("深岩矿洞 · 第 %d 趟", (Store.state.trips or 0) + 1), 13, C.paper, "c", "m", "serif", "bold", 1.5)
@@ -492,27 +540,38 @@ function M.Enter()
         hintWarn = false,
     }
 
-    Gfx.SetBgColor(0.015, 0.012, 0.012)
+    Gfx.SetBgColor(0.010, 0.008, 0.008)
+    Gfx.SetBloom(0.45, 1.25, 4.0)
     if Gfx.zone then
-        Gfx.zone.ambientColor = Color(0.06, 0.05, 0.045)
-        Gfx.zone.fogStart = 12
-        Gfx.zone.fogEnd = 28
+        Gfx.zone.ambientColor = Color(0.032, 0.036, 0.046)
+        Gfx.zone.fogStart = 10
+        Gfx.zone.fogEnd = 24
     end
     if Gfx.cameraNode and Gfx.camera then
         Gfx.cameraNode.position = Vector3(0, 0.1, -9.2)
         Gfx.cameraNode:LookAt(Vector3(0, -0.1, 0))
         Gfx.camera.fov = 48.0
     end
-    if Gfx.keyNode and Gfx.keyLight then
-        Gfx.keyNode.position = Vector3(2.4, 3.4, -7.2)
-        Gfx.keyNode:LookAt(S.lampNow)
-        Gfx.keyLight.brightness = 1.65
-    end
+    -- 压低全局方向主光，把主照明交给矿工聚光头灯
+    if Gfx.keyLight then Gfx.keyLight.brightness = 0.04 end
     if Gfx.rimNode and Gfx.rimLight then
         Gfx.rimNode.position = Vector3(-3.0, -2.0, -5.0)
         Gfx.rimNode:LookAt(Vector3(0, 0, 0))
-        Gfx.rimLight.brightness = 0.45
+        Gfx.rimLight.brightness = 0.28
+        Gfx.rimLight.color = Color(0.38, 0.48, 0.64)
     end
+
+    local headNode = root:CreateChild("Headlamp")
+    headNode.position = Vector3(2.4, 3.4, -8.5)
+    headNode:LookAt(S.lampNow)
+    local headLight = headNode:CreateComponent("Light")
+    headLight.lightType = LIGHT_SPOT
+    headLight.color = Color(1.0, 0.94, 0.84)
+    headLight.brightness = 4.6
+    headLight.range = 24.0
+    headLight.fov = 44.0
+    headLight.castShadows = false
+    S.headNode = headNode
 
     -- 5 个埋藏矿瘤（确保第 1 颗靠中间且埋得较浅）
     local placed = {}
@@ -553,8 +612,8 @@ function M.Enter()
         }
     end
 
-    -- 岩壁密度场（26×34×14 ≈ 12,376 体素，分 8^3 块快速雕刻）
-    local field = Field.new(26, 34, 14, 0.22, -2.75, -3.63, -1.35)
+    -- 高精度岩壁密度场（32×44×18 ≈ 25,344 体素，分 8^3 块支持硬影雕刻）
+    local field = Field.new(32, 44, 18, 0.19, -2.95, -4.08, -1.45)
     field:Fill(function(x, y, z)
         local d = (z - surfZ(x, y)) * 2.0 + 0.28 * Field.Fbm(x * 0.9, y * 0.9, z * 0.9, 3, S.seed)
         if y < -3.05 then
@@ -572,45 +631,51 @@ function M.Enter()
         elseif Field.Fbm(x * 0.5, y * 0.5, z * 0.5, 2, S.seed + 8) > 0.35 then mv = 2
         elseif sin(y * 1.1 + Field.Fbm(x * 0.3, y * 0.3, z * 0.3, 2, S.seed) * 3) > 0.88 then mv = 3
         end
-        return d, mv, 0.72
+        return d, mv, 0.82
     end)
 
-    local wallMat = RockMat.Create({ scale = 3.2, bump = 0.45, rough = 0.76, wetDarken = 0.55, sparkle = 0.35 })
+    local wallMat = RockMat.Create({ scale = 3.4, bump = 0.52, rough = 0.78, wetDarken = 0.52, sparkle = 0.45 })
     field:Attach(root, wallMat.opaque, function(x, y, z, mid)
         local c = WALL_COLORS[mid] or WALL_COLORS[0]
         local k = 0.82 + 0.28 * Field.VNoise(x * 2.1, y * 2.1, z * 2.1, 4)
         local dark = y < -3.0 and 0.6 or 1.0
         return c[1] * k * dark, c[2] * k * dark, c[3] * k * dark
-    end, function() return 0.72 end, 0.78)
+    end, function() return 0.85 end, 0.80, nil, false)
     S.field = field
 
     for _, nd in ipairs(S.nodules) do
         nd.node = buildNoduleMesh(root, nd)
         nd.exp = computeExposure(nd)
+        if nd.exp >= 0.34 then
+            nd.found = true
+            if nd.halo then nd.halo:SetEnabled(true) end
+        end
     end
 
     -- 矿洞木支架
-    local woodMat = Gfx.MatTex(Tex.Wood("#3a2617"), 0.88, 0.0)
+    local woodMat = Gfx.MatTex(Tex.Wood("#3a2617"), 0.86, 0.0)
     makeBoxBeam(root, 0.42, 7.6, 0.44, Vector3(-1.85, -0.1, -1.65), -2.2, woodMat)
     makeBoxBeam(root, 0.42, 7.6, 0.44, Vector3(1.85, -0.1, -1.65), 2.2, woodMat)
     makeBoxBeam(root, 4.35, 0.46, 0.52, Vector3(0, 3.15, -1.65), -1.2, woodMat)
 
-    -- 马灯（挂在左梁下的暖色发光灯笼）
+    -- 马灯（挂在左梁下的暖色 HDR 泛光灯笼 + 吊钩）
     local ln = root:CreateChild("Lantern")
-    ln.position = Vector3(-1.12, 2.35, -1.95)
+    ln.position = Vector3(-1.24, 1.95, -1.95)
     local ll = ln:CreateComponent("Light")
     ll.lightType = LIGHT_POINT
-    ll.color = Color(1.0, 0.68, 0.36)
-    ll.brightness = 2.4
-    ll.range = 7.5
+    ll.color = Color(1.0, 0.68, 0.34)
+    ll.brightness = 4.2
+    ll.range = 9.5
     S.lantern = ll
     local bulb = ln:CreateChild("Bulb")
     bulb.scale = Vector3(0.11, 0.18, 0.11)
     local bm = bulb:CreateComponent("StaticModel")
     local boxMdl = cache:GetResource("Model", "Models/Cylinder.mdl")
     if boxMdl then bm.model = boxMdl end
-    bm:SetMaterial(Gfx.MatUnlit({ 1.0, 0.72, 0.34 }))
-    local brassMat = Gfx.MatMetal({ 0.32, 0.24, 0.14 }, 0.35)
+    local bulbMat = Gfx.MatUnlit({ 1.0, 0.56, 0.14 })
+    bulbMat:SetShaderParameter("MatEmissiveColor", Variant(Color(5.5, 2.2, 0.35)))
+    bm:SetMaterial(bulbMat)
+    local brassMat = Gfx.MatMetal({ 0.48, 0.36, 0.22 }, 0.32)
     for _, dy in ipairs({ -0.10, 0.10 }) do
         local cap = ln:CreateChild("LanternCap")
         cap.position = Vector3(0, dy, 0)
@@ -619,10 +684,17 @@ function M.Enter()
         if boxMdl then cm.model = boxMdl end
         cm:SetMaterial(brassMat)
     end
+    local hook = ln:CreateChild("LanternHook")
+    hook.position = Vector3(0, 0.58, 0)
+    hook.scale = Vector3(0.025, 0.96, 0.025)
+    local hm = hook:CreateComponent("StaticModel")
+    if boxMdl then hm.model = boxMdl end
+    hm:SetMaterial(brassMat)
 
     S.debris = Fx.Debris.new(root, { max = 40, size = 0.075, floorY = -3.1, color = { 0.48, 0.42, 0.37 } })
     S.dust = Fx.Puffs.new(root, { max = 80, size = 0.65, color = { 0.62, 0.56, 0.48 }, opacity = 0.32, drag = 1.4, gravity = -0.04 })
     S.sparks = Fx.Puffs.new(root, { max = 48, size = 0.16, color = { 1.0, 0.76, 0.46 }, additive = true, opacity = 0.95, drag = 2.4, gravity = 3.5 })
+    S.motes = Fx.Puffs.new(root, { max = 28, size = 0.09, color = { 0.92, 0.79, 0.62 }, additive = true, opacity = 0.28, drag = 0.2, gravity = -0.01 })
 
     doneBtn:SetDisabled(true)
     chooseMask:SetVisible(false)
@@ -633,12 +705,25 @@ end
 function M.Update(dt)
     if not S then return end
     S.t = S.t + dt
-    if Gfx.keyNode then
+    if S.headNode then
         S.lampNow = S.lampNow:Lerp(S.lampTarget, 1 - math.exp(-dt * 4))
-        Gfx.keyNode:LookAt(S.lampNow)
+        S.headNode:LookAt(S.lampNow)
     end
     if S.lantern then
-        S.lantern.brightness = 2.3 + sin(S.t * 11) * 0.18 + (math.random() - 0.5) * 0.2
+        S.lantern.brightness = 4.0 + sin(S.t * 11) * 0.32 + (math.random() - 0.5) * 0.35
+    end
+    for _, nd in ipairs(S.nodules) do
+        if not nd.taken and nd.found and nd.haloMat then
+            local pulse = 0.16 + 0.12 * sin(S.t * 3.5 + nd.pos.x)
+            nd.haloMat:SetShaderParameter("MatDiffColor", Variant(Color(0.90, 0.79, 0.58, pulse)))
+            nd.haloMat:SetShaderParameter("MatEmissiveColor", Variant(Color(0.55 * pulse, 0.46 * pulse, 0.32 * pulse)))
+        end
+    end
+    if S.motes then
+        if math.random() < dt * 3.0 then
+            S.motes:Emit(Vector3((math.random() - 0.5) * 3.2, (math.random() - 0.5) * 4.2, -1.8 - math.random() * 2.5), 1, { speed = 0.06, up = 0.03, life = 3.8 })
+        end
+        S.motes:Update(dt)
     end
     if S.shake > 0 then
         S.shake = max(0, S.shake - dt)
@@ -655,11 +740,19 @@ function M.Update(dt)
 end
 
 function M.Exit()
+    Audio.Loop("cave", 0)
+    if Gfx.keyLight then Gfx.keyLight.brightness = 1.6 end
+    if Gfx.rimLight then
+        Gfx.rimLight.brightness = 0.85
+        Gfx.rimLight.color = Color(0.80, 0.86, 1.0)
+    end
+    Gfx.SetBloom(0.42, 1.25, 3.8)
     if S then
         if S.field then S.field:Destroy() end
         if S.debris then S.debris:Destroy() end
         if S.dust then S.dust:Destroy() end
         if S.sparks then S.sparks:Destroy() end
+        if S.motes then S.motes:Destroy() end
         if S.root then S.root:Remove() end
     end
     S = nil

@@ -296,7 +296,10 @@ end
 function M.Create(parent, opts)
     opts = opts or {}
     local mDef = Species.METALS[opts.metal or "gold"] or Species.METALS.gold
-    local mat = Gfx.MatMetal(mDef.color, mDef.rough)
+    local envI = opts.envI or 1.45
+    local cab = opts.cabinet or 0.0
+    local lightV = opts.light or 1.0
+    local mat = Gfx.MatMetal(mDef.color, mDef.rough, { envI = envI, cabinet = cab, light = lightV })
 
     local planes = opts.planes
     local S = opts.gemScaleMM or 1.0
@@ -384,16 +387,18 @@ function M.Create(parent, opts)
         jump.rotation = Quaternion(90, 0, 0)
         fillTorus(jump:CreateComponent("CustomGeometry"), 0.72, 0.24, 20, 6, mat)
 
-        for _, side in ipairs({ -1, 1 }) do
-            for i = 1, 22 do
-                local t = i / 22.0
-                local lx = side * sin(t * PI * 0.5) * 14.0
-                local ly = rTop + 3.2 + t * 38.0 - sin(t * PI) * 3.0
-                local lz = 0.2 + t * 4.5
-                local ln = root:CreateChild("Link")
-                ln.position = Vector3(lx, ly, lz)
-                ln.rotation = Quaternion((i % 2) * 90, 0, side * -35)
-                fillTorus(ln:CreateComponent("CustomGeometry"), 0.50, 0.14, 12, 5, mat)
+        if not opts.hideChain then
+            for _, side in ipairs({ -1, 1 }) do
+                for i = 1, 22 do
+                    local t = i / 22.0
+                    local lx = side * sin(t * PI * 0.5) * 14.0
+                    local ly = rTop + 3.2 + t * 38.0 - sin(t * PI) * 3.0
+                    local lz = 0.2 + t * 4.5
+                    local ln = root:CreateChild("Link")
+                    ln.position = Vector3(lx, ly, lz)
+                    ln.rotation = Quaternion((i % 2) * 90, 0, side * -35)
+                    fillTorus(ln:CreateComponent("CustomGeometry"), 0.50, 0.14, 12, 5, mat)
+                end
             end
         end
     end
@@ -408,6 +413,10 @@ function M.Create(parent, opts)
         pavD = pavD,
         SetProngs = function(_, t)
             for _, p in ipairs(prongs) do p:SetT(t) end
+        end,
+        SetLight = function(_, v)
+            lightV = v or 1.0
+            mat:SetShaderParameter("u_params", Variant(Vector4(mDef.rough, envI, lightV, cab)))
         end,
         Destroy = function(_)
             if root then root:Remove() end

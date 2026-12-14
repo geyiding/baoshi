@@ -187,6 +187,5 @@ void fragment() {
         lit += vec3(1.0, 0.97, 0.9) * exp(-dist * 40.0) * u_torch.w * 0.9;
     }
 
-    vec3 disp = neutral_tonemap(lit);
-    ALBEDO = vec3(aces_inv_ch(disp.r), aces_inv_ch(disp.g), aces_inv_ch(disp.b));
+    ALBEDO = clamp(lit, vec3(0.0), vec3(12.0));
 }

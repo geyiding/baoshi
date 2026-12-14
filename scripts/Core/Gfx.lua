@@ -1,4 +1,4 @@
--- 3D 场景与材质工具：单场景、主相机、Zone（Studio.xml 立方体反射）、主副灯与摄影棚图集
+-- 3D 场景与材质工具：单场景、主相机、Zone（纯内存立方体反射 + Neutral 色调映射 + UE Bloom）、主副灯与摄影棚图集
 local M = {}
 
 local min, max, sqrt = math.min, math.max, math.sqrt
@@ -70,11 +70,48 @@ function M.EnvAtlas(kind)
     return envAtlases[name]
 end
 
+local FACE_DIRS = {
+    [0] = { { 0, 0, -1 }, { 0, -1, 0 }, { 1, 0, 0 } },
+    [1] = { { 0, 0, 1 }, { 0, -1, 0 }, { -1, 0, 0 } },
+    [2] = { { 1, 0, 0 }, { 0, 0, 1 }, { 0, 1, 0 } },
+    [3] = { { 1, 0, 0 }, { 0, 0, -1 }, { 0, -1, 0 } },
+    [4] = { { 1, 0, 0 }, { 0, -1, 0 }, { 0, 0, 1 } },
+    [5] = { { -1, 0, 0 }, { 0, -1, 0 }, { 0, 0, -1 } },
+}
+
 local function loadEnvCubemap()
-    local tex = cache:GetResource("TextureCube", "Textures/Env/Studio.xml")
-    if not tex then
-        print("[Gfx] missing env cubemap: Textures/Env/Studio.xml")
-        return nil
+    if not (_G.TextureCube and _G.TextureCube.new and _G.Image) then return nil end
+    local sz = 16
+    local tex = TextureCube:new()
+    if tex.SetSRGB then tex:SetSRGB(true) end
+    local pxCol = Color(0, 0, 0, 1)
+    for face = 0, 5 do
+        local axes = FACE_DIRS[face]
+        local right, up, fwd = axes[1], axes[2], axes[3]
+        local img = Image()
+        img:SetSize(sz, sz, 4)
+        for y = 0, sz - 1 do
+            for x = 0, sz - 1 do
+                local uu = (x + 0.5) / sz * 2 - 1
+                local vv = (y + 0.5) / sz * 2 - 1
+                local dx = fwd[1] + uu * right[1] + vv * up[1]
+                local dy = fwd[2] + uu * right[2] + vv * up[2]
+                local dz = fwd[3] + uu * right[3] + vv * up[3]
+                local inv = 1 / max(1e-6, sqrt(dx * dx + dy * dy + dz * dz))
+                dx, dy, dz = dx * inv, dy * inv, dz * inv
+                -- 顶暖柔光箱 + 左右灯带 + 暗丝绒底部（纯内存生成，零磁盘文件依赖）
+                local topBox = max(0, dy) ^ 2
+                local sideRim = max(0, 1 - math.abs(dy)) ^ 2 * max(0, math.abs(dx) - 0.35)
+                local backWarm = max(0, -dz) ^ 3 * max(0, dy + 0.25)
+                local ground = dy < 0 and 0.18 or 1.0
+                local r = (0.08 + 0.92 * topBox + 0.35 * sideRim + 0.45 * backWarm) * ground
+                local g = (0.075 + 0.86 * topBox + 0.36 * sideRim + 0.36 * backWarm) * ground
+                local b = (0.08 + 0.78 * topBox + 0.44 * sideRim + 0.24 * backWarm) * ground
+                pxCol.r, pxCol.g, pxCol.b, pxCol.a = min(1, r), min(1, g), min(1, b), 1
+                img:SetPixel(x, y, pxCol)
+            end
+        end
+        tex:SetData(face, img, false)
     end
     return tex
 end
@@ -96,8 +133,20 @@ function M.Init(opts)
     if studioCube then
         z.zoneTexture = studioCube
         z.envSpecTexture = studioCube
+        z.envTextureSpecIntensity = 1.35
     end
-    if _G.TONEMAP_MODE_ACES ~= nil then z.tonemapMode = TONEMAP_MODE_ACES end
+    if _G.TONEMAP_MODE_NEUTRAL ~= nil then
+        z.tonemapMode = TONEMAP_MODE_NEUTRAL
+    elseif _G.TONEMAP_MODE_ACES ~= nil then
+        z.tonemapMode = TONEMAP_MODE_ACES
+    end
+    z.tonemapExposure = 0.25
+    if _G.BLOOM_MODE_UE ~= nil then
+        z.bloomMode = BLOOM_MODE_UE
+        z.bloomUEThreshold = 1.25
+        z.bloomUEIntensity = 0.42
+        z.bloomUESizeScale = 3.8
+    end
     if _G.AMBIENT_COLOR ~= nil then z.ambientSource = AMBIENT_COLOR end
     M.zone = z
 
@@ -148,6 +197,25 @@ function M.SetBgColor(r, g, b)
     end
 end
 
+function M.SetBloom(intensity, threshold, sizeScale)
+    if not M.zone or _G.BLOOM_MODE_UE == nil then return end
+    M.zone.bloomMode = BLOOM_MODE_UE
+    if intensity ~= nil then M.zone.bloomUEIntensity = intensity end
+    if threshold ~= nil then M.zone.bloomUEThreshold = threshold end
+    if sizeScale ~= nil then M.zone.bloomUESizeScale = sizeScale end
+end
+
+function M.ViewNorm()
+    local sw, sh = graphics:GetWidth(), graphics:GetHeight()
+    if M.viewport and sw > 0 and sh > 0 then
+        local r = M.viewport:GetRect()
+        if r and r.right > r.left and r.bottom > r.top then
+            return r.left / sw, r.top / sh, (r.right - r.left) / sw, (r.bottom - r.top) / sh
+        end
+    end
+    return 0, 0, 1, 1
+end
+
 function M.MatPBR(c, rough, metal)
     local m = Material:new()
     m:SetTechnique(0, M.Tech(TECH.pbr))
@@ -157,7 +225,22 @@ function M.MatPBR(c, rough, metal)
     return m
 end
 
-function M.MatMetal(c, rough)
+local METAL_SHADER = "Shaders/BLGL/Metal.shader"
+function M.MatMetal(c, rough, opts)
+    opts = opts or {}
+    local m = Material:new()
+    if m.SetSurfaceShader and m:SetSurfaceShader(METAL_SHADER) then
+        if _G.CULL_CCW then m:SetCullMode(CULL_CCW) end
+        local envTex = M.EnvAtlas("color")
+        if envTex then m:SetSurfaceTexture("env_atlas", envTex) end
+        local cc = col(c)
+        m:SetShaderParameter("u_metal_color", Variant(Vector4(cc.r, cc.g, cc.b, 1.0)))
+        m:SetShaderParameter("u_params", Variant(Vector4(rough or 0.14, opts.envI or 1.85, opts.light or 1.0, opts.cabinet or 0.0)))
+        m:SetShaderParameter("u_env_log", Variant(Vector2(-14.0, 24.0)))
+        if opts.keyDir then m:SetShaderParameter("u_key_dir", Variant(opts.keyDir)) end
+        if opts.rimDir then m:SetShaderParameter("u_rim_dir", Variant(opts.rimDir)) end
+        return m
+    end
     return M.MatPBR(c, rough or 0.14, 0.96)
 end
 

@@ -413,7 +413,7 @@ function M.Enter(data)
         mm = mm,
         piece = piece,
         gem = gem,
-        turn = Bench.Turn.new(piece, { yaw = -32, pitch = -14, auto = 15.0, minP = -40, maxP = 55 }),
+        turn = Bench.Turn.new(piece, { mode = "turntable", yaw = -32, pitch = -14, auto = 15.0, minP = -95, maxP = 95 }),
         sparks = Fx.Puffs.new(root, { max = 36, size = 0.16, color = { 1.0, 0.88, 0.56 }, additive = true, opacity = 1.0, drag = 1.5 }),
         phase = "choose",
         opt = { kind = (data and data.kind) or "ring", metal = (data and data.metal) or "gold", prongs = 4 },

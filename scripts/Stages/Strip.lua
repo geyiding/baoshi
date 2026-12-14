@@ -442,7 +442,7 @@ function M.Enter(data)
     local spin = root:CreateChild("SpinHolder")
     spin.position = Vector3(0, 0.15, 0)
     S.spin = spin
-    S.turn = Bench.Turn.new(spin, { yaw = 28, pitch = -14, auto = 0 })
+    S.turn = Bench.Turn.new(spin, { mode = "trackball", yaw = 28, pitch = -14, auto = 0 })
 
     -- 体素包裹外壳（28×28×28）
     local N, cell = 28, 0.112

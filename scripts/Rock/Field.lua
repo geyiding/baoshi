@@ -460,7 +460,7 @@ local function buildChunk(self, cx, cy, cz, cg)
     if self.mat then cg:SetMaterial(self.mat) end
 end
 
-function Field:Attach(parentNode, mat, colorFn, wetFn, ao, alphaFn)
+function Field:Attach(parentNode, mat, colorFn, wetFn, ao, alphaFn, castShadows)
     self.mat = mat
     self.colorFn = colorFn
     self.wetFn = wetFn
@@ -474,6 +474,7 @@ function Field:Attach(parentNode, mat, colorFn, wetFn, ao, alphaFn)
                 local cid = 1 + cx + self.ncx * (cy + self.ncy * cz)
                 local cn = self.node:CreateChild("C" .. cid)
                 local cg = cn:CreateComponent("CustomGeometry")
+                if castShadows then cg.castShadows = true end
                 self.chunks[cid] = { cx = cx, cy = cy, cz = cz, node = cn, cg = cg }
             end
         end

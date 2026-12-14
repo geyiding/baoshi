@@ -1,8 +1,0 @@
-<cubemap>
-    <face name="Studio_px.png" />
-    <face name="Studio_nx.png" />
-    <face name="Studio_py.png" />
-    <face name="Studio_ny.png" />
-    <face name="Studio_pz.png" />
-    <face name="Studio_nz.png" />
-</cubemap>

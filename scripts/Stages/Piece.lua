@@ -13,74 +13,158 @@ local M = {}
 
 local floor, cos, sin, PI = math.floor, math.cos, math.sin, math.pi
 
--- 为平安扣添加朱红绳结环
+local function cross(ax, ay, az, bx, by, bz)
+    return ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx
+end
+
+local function emitTri(cg, p0, n0, p1, n1, p2, n2)
+    local cx, cy, cz = cross(p1.x - p0.x, p1.y - p0.y, p1.z - p0.z, p2.x - p0.x, p2.y - p0.y, p2.z - p0.z)
+    if cx * n0.x + cy * n0.y + cz * n0.z >= 0 then
+        cg:DefineVertex(p0); cg:DefineNormal(n0)
+        cg:DefineVertex(p1); cg:DefineNormal(n1)
+        cg:DefineVertex(p2); cg:DefineNormal(n2)
+    else
+        cg:DefineVertex(p0); cg:DefineNormal(n0)
+        cg:DefineVertex(p2); cg:DefineNormal(n2)
+        cg:DefineVertex(p1); cg:DefineNormal(n1)
+    end
+end
+
+-- 为平安扣添加朱红绳结环 + 向上双股挂绳（挂在已立起的 jp.node 局部坐标，+Z 即世界 +Y）
 local function buildSilkCord(parent)
     local n = parent:CreateChild("SilkCord")
-    n.position = Vector3(0, 0, 0.72)
     local cg = n:CreateComponent("CustomGeometry")
-    local mat = Gfx.MatPBR({ 0.62, 0.12, 0.12 }, 0.72, 0.0)
-    local segU, segV, R, r = 20, 8, 0.18, 0.032
+    local mat = Gfx.MatPBR({ 0.34, 0.025, 0.03 }, 0.58, 0.0)
     cg:SetNumGeometries(1)
     cg:BeginGeometry(0, TRIANGLE_LIST)
-    local function torusPt(u, v)
-        local au = u / segU * PI * 2
-        local av = v / segV * PI * 2
-        local cx = (R + r * cos(av)) * cos(au)
-        local cy = r * sin(av)
-        local cz = (R + r * cos(av)) * sin(au)
-        local nx = cos(av) * cos(au)
-        local ny = sin(av)
-        local nz = cos(av) * sin(au)
-        return Vector3(cx, cy, cz), Vector3(nx, ny, nz).normalized
-    end
-    for i = 0, segU - 1 do
-        for j = 0, segV - 1 do
-            local p00, n00 = torusPt(i, j)
-            local p10, n10 = torusPt(i + 1, j)
-            local p01, n01 = torusPt(i, j + 1)
-            local p11, n11 = torusPt(i + 1, j + 1)
-            cg:DefineVertex(p00); cg:DefineNormal(n00)
-            cg:DefineVertex(p10); cg:DefineNormal(n10)
-            cg:DefineVertex(p01); cg:DefineNormal(n01)
-            cg:DefineVertex(p01); cg:DefineNormal(n01)
-            cg:DefineVertex(p10); cg:DefineNormal(n10)
-            cg:DefineVertex(p11); cg:DefineNormal(n11)
+
+    ---@param pts Vector3[]
+    ---@param segV integer
+    ---@param r number
+    ---@param closed boolean
+    local function addTube(pts, segV, r, closed)
+        local K = #pts
+        local rings, norms = {}, {}
+        for k = 1, K do
+            ---@type Vector3
+            local p = pts[k]
+            ---@type Vector3
+            local prev = closed and pts[((k - 2) % K) + 1] or pts[math.max(1, k - 1)]
+            ---@type Vector3
+            local nxt = closed and pts[(k % K) + 1] or pts[math.min(K, k + 1)]
+            ---@type Vector3
+            local tang = (nxt - prev):Normalized()
+            local ref = math.abs(tang.y) < 0.9 and Vector3(0, 1, 0) or Vector3(1, 0, 0)
+            local ax = tang:CrossProduct(ref):Normalized()
+            local bx = tang:CrossProduct(ax):Normalized()
+            rings[k], norms[k] = {}, {}
+            for j = 0, segV do
+                local a = (j / segV) * PI * 2
+                local ca, sa = cos(a), sin(a)
+                local nrm = Vector3(ax.x * ca + bx.x * sa, ax.y * ca + bx.y * sa, ax.z * ca + bx.z * sa):Normalized()
+                rings[k][j] = p + nrm * r
+                norms[k][j] = nrm
+            end
+        end
+        local lastK = closed and K or (K - 1)
+        for k = 1, lastK do
+            local kn = (k % K) + 1
+            for j = 0, segV - 1 do
+                emitTri(cg, rings[k][j], norms[k][j], rings[kn][j], norms[kn][j], rings[k][j + 1], norms[k][j + 1])
+                emitTri(cg, rings[k][j + 1], norms[k][j + 1], rings[kn][j], norms[kn][j], rings[kn][j + 1], norms[kn][j + 1])
+            end
         end
     end
+
+    local loopPts = {}
+    for i = 0, 27 do
+        local a = (i / 28) * PI * 2
+        loopPts[#loopPts + 1] = Vector3(0, sin(a) * 0.16, 0.65 + cos(a) * 0.39)
+    end
+    addTube(loopPts, 8, 0.024, true)
+
+    local strandA = {
+        Vector3(-0.022, 0.0, 1.01),
+        Vector3(0.016, 0.015, 1.18),
+        Vector3(-0.024, 0.0, 1.36),
+        Vector3(0.010, 0.0, 1.54),
+    }
+    local strandB = {
+        Vector3(0.036, 0.0, 1.01),
+        Vector3(0.068, 0.015, 1.18),
+        Vector3(0.026, 0.0, 1.36),
+        Vector3(0.060, 0.0, 1.54),
+    }
+    addTube(strandA, 7, 0.019, false)
+    addTube(strandB, 7, 0.019, false)
+
     cg:Commit()
     cg:SetMaterial(mat)
-    n.rotation = Quaternion(90, 0, 0)
     return n
 end
 
--- 为蛋面添加 18K 金包边戒托框
-local function buildGoldBezel(parent)
-    local n = parent:CreateChild("GoldBezel")
+-- 为蛋面添加 18K 金包镶戒托 + 金戒圈（还原截图 3 下排中）
+local function buildGoldCabochonRing(parent, opts)
+    opts = opts or {}
+    local n = parent:CreateChild("GoldCabochonRing")
     local cg = n:CreateComponent("CustomGeometry")
-    local mat = Gfx.MatMetal({ 0.96, 0.80, 0.44 }, 0.18)
-    local segs, r0, r1, h0, h1 = 36, 0.96, 1.07, -0.06, 0.12
+    local mat = Gfx.MatMetal({ 1.0, 0.78, 0.38 }, 0.16, { envI = opts.envI or 1.45, cabinet = opts.cabinet or 0.0, light = opts.light or 1.0 })
     cg:SetNumGeometries(1)
     cg:BeginGeometry(0, TRIANGLE_LIST)
-    for i = 0, segs - 1 do
-        local a0 = (i / segs) * PI * 2
-        local a1 = ((i + 1) / segs) * PI * 2
-        local c0, s0 = cos(a0), sin(a0)
-        local c1, s1 = cos(a1), sin(a1)
-        local nrm = Vector3((c0 + c1) * 0.5, 0.1, (s0 + s1) * 0.5 * 0.75).normalized
-        local p00 = Vector3(c0 * r1, h0, s0 * r1 * 0.75)
-        local p10 = Vector3(c1 * r1, h0, s1 * r1 * 0.75)
-        local p01 = Vector3(c0 * r0, h1, s0 * r0 * 0.75)
-        local p11 = Vector3(c1 * r0, h1, s1 * r0 * 0.75)
-        cg:DefineVertex(p00); cg:DefineNormal(nrm)
-        cg:DefineVertex(p01); cg:DefineNormal(nrm)
-        cg:DefineVertex(p10); cg:DefineNormal(nrm)
-        cg:DefineVertex(p10); cg:DefineNormal(nrm)
-        cg:DefineVertex(p01); cg:DefineNormal(nrm)
-        cg:DefineVertex(p11); cg:DefineNormal(nrm)
+
+    local function addTorus(majorR, minorR, segU, segV, transformFn)
+        local verts, norms = {}, {}
+        for i = 0, segU do
+            local u = (i / segU) * PI * 2
+            local cu, su = cos(u), sin(u)
+            verts[i], norms[i] = {}, {}
+            for j = 0, segV do
+                local v = (j / segV) * PI * 2
+                local cv, sv = cos(v), sin(v)
+                local r = majorR + minorR * cv
+                local p, nrm = transformFn(r * cu, minorR * sv, r * su, cv * cu, sv, cv * su)
+                verts[i][j] = p
+                norms[i][j] = nrm.normalized
+            end
+        end
+        for i = 0, segU - 1 do
+            for j = 0, segV - 1 do
+                emitTri(cg, verts[i][j], norms[i][j], verts[i + 1][j], norms[i + 1][j], verts[i][j + 1], norms[i][j + 1])
+                emitTri(cg, verts[i][j + 1], norms[i][j + 1], verts[i + 1][j], norms[i + 1][j], verts[i + 1][j + 1], norms[i + 1][j + 1])
+            end
+        end
     end
+
+    -- 1. 椭圆包边圈
+    addTorus(1.0, 0.075, 40, 10, function(x, y, z, nx, ny, nz)
+        return Vector3(x, y + 0.02, z * 0.75), Vector3(nx, ny, nz / 0.75)
+    end)
+
+    -- 2. 包镶底座碗
+    local segC = 36
+    for i = 0, segC - 1 do
+        local a0 = (i / segC) * PI * 2
+        local a1 = ((i + 1) / segC) * PI * 2
+        local c0, s0, c1, s1 = cos(a0), sin(a0), cos(a1), sin(a1)
+        local n0 = Vector3(c0, -0.25, s0 / 0.75).normalized
+        local n1 = Vector3(c1, -0.25, s1 / 0.75).normalized
+        local p0t = Vector3(c0 * 1.0, 0.02, s0 * 0.75)
+        local p1t = Vector3(c1 * 1.0, 0.02, s1 * 0.75)
+        local p0b = Vector3(c0 * 0.82, -0.20, s0 * 0.82 * 0.75)
+        local p1b = Vector3(c1 * 0.82, -0.20, s1 * 0.82 * 0.75)
+        emitTri(cg, p0t, n0, p1t, n1, p0b, n0)
+        emitTri(cg, p0b, n0, p1t, n1, p1b, n1)
+    end
+
+    -- 3. 下方环形戒圈
+    addTorus(1.05, 0.11, 44, 10, function(x, y, z, nx, ny, nz)
+        -- 原 torus 在 XZ 平面，转到 XY 竖直平面并下移至 -1.16
+        return Vector3(x, z - 1.16, y), Vector3(nx, nz, ny)
+    end)
+
     cg:Commit()
     cg:SetMaterial(mat)
-    return n
+    return n, mat
 end
 
 function M.Build(parent, data, opts)
@@ -99,12 +183,17 @@ function M.Build(parent, data, opts)
             polish = data.polish or 0.96,
             steps = opts.steps or 18,
         })
-        local sc = prod == "bangle" and 0.94 or (prod == "cabochon" and 1.25 or 1.15)
+        local sc = prod == "bangle" and 0.92 or (prod == "cabochon" and 0.95 or 1.08)
         jp.node.scale = Vector3(sc, sc, sc)
+        if prod ~= "cabochon" then
+            -- 手镯 / 平安扣立起展示（局部 +Y 转向 -Z 相机，局部 +Z 朝上 +Y）
+            jp.node.rotation = Quaternion(-90, 0, 0)
+        end
         if prod == "buckle" then
             buildSilkCord(jp.node)
         elseif prod == "cabochon" then
-            buildGoldBezel(jp.node)
+            local _, bezelMat = buildGoldCabochonRing(jp.node, opts)
+            h.metalMat = bezelMat
         end
         h.jp = jp
     else
@@ -121,6 +210,10 @@ function M.Build(parent, data, opts)
                 planes = planes,
                 gemScaleMM = smm,
                 prongs = data.prongs or 4,
+                hideChain = opts.hideChain,
+                cabinet = opts.cabinet,
+                envI = opts.envI,
+                light = opts.light,
             })
             jw:SetProngs(1.0)
             jw.root.scale = Vector3(Config.MM, Config.MM, Config.MM)
@@ -161,6 +254,10 @@ function M.Build(parent, data, opts)
     function h:SetLight(v)
         if self.gem then self.gem:SetLight(v) end
         if self.jp then self.jp:SetLight(v) end
+        if self.jw and self.jw.SetLight then self.jw:SetLight(v) end
+        if self.metalMat then
+            self.metalMat:SetShaderParameter("u_params", Variant(Vector4(0.16, opts.envI or 1.45, v or 1.0, opts.cabinet or 0.0)))
+        end
     end
 
     function h:Destroy()

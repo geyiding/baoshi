@@ -287,7 +287,7 @@ function M.Enter(data)
         spin = spin,
         gem = gem,
         fits = fits,
-        turn = Bench.Turn.new(spin, { yaw = 18, pitch = -16, auto = 20.0 }),
+        turn = Bench.Turn.new(spin, { mode = "trackball", yaw = 18, pitch = -16, auto = 20.0 }),
     }
     selectCut(rough.species == "emerald" and "emerald" or bestId)
     Kit.RefreshChrome()

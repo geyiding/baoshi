@@ -312,15 +312,17 @@ end
 -- ---------------------------------------------------------------------------
 function M.ScreenToRay(lx, ly, lw, lh)
     if not Gfx.camera or lw <= 0 or lh <= 0 then return nil end
-    local u = lx / lw
-    local v = ly / lh
+    local vx, vy, vw, vh = Gfx.ViewNorm()
+    local u = vx + (lx / lw) * vw
+    local v = vy + (ly / lh) * vh
     return Gfx.camera:GetScreenRay(u, v)
 end
 
 function M.WorldToCanvas(worldPos, lw, lh)
     if not Gfx.camera or not worldPos then return nil end
     local pt = Gfx.camera:WorldToScreenPoint(worldPos)
-    return pt.x * lw, pt.y * lh
+    local vx, vy, vw, vh = Gfx.ViewNorm()
+    return ((pt.x - vx) / vw) * lw, ((pt.y - vy) / vh) * lh
 end
 
 return M

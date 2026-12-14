@@ -243,7 +243,7 @@ function M.Enter(data)
         spin = spin,
         gem = gem,
         live = live,
-        turn = Bench.Turn.new(spin, { yaw = 22, pitch = -30, auto = 8.0, minP = -80, maxP = 80 }),
+        turn = Bench.Turn.new(spin, { mode = "trackball", yaw = 22, pitch = -30, auto = 8.0 }),
         powder = Fx.Puffs.new(root, { max = 60, size = 0.11, color = { 0.95, 0.92, 0.88 }, opacity = 0.45, drag = 2.4, gravity = 0.5 }),
         glint = Fx.Puffs.new(root, { max = 40, size = 0.28, color = { 1.0, 0.96, 0.90 }, additive = true, opacity = 1.0, drag = 2.0 }),
         speed = 0,
