@@ -210,7 +210,7 @@ function M.SetBloom(intensity, threshold, sizeScale)
     if sizeScale ~= nil then M.zone.bloomUESizeScale = sizeScale end
 end
 
-local INFRA_NAMES = { Zone = true, MainCamera = true, KeyLight = true, RimLight = true, MinePreloadHolder = true }
+local INFRA_NAMES = { Zone = true, MainCamera = true, KeyLight = true, RimLight = true, MinePreloadHolder = true, MineRigHolder = true, ShaderWarmupHolder = true }
 
 function M.Set3DActive(active)
     local en = (active ~= false)

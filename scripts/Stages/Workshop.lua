@@ -186,7 +186,7 @@ function M.Build()
         height = 46,
         fontSize = 13.5,
         paddingHorizontal = 4,
-        onClick = function() App.Goto("minemap", {}) end,
+        onClick = function() App.Goto("mine", {}) end,
     }
 
     -- 老坑料盘弹窗（每日 3 块毛料）

@@ -206,7 +206,7 @@ function M.BuildNoduleMesh(parent, nd)
     nd.haloRgb = haloRgb
 
     if nd.meta and nd.meta.tier >= 1 then
-        nd.seep, nd.seepMat = M.BuildSeepGlow(grp, Vector3(0, 0, 0), nd.r, nd.meta.glowRgb)
+        nd.seep, nd.seepMat = M.BuildSeepGlow(parent, nd.pos, nd.r, nd.meta.glowRgb)
     end
 
     if isJade then
@@ -216,7 +216,7 @@ function M.BuildNoduleMesh(parent, nd)
         cg:SetMaterial(rm.opaque)
         local sp = Species.SPECIES[rough.species]
         local tipMat = Gfx.MatPBR(sp.tint, 0.05, 0.08)
-        tipMat:SetShaderParameter("MatEmissiveColor", Variant(Color(sp.tint[1] * 0.16, sp.tint[2] * 0.16, sp.tint[3] * 0.16)))
+        tipMat:SetShaderParameter("MatEmissiveColor", Variant(Color(sp.tint[1] * 0.30, sp.tint[2] * 0.30, sp.tint[3] * 0.30)))
         local cnt = 3 + (rough.seed % 3)
         for k = 1, cnt do
             local tip = grp:CreateChild("Tip" .. k)
@@ -312,19 +312,19 @@ end
 function M.BuildGoldNugget(parent, pos, seed)
     local grp = parent:CreateChild("SpecGold")
     grp.position = pos
-    local mat = Gfx.MatMetal({ 1.0, 0.78, 0.24 }, 0.14, { envI = 2.2 })
-    buildFacetedLump(grp, "GoldBody", 0.25, mat, seed, 1.15, 0.86, 0.92)
-    local halo, haloMat = makeHaloSphere(grp, 0.27, { 0.98, 0.80, 0.32 })
-    return { node = grp, halo = halo, haloMat = haloMat, glowRgb = { 0.98, 0.80, 0.32 } }
+    local mat = Gfx.MatMetal({ 1.0, 0.80, 0.22 }, 0.14, { envI = 2.6 })
+    buildFacetedLump(grp, "GoldBody", 0.29, mat, seed, 1.15, 0.86, 0.92)
+    local halo, haloMat = makeHaloSphere(grp, 0.30, { 0.98, 0.82, 0.34 })
+    return { node = grp, halo = halo, haloMat = haloMat, glowRgb = { 0.98, 0.82, 0.34 } }
 end
 
--- 2. 矿工灯油补给壶（深琥珀琉璃油瓶 + 复古黄铜盖，彻底融入暗矿暖灯）
+-- 2. 矿工灯油补给壶（翡翠绿琉璃油瓶 + 复古黄铜盖，与狗头金鲜明区分）
 function M.BuildSupplyFlask(parent, pos, _)
     local grp = parent:CreateChild("SpecSupply")
     grp.position = pos
     grp.rotation = Quaternion(0, 0, 12)
-    local amberGlass = Gfx.MatPBR({ 0.82, 0.54, 0.16 }, 0.14, 0.05)
-    amberGlass:SetShaderParameter("MatEmissiveColor", Variant(Color(0.24, 0.14, 0.03)))
+    local oilGlass = Gfx.MatPBR({ 0.16, 0.76, 0.54 }, 0.14, 0.06)
+    oilGlass:SetShaderParameter("MatEmissiveColor", Variant(Color(0.08, 0.34, 0.22)))
     local brass = Gfx.MatMetal({ 0.86, 0.66, 0.28 }, 0.18, { envI = 2.0 })
     local body = grp:CreateChild("FlaskBody")
     local mdl = cache:GetResource("Model", "Models/Cylinder.mdl")
@@ -332,7 +332,7 @@ function M.BuildSupplyFlask(parent, pos, _)
         local bm = body:CreateComponent("StaticModel")
         bm.model = mdl
         bm.castShadows = false
-        bm:SetMaterial(amberGlass)
+        bm:SetMaterial(oilGlass)
         body.scale = Vector3(0.30, 0.28, 0.30)
         local cap = grp:CreateChild("FlaskCap")
         cap.position = Vector3(0, 0.18, 0)
@@ -342,18 +342,18 @@ function M.BuildSupplyFlask(parent, pos, _)
         cm.castShadows = false
         cm:SetMaterial(brass)
     else
-        buildFacetedLump(grp, "FlaskFallback", 0.22, amberGlass, 17, 0.9, 1.1, 0.9)
+        buildFacetedLump(grp, "FlaskFallback", 0.22, oilGlass, 17, 0.9, 1.1, 0.9)
     end
-    local halo, haloMat = makeHaloSphere(grp, 0.32, { 0.95, 0.72, 0.30 })
-    return { node = grp, halo = halo, haloMat = haloMat, glowRgb = { 0.95, 0.72, 0.30 } }
+    local halo, haloMat = makeHaloSphere(grp, 0.32, { 0.32, 0.90, 0.68 })
+    return { node = grp, halo = halo, haloMat = haloMat, glowRgb = { 0.32, 0.90, 0.68 } }
 end
 
 -- 3. 震岩火石（深黑曜赤脉火晶，强折面光泽）
 function M.BuildBlastCrystal(parent, pos, seed)
     local grp = parent:CreateChild("SpecBlast")
     grp.position = pos
-    local mat = Gfx.MatPBR({ 0.42, 0.11, 0.08 }, 0.16, 0.08)
-    mat:SetShaderParameter("MatEmissiveColor", Variant(Color(0.45, 0.10, 0.03)))
+    local mat = Gfx.MatPBR({ 0.56, 0.16, 0.10 }, 0.16, 0.08)
+    mat:SetShaderParameter("MatEmissiveColor", Variant(Color(0.88, 0.24, 0.06)))
     for k = 1, 5 do
         local ang = (k / 5) * PI * 2 + seed * 0.2
         local dir = Vector3(cos(ang) * 0.55, sin(ang) * 0.55, -0.75).normalized
@@ -370,7 +370,7 @@ function M.BuildExtraFindMesh(parent, pos, findDef, seed)
     local rgb = (findDef and findDef.glow) or { 1.0, 0.82, 0.34 }
     if findDef and findDef.cat == "curio" then
         local cMat = Gfx.MatPBR(rgb, 0.10, 0.08)
-        cMat:SetShaderParameter("MatEmissiveColor", Variant(Color(rgb[1] * 0.24, rgb[2] * 0.24, rgb[3] * 0.24)))
+        cMat:SetShaderParameter("MatEmissiveColor", Variant(Color(rgb[1] * 0.34, rgb[2] * 0.34, rgb[3] * 0.34)))
         buildFacetedLump(grp, "CurioCore", 0.25, cMat, (seed or 17) + 3, 1.05, 1.18, 0.84)
         for k = 1, 3 do
             local ang = (k / 3) * PI * 2
@@ -378,11 +378,11 @@ function M.BuildExtraFindMesh(parent, pos, findDef, seed)
             addCrystalTip(grp, dir, dir * 0.08, 0.06, 0.14, 0.24, cMat, { 0, k * 41, 0 })
         end
     else
-        local mMat = Gfx.MatMetal(rgb, 0.14, { envI = 2.2 })
+        local mMat = Gfx.MatMetal(rgb, 0.14, { envI = 2.4 })
         buildFacetedLump(grp, "AccessoryCore", 0.23, mMat, (seed or 17) + 9, 1.12, 0.92, 0.72)
     end
     local halo, haloMat = makeHaloSphere(grp, 0.31, rgb)
-    local seep, seepMat = M.BuildSeepGlow(grp, Vector3(0, 0, 0), 0.32, rgb)
+    local seep, seepMat = M.BuildSeepGlow(parent, pos, 0.32, rgb)
     return { node = grp, halo = halo, haloMat = haloMat, seep = seep, seepMat = seepMat, glowRgb = rgb }
 end
 
@@ -390,10 +390,10 @@ end
 function M.BuildGeodeCluster(parent, pos, rgb, seed)
     local grp = parent:CreateChild("SpecGeode")
     grp.position = pos
-    local shellMat = Gfx.MatPBR({ 0.20, 0.19, 0.20 }, 0.86, 0.0)
+    local shellMat = Gfx.MatPBR({ 0.28, 0.26, 0.28 }, 0.86, 0.0)
     buildFacetedLump(grp, "GeodeShell", 0.34, shellMat, seed + 13, 1.12, 1.06, 0.72)
     local cryMat = Gfx.MatPBR(rgb, 0.04, 0.10)
-    cryMat:SetShaderParameter("MatEmissiveColor", Variant(Color(rgb[1] * 0.14, rgb[2] * 0.14, rgb[3] * 0.14)))
+    cryMat:SetShaderParameter("MatEmissiveColor", Variant(Color(rgb[1] * 0.28, rgb[2] * 0.28, rgb[3] * 0.28)))
     for k = 1, 7 do
         local ang = (k / 7) * PI * 2 + (seed % 11) * 0.3
         local tilt = (k == 1) and 0.12 or 0.58
@@ -401,7 +401,7 @@ function M.BuildGeodeCluster(parent, pos, rgb, seed)
         addCrystalTip(grp, dir, dir * 0.14, 0.075 + (k % 2) * 0.02, 0.20, 0.34 + (k % 3) * 0.05, cryMat, { 0, k * 29, 0 })
     end
     local halo, haloMat = makeHaloSphere(grp, 0.36, rgb)
-    local seep, seepMat = M.BuildSeepGlow(grp, Vector3(0, 0, 0), 0.42, rgb)
+    local seep, seepMat = M.BuildSeepGlow(parent, pos, 0.42, rgb)
     return {
         node = grp,
         halo = halo,
@@ -673,6 +673,26 @@ function LightFx:Update(dt)
     updatePool(self.rings, dt, rx, ry, rz, ux, uy, uz, true)
 end
 
+function LightFx:Reset()
+    for _, slot in ipairs(self.lights) do
+        slot.life = 0
+        slot.light.brightness = 0
+        slot.node:SetEnabled(false)
+    end
+    for _, pool in ipairs({ self.flares, self.rings }) do
+        if pool then
+            for i = 1, pool.max do
+                pool.items[i].life = 0
+            end
+            pool.dirty = false
+            if pool.cg then
+                pool.cg:Clear()
+                pool.cg:Commit()
+            end
+        end
+    end
+end
+
 function LightFx:Destroy()
     if self.root then self.root:Remove() end
     self.root = nil
@@ -844,7 +864,7 @@ function Overlay:Update(dt)
 end
 
 local SPECIAL_TAG_INFO = {
-    gold = { label = "金矿", col = { 238, 206, 128, 255 }, w = 40 },
+    gold = { label = "狗头金", col = { 238, 206, 128, 255 }, w = 46 },
     blast = { label = "震岩爆破", col = { 255, 146, 92, 255 }, w = 56 },
     supply = { label = "+8体力", col = { 112, 224, 168, 255 }, w = 48 },
     geode = { label = "爆宝晶洞", col = { 255, 224, 136, 255 }, w = 56 },
@@ -854,11 +874,19 @@ local SPECIAL_TAG_INFO = {
 function Overlay:Draw(vg, w, h, opts)
     opts = opts or {}
 
-    -- 0. 已露出特殊机关精简标签（让金矿/爆破/体力/晶洞/暗道一眼可辨）
+    -- 0. 已露出特殊机关精简标签（让金矿/爆破/体力/晶洞/暗道/奇物一眼可辨）
     if opts.specials then
         for _, sp in ipairs(opts.specials) do
             if sp.found and not sp.taken then
                 local info = SPECIAL_TAG_INFO[sp.kind]
+                if not info and sp.kind == "artifact" and sp.findDef then
+                    local isCurio = sp.findDef.cat == "curio"
+                    info = {
+                        label = sp.findDef.name,
+                        col = isCurio and { 136, 232, 246, 255 } or { 244, 214, 138, 255 },
+                        w = 64,
+                    }
+                end
                 if info then
                     local sx, sy = Kit.WorldToCanvas(sp.pos, w, h)
                     if sx and sy then

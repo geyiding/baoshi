@@ -222,7 +222,7 @@ M.HPAKANT_ORIGINS = {
 
 local DISTRICT_THEME = {
     local_pit = {
-        title = "本地老坑 · 采石矿壁",
+        title = "深岩老坑",
         jadeChance = 0.44,
         geodeChance = 0.58,
         goldMin = 95,
@@ -235,8 +235,8 @@ local DISTRICT_THEME = {
         rimColor = { 0.42, 0.52, 0.68 },
         bgColor = { 0.010, 0.008, 0.008 },
         wallColors = {
-            [0] = { 0.27, 0.23, 0.20 }, [1] = { 0.55, 0.52, 0.47 },
-            [2] = { 0.39, 0.26, 0.17 }, [3] = { 0.14, 0.125, 0.12 }, [4] = { 0.58, 0.52, 0.36 },
+            [0] = { 0.28, 0.23, 0.19 }, [1] = { 0.45, 0.40, 0.35 },
+            [2] = { 0.37, 0.25, 0.17 }, [3] = { 0.15, 0.13, 0.12 }, [4] = { 0.42, 0.46, 0.42 },
         },
     },
     hpakant = {
@@ -293,6 +293,33 @@ local DISTRICT_THEME = {
     },
 }
 
+M.DEPTH_STRATA = {
+    [1] = {
+        name = "浅层·风化砂岩",
+        [0] = { 0.28, 0.23, 0.19 },
+        [1] = { 0.45, 0.40, 0.35 },
+        [2] = { 0.37, 0.25, 0.17 },
+        [3] = { 0.15, 0.13, 0.12 },
+        [4] = { 0.42, 0.46, 0.42 },
+    },
+    [2] = {
+        name = "中层·青灰石英脉",
+        [0] = { 0.21, 0.25, 0.30 },
+        [1] = { 0.48, 0.53, 0.61 },
+        [2] = { 0.29, 0.27, 0.38 },
+        [3] = { 0.11, 0.14, 0.18 },
+        [4] = { 0.38, 0.56, 0.62 },
+    },
+    [3] = {
+        name = "深层·赤铁玄岩脉",
+        [0] = { 0.18, 0.14, 0.16 },
+        [1] = { 0.42, 0.30, 0.28 },
+        [2] = { 0.35, 0.16, 0.15 },
+        [3] = { 0.09, 0.08, 0.10 },
+        [4] = { 0.40, 0.58, 0.46 },
+    },
+}
+
 -- 非石类功能奇遇产出：高定辅料（可用于起版DIY增色）+ 镇店奇物（永久被动加成）
 M.EXTRA_FINDS = {
     { id = "gold_spacer",    cat = "accessory", name = "鎏金隔珠",   effectShort = "高定手链/戒托金件辅料", glow = { 1.0, 0.84, 0.34 } },
@@ -310,10 +337,11 @@ function M.ExtraFindById(id)
     return EXTRA_BY_ID[id]
 end
 
-function M.RollExtraFind(districtId, rng)
+function M.RollExtraFind(depthTier, rng)
     rng = rng or math.random
     local idx = floor(rng() * #M.EXTRA_FINDS) + 1
-    if (districtId == "kimberlite" or districtId == "muzo") and rng() < 0.38 then
+    local isDeep = (type(depthTier) == "number" and depthTier >= 3) or depthTier == "kimberlite" or depthTier == "muzo"
+    if isDeep and rng() < 0.35 then
         idx = rng() < 0.5 and 5 or 6
     end
     return M.EXTRA_FINDS[idx]
@@ -489,17 +517,33 @@ function M.MakeFloorRough(seed, floorNum, rareBonus, opts)
                 rough.phenom = orig.phenoms[floor(rng() * #orig.phenoms) + 1]
             end
         else
-            local stWeights = { { "jade", 38 }, { "hetian", 14 }, { "tianhuang", 14 }, { "jixue", 14 }, { "nanhong", 10 }, { "lapis", 10 } }
+            local stWeights = { { "jade", 40 }, { "hetian", 14 }, { "tianhuang", 13 }, { "jixue", 13 }, { "nanhong", 10 }, { "lapis", 10 } }
             local stone = pickWeighted(stWeights, rng)
-            local zMin = st.zhongMin + rb * 0.03
+            local depthTier = max(1, min(3, floor(tonumber(floorNum) or 1)))
+            local zBase = (depthTier == 1 and 0.22) or (depthTier == 2 and 0.36) or 0.50
+            local zMin = zBase + rb * 0.03
             if minTier >= 2 then zMin = max(zMin, 0.80)
-            elseif minTier >= 1 then zMin = max(zMin, 0.54) end
-            local z = min(0.97, zMin + (1.0 - zMin) * (rng() ^ 1.35))
-            rough = JadeData.MakeJadeRough(seed, { stone = stone, zhong = z })
-            rough.originId = dId
-            rough.originName = dist.name
-            if stone == "jade" and z >= 0.82 and rng() < 0.25 then
-                rough.phenom = "imperial_green"
+            elseif minTier >= 1 then zMin = max(zMin, 0.62) end
+            local z = min(0.97, zMin + (1.0 - zMin) * (rng() ^ 1.25))
+            if stone == "jade" then
+                local orig = M.HPAKANT_ORIGINS[floor(rng() * #M.HPAKANT_ORIGINS) + 1]
+                local hue = rng() < 0.72 and "green" or (rng() < 0.6 and "lavender" or "none")
+                local cAmt = min(0.98, orig.greenBias * 0.55 + rng() * 0.55)
+                rough = JadeData.MakeJadeRough(seed, {
+                    stone = "jade", zhong = z, hue = hue, colorAmt = cAmt, rind = orig.rind,
+                })
+                if rng() < orig.crackOdd and not rough.crack then
+                    rough.crack = { n = { 0.4, 0.8, 0.44 }, d = 0.12, r = 0.65 }
+                end
+                rough.originId = orig.id
+                rough.originName = orig.name
+                if z >= 0.70 and rng() < (0.18 + depthTier * 0.06 + rb * 0.03) then
+                    rough.phenom = orig.phenoms[floor(rng() * #orig.phenoms) + 1]
+                end
+            else
+                rough = JadeData.MakeJadeRough(seed, { stone = stone, zhong = z })
+                rough.originId = dId
+                rough.originName = dist.name
             end
         end
         rough.shapeId = pickDepthShape(rng, st.bigChance, minTier)
@@ -534,10 +578,10 @@ function M.MakeFloorRough(seed, floorNum, rareBonus, opts)
             rough.phenom = ph
             if ph == "galaxy" then rough.rare = "galaxy" end
         end
-        if floorNum >= 3 or dId ~= "local_pit" then
+        if floorNum >= 2 or dId ~= "local_pit" then
             local lift = (dId ~= "local_pit") and 0.08 or 0.0
-            rough.sat = min(1.30, (rough.sat or 0.7) + 0.08 * min(3, max(0, floorNum - 2)) + lift)
-            rough.size = min(1.0, (rough.size or 0.75) + 0.06 * min(3, max(0, floorNum - 2)) + lift)
+            rough.sat = min(1.30, (rough.sat or 0.7) + 0.07 * min(3, max(0, floorNum - 1)) + lift)
+            rough.size = min(1.0, (rough.size or 0.75) + 0.05 * min(3, max(0, floorNum - 1)) + lift)
         end
         rough.originId = dId
         rough.originName = dist.name

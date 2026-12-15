@@ -34,7 +34,7 @@ function M.Wood(hexBase)
     local key = "wood:" .. hexBase
     if cacheTex[key] then return cacheTex[key] end
     local r0, g0, b0 = parseHex(hexBase)
-    local N = 256
+    local N = 128
     local img = Gfx.NewImage(N, N)
     local c = Color(0, 0, 0, 1)
     for y = 0, N - 1 do
@@ -56,7 +56,7 @@ function M.Leather(hexBase)
     local key = "leather:" .. hexBase
     if cacheTex[key] then return cacheTex[key] end
     local r0, g0, b0 = parseHex(hexBase)
-    local N = 256
+    local N = 128
     local img = Gfx.NewImage(N, N)
     local c = Color(0, 0, 0, 1)
     for y = 0, N - 1 do
@@ -155,7 +155,7 @@ end
 
 function M.StarFlare()
     if cacheTex.starFlare then return cacheTex.starFlare end
-    local N = 128
+    local N = 96
     local half = N * 0.5
     local img = Gfx.NewImage(N, N)
     local c = Color(1, 1, 1, 0)
@@ -189,7 +189,7 @@ end
 
 function M.GlowRing()
     if cacheTex.glowRing then return cacheTex.glowRing end
-    local N = 128
+    local N = 96
     local half = N * 0.5
     local img = Gfx.NewImage(N, N)
     local c = Color(1, 1, 1, 0)

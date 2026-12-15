@@ -65,7 +65,7 @@ function M.Goto(name, data, instant)
     end
     M.busy = true
     Task.Run("_router", function()
-        Task.Tween(0.16, function(k) M.fade = k end)
+        Task.Tween(0.10, function(k) M.fade = k end)
         local ok, err = pcall(function()
             leave()
             enter(name, data)
@@ -73,7 +73,7 @@ function M.Goto(name, data, instant)
         if not ok then logErr("Goto:" .. tostring(name), err) end
         Task.Frame()
         M.busy = false
-        Task.Tween(0.22, function(k) M.fade = 1 - k end)
+        Task.Tween(0.14, function(k) M.fade = 1 - k end)
     end)
 end
 

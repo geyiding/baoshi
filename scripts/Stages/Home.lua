@@ -51,7 +51,7 @@ function M.Build()
         height = 46,
         paddingHorizontal = 2,
         fontSize = 12.5,
-        onClick = function() App.Goto("minemap", {}) end,
+        onClick = function() App.Goto("mine", {}) end,
     }
 
     auctionDot = UI.Panel {

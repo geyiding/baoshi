@@ -135,6 +135,14 @@ function Debris:Update(dt)
     end
 end
 
+function Debris:Reset()
+    for i = 1, self.max do
+        local it = self.items[i]
+        it.life = 0
+        if it.node then it.node:SetEnabled(false) end
+    end
+end
+
 function Debris:Destroy()
     if self.root then self.root:Remove() end
     self.root = nil
@@ -272,6 +280,17 @@ function Puffs:Update(dt, cameraNode)
     cg:Commit()
     if count > 0 then cg:SetMaterial(self.mat) end
     self.dirty = anyAlive
+end
+
+function Puffs:Reset()
+    for i = 1, self.max do
+        self.items[i].life = 0
+    end
+    self.dirty = false
+    if self.cg then
+        self.cg:Clear()
+        self.cg:Commit()
+    end
 end
 
 function Puffs:Destroy()

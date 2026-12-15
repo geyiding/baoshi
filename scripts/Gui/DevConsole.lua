@@ -148,7 +148,7 @@ function M.Build()
 
     local stageJump = {
         { "大厅", "home" }, { "工坊", "workshop" }, { "展柜", "cabinet" }, { "图鉴", "codex" },
-        { "矿图", "minemap" }, { "下矿", "mine" }, { "公盘", "public_auction" }, { "开石", "strip" },
+        { "下矿", "mine" }, { "公盘", "public_auction" }, { "开石", "strip" },
         { "设计", "plan" }, { "刻面", "facet" }, { "抛光", "polish" }, { "镶嵌", "setting" },
         { "切玉", "jadecut" }, { "取料", "jadeplan" }, { "成型", "jadeshape" }, { "揭晓", "reveal" },
         { "经营", "market" },
@@ -198,10 +198,6 @@ function M.Build()
                 r.costPaid = 1500
                 Store.AddWarehouseRough(r)
             end, "已入帝王绿料"),
-            actionBtn("全开矿区", function()
-                Store.state.unlockedDistricts = { local_pit = true, hpakant = true, mogok = true, muzo = true, kimberlite = true }
-                Store.MarkDirty()
-            end, "五大矿区全开"),
             actionBtn("赠臻品蓝宝", function()
                 Store.AddPiece({
                     kind = "gem", species = "sapphire", cut = "round", sat = 1.05, clarity = 0.02,
