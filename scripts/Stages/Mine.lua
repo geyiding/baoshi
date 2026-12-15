@@ -4,6 +4,7 @@ local Theme = require("Gui/Theme")
 local Draw = require("Gui/Draw")
 local Kit = require("Gui/Kit")
 local Store = require("Core/Store")
+local Economy = require("Core/Economy")
 local Config = require("Config")
 local Audio = require("Core/Audio")
 local Gfx = require("Core/Gfx")
@@ -126,7 +127,7 @@ local function enqueueRoughs(list, idx, onAllDone, srcPos)
     Store.state.haul = Store.state.haul or {}
     Pack.EnsurePacked(Store.state.haul, cols, rows)
 
-    if Pack.TryAdd(Store.state.haul, cols, rows, rough) then
+    if Pack.TryAdd(Store.state.haul, cols, rows, rough, Config.HasAbility(Store.state, "backpack")) then
         Audio.Play("pop")
         if srcPos and S.overlay then
             local rgb = MineData.RoughGlowRgb(rough)
@@ -190,7 +191,7 @@ local function collectNodule(nd)
         refreshMineButtons()
     end
 
-    if Pack.TryAdd(Store.state.haul, cols, rows, nd.rough) then
+    if Pack.TryAdd(Store.state.haul, cols, rows, nd.rough, Config.HasAbility(Store.state, "backpack")) then
         finishTake()
         return
     end
@@ -337,7 +338,7 @@ local function collectSpecial(sp)
         S.hintWarn = false
     elseif sp.kind == "gold" then
         local amt = sp.goldAmt or 90
-        Store.state.money = floor((Store.state.money or 0) + amt)
+        Economy.AddMoney(amt, "矿洞采金")
         S.goldEarned = (S.goldEarned or 0) + amt
         Store.MarkDirty()
         Kit.RefreshChrome()
@@ -377,7 +378,7 @@ local function collectSpecial(sp)
         if S.lightFx then S.lightFx:Burst(sp.pos, sp.glowRgb, true) end
 
         local bonusGold = floor((S.stratum.goldMin + S.stratum.goldMax) * 0.75)
-        Store.state.money = floor((Store.state.money or 0) + bonusGold)
+        Economy.AddMoney(bonusGold, "晶洞爆金")
         S.goldEarned = (S.goldEarned or 0) + bonusGold
         Store.MarkDirty()
         Kit.RefreshChrome()
@@ -541,6 +542,25 @@ buildFloor = function(floorNum)
     end
 
     refreshExposures(true)
+    S.guideNodule = nil
+    if Config.HasAbility(Store.state, "license") and (Store.state.minerGuideDay or 0) ~= (Store.state.day or 1) then
+        local bestNd, bestTier = nil, -1
+        for _, nd in ipairs(S.nodules or {}) do
+            if not nd.taken then
+                local t = (nd.meta and nd.meta.tier or 0) + (nd.rough and nd.rough.rare and 2 or 0) + (nd.rough and nd.rough.phenom and 2 or 0)
+                if t > bestTier then
+                    bestTier = t
+                    bestNd = nd
+                end
+            end
+        end
+        if bestNd then
+            S.guideNodule = bestNd
+            Store.state.minerGuideDay = Store.state.day or 1
+            Store.MarkDirty()
+            Kit.ShowToast("老矿工指路 · 已标出本层名贵矿点")
+        end
+    end
     S.hintMain = ""
     S.hintWarn = false
     refreshMineButtons()
@@ -674,6 +694,23 @@ function M.Build()
                     specials = S.specials,
                     crackFound = S.crackFound,
                 })
+            end
+            if S.guideNodule and not S.guideNodule.taken and S.guideNodule.pos then
+                local gx, gy = Kit.WorldToCanvas(S.guideNodule.pos, w, h)
+                if gx and gy then
+                    local pulse = 13 + sin(S.t * 4.5) * 2.5
+                    nvgBeginPath(vg)
+                    nvgMoveTo(vg, gx, gy - pulse)
+                    nvgLineTo(vg, gx + pulse, gy)
+                    nvgLineTo(vg, gx, gy + pulse)
+                    nvgLineTo(vg, gx - pulse, gy)
+                    nvgClosePath(vg)
+                    nvgStrokeColor(vg, nvgRGBA(246, 212, 128, 235))
+                    nvgStrokeWidth(vg, 1.8)
+                    nvgStroke(vg)
+                    Draw.RoundRect(vg, gx - 34, gy - pulse - 20, 68, 16, 4, nvgRGBA(22, 18, 14, 220), nvgRGBA(246, 212, 128, 190), 0.9)
+                    Draw.Text(vg, gx, gy - pulse - 12, "老矿工指路", 9.5, C.gold, "c", "m", "serif", "bold")
+                end
             end
         end,
         onDown = function(x, y)
@@ -984,7 +1021,7 @@ function M.Update(dt)
 end
 
 function M.Exit()
-    Kit.SetToastY(98)
+    Kit.SetToastY(126)
     Audio.Loop("cave", 0)
     if Backpack.IsOpen() then Backpack.Close() end
     flushTripToWarehouse()

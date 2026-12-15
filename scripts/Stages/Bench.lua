@@ -35,8 +35,8 @@ function M.Setup(root, opts)
     Gfx.SetBgColor(bg[1], bg[2], bg[3])
     if Gfx.zone then
         Gfx.zone.ambientColor = Color(0.08, 0.07, 0.065)
-        Gfx.zone.fogStart = 5.5
-        Gfx.zone.fogEnd = 13.5
+        Gfx.zone.fogStart = opts.fogStart or 5.5
+        Gfx.zone.fogEnd = opts.fogEnd or 13.5
     end
     Gfx.SetBloom(0.42, 1.25, 3.8)
 

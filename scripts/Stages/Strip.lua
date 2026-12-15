@@ -137,6 +137,17 @@ local function hammerAt(hr)
         local risk = max(0, min(1, depth / 0.28)) * (1.15 - tough) * chipScale
         local roll = math.random()
         if not S.sess.crackInside and roll < risk * 0.5 then
+            if Config.HasAbility(Store.state, "stripping") and not S.warnUsed and not S.crackWarn then
+                S.warnUsed = true
+                S.crackWarn = { timer = 0.5, pos = hr.worldPos }
+                S.gem:SetGlow(1.0, 0.28, 0.14)
+                Audio.Play("tink")
+                Kit.ShowToast("精雕预警！换尖针修剥或暂避(0.5s)", true)
+                calcExposure()
+                return
+            end
+            S.crackWarn = nil
+            S.gem:SetGlow(0, 0, 0)
             local dv = V(lp.x - S.info.c.x, lp.y - S.info.c.y, lp.z - S.info.c.z)
             local rv = V(math.random() - 0.5, math.random() - 0.5, math.random() - 0.5)
             local nx = dv.y * rv.z - dv.z * rv.y
@@ -308,6 +319,17 @@ function M.Build()
             Draw.Text(vg, w * 0.5, 114, string.format("%d%%", floor(frac * 100)), 11, C.text2, "c", "m", "sans", "bold")
 
             Draw.Hint(vg, w * 0.5, h - 156, S.hintMain, S.hintSub, false, 1.0)
+            if S.crackWarn and S.crackWarn.pos and S.crackWarn.timer > 0 then
+                local sx, sy = Kit.WorldToCanvas(S.crackWarn.pos, w, h)
+                if sx and sy then
+                    local pulse = 18 + sin(S.t * 28) * 5
+                    nvgBeginPath(vg)
+                    nvgCircle(vg, sx, sy, pulse)
+                    nvgStrokeColor(vg, nvgRGBA(255, 92, 64, 235))
+                    nvgStrokeWidth(vg, 2.4)
+                    nvgStroke(vg)
+                end
+            end
         end,
         onDown = function(x, y, w, h)
             if not S then return end
@@ -482,6 +504,8 @@ function M.Enter(data)
         t = 0,
         ready = false,
         taking = false,
+        warnUsed = false,
+        crackWarn = nil,
         hintMain = "点石头下凿 · 拖动转石头",
         hintSub = "先用透光看看晶体藏在哪",
     }
@@ -587,6 +611,16 @@ function M.Update(dt)
         S.spin.position = Vector3(sin(S.t * 80) * S.shake * 0.12, 0.15, 0)
     else
         S.spin.position = Vector3(0, 0.15, 0)
+    end
+    if S.crackWarn then
+        S.crackWarn.timer = S.crackWarn.timer - dt
+        if S.crackWarn.timer <= 0 then
+            S.crackWarn = nil
+            if not S.lightOn then S.gem:SetGlow(0, 0, 0) end
+        elseif not S.lightOn then
+            local p = 0.5 + 0.5 * sin(S.t * 32)
+            S.gem:SetGlow(0.7 + 0.3 * p, 0.18 + 0.14 * p, 0.10)
+        end
     end
     S.gem:Update()
     S.debris:Update(dt)

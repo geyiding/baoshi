@@ -67,6 +67,62 @@ end
 -- ---------------------------------------------------------------------------
 -- 雕件对象
 -- ---------------------------------------------------------------------------
+---@class CarveShapePt
+---@field gx number
+---@field gz number
+---@field keep boolean
+---@field K number|nil
+---@field Kd number|nil
+
+---@class CarveTopPt
+---@field y number
+---@field nx number
+---@field ny number
+---@field nz number
+
+---@class Carving
+---@field rough table
+---@field design string
+---@field place table
+---@field nx integer
+---@field nz integer
+---@field vw integer
+---@field NV integer
+---@field dx number
+---@field dz number
+---@field tw integer
+---@field th integer
+---@field ntx integer
+---@field ntz integer
+---@field nTiles integer
+---@field light number
+---@field heat number
+---@field node Node
+---@field geom CustomGeometry
+---@field X number[]
+---@field Z number[]
+---@field D number[]
+---@field H number[]
+---@field T number[]
+---@field RG integer[]
+---@field slab number[]
+---@field shape table<integer, CarveShapePt>
+---@field top table<integer, CarveTopPt>
+---@field cellOK boolean[]
+---@field dirtyTiles table<integer, boolean>
+---@field texDirty boolean
+---@field geomDirty boolean
+---@field mapImg Image
+---@field mapTex Texture2D
+---@field polImg Image
+---@field polTex Texture2D
+---@field polGrid number[]
+---@field mat Material
+---@field mm number
+---@field steps integer
+---@field sigma number
+---@field crackR number
+---@field toRough number[]
 local Carving = {}
 Carving.__index = Carving
 M.Carving = Carving
@@ -78,6 +134,7 @@ end
 ---@param parent Node
 ---@param rough table
 ---@param opts table { design, place, toRough, polish, ideal, res, steps }
+---@return Carving
 function M.CreateCarving(parent, rough, opts)
     opts = opts or {}
     local rs = RES[opts.res or "hi"] or RES.hi
@@ -221,6 +278,7 @@ function Carving:SetDesign(id, place, ideal)
     end
     self.texDirty = true
     self:_rebuildShape()
+    if self.mapTex then self:UploadMap() end
 end
 
 --- 回到整块料坯（构思阶段）
@@ -231,6 +289,7 @@ function Carving:SetSlab()
     end
     self.texDirty = true
     self:_rebuildShape()
+    if self.mapTex then self:UploadMap() end
 end
 
 -- 外形相关的顶点属性：是否在形内、圆边系数与距离场梯度

@@ -3,6 +3,7 @@ local UI = require("urhox-libs/UI")
 local AdminAccess = require("Core/AdminAccess")
 local Audio = require("Core/Audio")
 local Store = require("Core/Store")
+local Economy = require("Core/Economy")
 local Rough = require("Gem/Rough")
 local JadeData = require("Data/JadeData")
 local Config = require("Config")
@@ -115,8 +116,8 @@ function M.Build()
         flexWrap = "wrap",
         gap = 8,
         children = {
-            actionBtn("+5000金", function() Store.state.money = Store.state.money + 5000; Store.MarkDirty() end, "+5000金"),
-            actionBtn("+50声望", function() Store.state.fame = Store.state.fame + 50; Store.MarkDirty() end, "+50声望"),
+            actionBtn("+5000金", function() Economy.AddMoney(5000, "调试加金") end, "+5000金"),
+            actionBtn("+50声望", function() Economy.AddFame(50, "调试加声望") end, "+50声望"),
             actionBtn("工坊满级", function()
                 for k, u in pairs(Config.UPGRADES) do Store.state.upgrades[k] = u.max end
                 Store.MarkDirty()

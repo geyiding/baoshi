@@ -30,7 +30,7 @@ local min, max, floor, sin, cos, sqrt, PI =
 ---@type table|nil
 local S = nil
 ---@type table|nil
-local page, nextBtn, altBtn
+local page, nextBtn, altBtn, undoBtn
 ---@type table<string, table>
 local toolBtns = {}
 
@@ -97,6 +97,36 @@ local function refreshToolButtons()
         nextBtn:SetText("去取料")
         nextBtn:SetDisabled(true)
     end
+    if undoBtn then
+        local canUndo = S.sliced and not S.cutting and not S.soldOut and Config.HasAbility(Store.state, "saw") and not S.undoUsed and S.undoField ~= nil
+        undoBtn:SetVisible(canUndo)
+    end
+end
+
+local function undoLastCut()
+    if not S or not S.sliced or S.cutting or S.soldOut or S.undoUsed or not S.undoField then return end
+    Audio.Play("whoosh", 0.7)
+    if S.halfANode then S.halfANode:Remove(); S.halfANode = nil end
+    if S.halfBNode then S.halfBNode:Remove(); S.halfBNode = nil end
+    if S.halfA then S.halfA:Destroy(); S.halfA = nil end
+    if S.halfB then S.halfB:Destroy(); S.halfB = nil end
+    S.field = S.undoField
+    S.undoField = nil
+    S.undoUsed = true
+    S.sliced = false
+    S.cut = nil
+    S.bests = nil
+    S.bestVal = nil
+    S.verdict = nil
+    S.buyoutCost = nil
+    if S.undoSpinQ and S.spin then
+        S.spin.rotation = S.undoSpinQ
+        S.turn:SetQuaternion(S.undoSpinQ)
+    end
+    Boulder.AttachBoulder(S.field, S.spin, S.boulderMat)
+    S.hintMain = "已回刀复原 · 可重新划线一刀切"
+    Kit.ShowToast("油青玉锯回刀 · 仅此一次机会")
+    refreshToolButtons()
 end
 
 ---@type string[]
@@ -152,9 +182,9 @@ local function finishQuickSale(grossGold, soldVia)
     local costRef = max(1, floor(r.costPaid or r.ask or 1200))
     local mult = netGold / costRef
 
-    Store.state.money = floor((Store.state.money or 0) + netGold)
+    Economy.AddMoney(netGold, soldVia or "开石直售")
     local fameGain = max(6, floor(mult * 5))
-    Store.state.fame = (Store.state.fame or 0) + fameGain
+    Economy.AddFame(fameGain, soldVia or "开石直售")
     Store.state.stats.sold = (Store.state.stats.sold or 0) + 1
 
     if Economy.RecordChronicle and (netGold >= 2400 or mult >= 2.5 or r.phenom) then
@@ -248,6 +278,11 @@ local function performSawCut(x0, y0, x1, y1, w, h)
     S.torching = false
     S.turning = false
     S.down = nil
+    if Config.HasAbility(Store.state, "saw") and not S.undoUsed then
+        if S.undoField then S.undoField:Destroy() end
+        S.undoField = S.field:Clone()
+        S.undoSpinQ = Quaternion(S.spin.rotation)
+    end
     Audio.Loop("rub", 0)
     setTorch(false)
     S.turn:End()
@@ -384,10 +419,10 @@ function M.Build()
     altBtn = Kit.Btn {
         text = "卖半明料",
         variant = "gold",
-        width = 98,
+        width = 86,
         height = 44,
         paddingHorizontal = 4,
-        fontSize = 12.5,
+        fontSize = 12,
         visible = false,
         onClick = function()
             if not S or S.cutting or S.soldOut then return end
@@ -400,10 +435,22 @@ function M.Build()
         end,
     }
 
+    undoBtn = Kit.Btn {
+        text = "回刀",
+        variant = "secondary",
+        width = 64,
+        height = 44,
+        paddingHorizontal = 4,
+        fontSize = 12.5,
+        visible = false,
+        onClick = undoLastCut,
+    }
+
     nextBtn = Kit.Btn {
         text = "去取料",
         variant = "primary",
-        width = 104,
+        flexGrow = 1,
+        flexBasis = 0,
         height = 44,
         paddingHorizontal = 4,
         fontSize = 13,
@@ -412,11 +459,10 @@ function M.Build()
             if not S or not S.sliced or S.soldOut then return end
             if S.rough.partner then
                 local buyout = S.buyoutCost or floor((S.bestVal or 1000) * 0.36)
-                if (Store.state.money or 0) < buyout then
+                if not Economy.SpendMoney(buyout, "买断合股毛料") then
                     Kit.ShowToast(string.format("买断需 %d 金，金币不足", buyout), true)
                     return
                 end
-                Store.state.money = Store.state.money - buyout
                 S.rough.costPaid = (S.rough.costPaid or 0) + buyout
                 S.rough.partner = nil
                 Store.MarkDirty()
@@ -425,6 +471,7 @@ function M.Build()
             end
             local fb = S.halfB
             if S.halfA then S.halfA:Destroy(); S.halfA = nil end
+            if S.undoField then S.undoField:Destroy(); S.undoField = nil end
             S.halfB = nil
             App.Goto("jadeplan", {
                 rough = S.rough,
@@ -605,7 +652,7 @@ function M.Build()
                 flexDirection = "row",
                 gap = 6,
                 pointerEvents = "box-none",
-                children = { bWin, bTorch, bSaw, altBtn, nextBtn },
+                children = { bWin, bTorch, bSaw, undoBtn, altBtn, nextBtn },
             },
         },
     }
@@ -658,6 +705,9 @@ function M.Enter(data)
         soldOut = false,
         sliced = false,
         cutting = false,
+        undoUsed = false,
+        undoField = nil,
+        undoSpinQ = nil,
         hintMain = "在石皮上摩擦开窗，或切石见真章",
     }
     if data.qaWindowOffer then
@@ -680,6 +730,7 @@ function M.Exit()
     setTorch(false)
     if S then
         if S.field then S.field:Destroy() end
+        if S.undoField then S.undoField:Destroy() end
         if S.halfA then S.halfA:Destroy() end
         if S.halfB then S.halfB:Destroy() end
         if S.sparks then S.sparks:Destroy() end

@@ -258,7 +258,7 @@ function M.Build(parent, data, opts)
         if mount == "gem" then mount = "ring" end
         local smm = (mount == "pendant") and 1.35 or 1.85
         if mount == "ring" or mount == "pendant" then
-            local haloLay = (type(data.halo) == "table") and Multi.HaloLayout(planes, smm) or nil
+            local haloLay = (type(data.halo) == "table") and Multi.HaloLayout(planes, smm, data.halo.double == true) or nil
             local jw = Jewelry.Create(holder, {
                 haloOuter = haloLay and haloLay.outer or nil,
                 kind = mount,
@@ -279,7 +279,10 @@ function M.Build(parent, data, opts)
                 local pave = Multi.CreatePave(jw.head, {
                     kind = "halo",
                     R = haloLay.R,
+                    R2 = haloLay.R2,
                     n = haloLay.n,
+                    nInner = haloLay.nInner,
+                    double = haloLay.double,
                     seatR = haloLay.seatR,
                     metal = data.metal or "gold",
                     seats = MultiData.RemapSeats(seats, nRec, haloLay.n),
@@ -355,6 +358,7 @@ function M.Build(parent, data, opts)
     return h
 end
 
+---@type string[]
 local CN_NUM = { "一", "二", "三", "四", "五", "六", "七", "八", "九" }
 local function cnCount(n)
     if n < 10 then return CN_NUM[n] or tostring(n) end

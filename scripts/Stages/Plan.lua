@@ -22,7 +22,7 @@ local M = {}
 local C = Theme.C
 local V = Poly.V3
 
-local PI, max = math.pi, math.max
+local PI, min, max = math.pi, math.min, math.max
 
 ---@type table|nil
 local S = nil
@@ -333,14 +333,29 @@ function M.Build()
             Draw.Text(vg, w * 0.5, 82, string.format("%s · 原晶 %.2fct", sp.name, S.sess.roughCt or 0), 13, C.text2, "c", "m", "serif", "bold", 1)
 
             local phenom = S.sess.rough.phenom or S.sess.rough.rare
+            local hasSweetBand = Config.HasAbility(Store.state, "faceting")
             if phenom == "star" or phenom == "catseye" then
                 local ph = Judge.PhenomInfo(phenom)
                 local phName = ph and ph.name or "光学异象"
                 local isCab = S.cutId == "cabochon"
                 local tipText = isCab and ("高拱素面激发" .. phName) or "见丝绢异象 · 刻面将切碎星光"
                 local tipCol = isCab and C.jade or C.warn
-                Draw.RoundRect(vg, 28, h - 282, w - 56, 24, 6, nvgRGBA(16, 22, 20, 228), Theme.Nvg(tipCol, 195), 1.0)
-                Draw.TextFit(vg, w * 0.5, h - 270, tipText, w - 68, 11.5, tipCol, "c", "m", "serif", "bold")
+                local tipY = hasSweetBand and (h - 310) or (h - 282)
+                Draw.RoundRect(vg, 28, tipY, w - 56, 24, 6, nvgRGBA(16, 22, 20, 228), Theme.Nvg(tipCol, 195), 1.0)
+                Draw.TextFit(vg, w * 0.5, tipY + 12, tipText, w - 68, 11.5, tipCol, "c", "m", "serif", "bold")
+            end
+
+            -- 切工技艺 Lv3+：显甜区色带
+            if hasSweetBand then
+                local mInfo = Config.CutMasteryInfo(Store.state, S.cutId)
+                local sweetFrac = max(0.22, min(0.66, (mInfo.sweetScale or 1.0) * 0.24))
+                local sbX, sbY, sbW, sbH = 24, h - 274, w - 48, 18
+                Draw.RoundRect(vg, sbX, sbY, sbW, sbH, 5, nvgRGBA(168, 48, 44, 190), nvgRGBA(201, 166, 107, 130), 0.9)
+                local amW = min(sbW - 8, sbW * min(0.88, sweetFrac + 0.20))
+                Draw.RoundRect(vg, sbX + (sbW - amW) * 0.5, sbY + 1, amW, sbH - 2, 4, nvgRGBA(208, 160, 64, 215))
+                local grW = sbW * sweetFrac
+                Draw.RoundRect(vg, sbX + (sbW - grW) * 0.5, sbY + 1, grW, sbH - 2, 4, nvgRGBA(58, 178, 120, 235))
+                Draw.TextFit(vg, w * 0.5, sbY + 9, string.format("甜区色带 · 容错×%.2f", mInfo.sweetScale or 1.0), sbW - 12, 10.5, C.paper, "c", "m", "sans", "bold")
             end
 
             -- 四项切工权衡指标（估重 / 保重 / 工艺风险 / 预估身价）

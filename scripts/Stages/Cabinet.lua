@@ -24,7 +24,7 @@ local S = nil
 ---@type table|nil
 local page, inspectPanel, shelfBar, shelfLbl, modeBar, cabTabBtn, chrTabBtn, chrBar, chrPageLbl, chrPrevBtn, chrNextBtn
 ---@type table|nil
-local certTitleLbl, certSubLbl, certQuoteLbl, certSellBtn, certDeliverBtn, certVipBtn
+local certTitleLbl, certSubLbl, certQuoteLbl, certSellBtn, certDeliverBtn, certVipBtn, certShowcaseBtn
 ---@type table[]
 local certFactLabels = {}
 
@@ -151,11 +151,20 @@ local function openInspect(piece)
         certSellBtn:SetText("恩师赠藏")
         certSellBtn:SetDisabled(true)
         if certVipBtn then certVipBtn:SetVisible(false) end
+        if certShowcaseBtn then certShowcaseBtn:SetVisible(false) end
     else
         certSellBtn:SetText("直接售出")
         certSellBtn:SetDisabled(false)
         local canVip = (piece.grade or 0) >= 3 or piece.unique == true or piece.phenomName ~= nil
         if certVipBtn then certVipBtn:SetVisible(canVip) end
+        if certShowcaseBtn then
+            local hasShow = Config.HasAbility(Store.state, "cabinet")
+            certShowcaseBtn:SetVisible(hasShow)
+            if hasShow then
+                local isShow = Store.state.showcasePieceId == piece.id
+                certShowcaseBtn:SetText(isShow and "撤镇店" or "镇店")
+            end
+        end
     end
     local ordIdx = Economy.FindMatchingOrderForPiece(piece)
     if ordIdx then
@@ -187,7 +196,7 @@ function M.Build()
         onClick = function() Audio.Play("click", 0.65); switchModeTab(1) end,
     }
     chrTabBtn = Kit.Btn {
-        text = "传世战绩", variant = "secondary", flexGrow = 1, flexBasis = 0, height = 34, fontSize = 12,
+        text = "神料战绩", variant = "secondary", flexGrow = 1, flexBasis = 0, height = 34, fontSize = 12,
         onClick = function() Audio.Play("click", 0.65); switchModeTab(2) end,
     }
     modeBar = UI.Panel {
@@ -255,7 +264,7 @@ function M.Build()
             local price = floor(p.price or 0)
             Economy.RecordPieceSold(p, price, "展柜直售")
             Store.RemovePiece(p.id)
-            Store.state.money = Store.state.money + price
+            Economy.AddMoney(price, "展柜直售：" .. (p.name or ""))
             Store.state.stats.sold = (Store.state.stats.sold or 0) + 1
             Store.MarkDirty()
             Store.Flush()
@@ -290,6 +299,27 @@ function M.Build()
         end,
     }
 
+    certShowcaseBtn = Kit.Btn {
+        text = "镇店", variant = "secondary", flexGrow = 0.78, flexBasis = 0, height = 42, paddingHorizontal = 4, fontSize = 11.5, visible = false,
+        onClick = function()
+            if not S or not S.inspectPiece or S.inspectPiece.master then return end
+            if not Config.HasAbility(Store.state, "cabinet") then return end
+            local p = S.inspectPiece
+            Audio.Play("click")
+            if Store.state.showcasePieceId == p.id then
+                Store.state.showcasePieceId = nil
+                certShowcaseBtn:SetText("镇店")
+                Kit.ShowToast("已撤下镇店之宝")
+            else
+                Store.state.showcasePieceId = p.id
+                certShowcaseBtn:SetText("撤镇店")
+                Kit.ShowToast("已设镇店之宝：前厅上限+10%")
+            end
+            Store.MarkDirty()
+            Store.Flush()
+        end,
+    }
+
     local putBackBtn = Kit.Btn {
         text = "放回", variant = "secondary", flexGrow = 0.8, flexBasis = 0, height = 42, paddingHorizontal = 4, fontSize = 12,
         onClick = function()
@@ -308,7 +338,7 @@ function M.Build()
             certSubLbl,
             UI.Panel { width = "100%", flexDirection = "row", paddingVertical = 4, children = factCols },
             certQuoteLbl,
-            UI.Panel { width = "100%", flexDirection = "row", gap = 6, marginTop = 4, children = { putBackBtn, certVipBtn, certSellBtn, certDeliverBtn } },
+            UI.Panel { width = "100%", flexDirection = "row", gap = 6, marginTop = 4, children = { putBackBtn, certShowcaseBtn, certVipBtn, certSellBtn, certDeliverBtn } },
         },
     }
 
@@ -322,13 +352,13 @@ function M.Build()
 
             if S.tab == 2 then
                 local list = Store.state.chronicle or {}
-                Draw.TextFit(vg, w * 0.5, 102, string.format("传世神料档案 · 共记 %d 件奇珍", #list), w - 28, 12.5, C.gold, "c", "m", "serif", "bold")
+                Draw.TextFit(vg, w * 0.5, 102, string.format("神料战绩档案 · 共记 %d 件奇珍", #list), w - 28, 12.5, C.gold, "c", "m", "serif", "bold")
                 if #list == 0 then
                     local cw = min(w - 36, 340)
                     local cx = floor((w - cw) * 0.5)
                     local cy = floor(h * 0.36)
                     Draw.NineSlice(vg, "Textures/UI/card_jade_item.png", cx, cy, cw, 112, { dstX = 12, dstY = 12, srcX = 24, srcY = 24 }, 0.98)
-                    Draw.TextFit(vg, w * 0.5, cy + 44, "尚无传世神料记录", cw - 32, 15, C.gold, "c", "m", "serif", "bold")
+                    Draw.TextFit(vg, w * 0.5, cy + 44, "尚无神料战绩记录", cw - 32, 15, C.gold, "c", "m", "serif", "bold")
                     Draw.TextFit(vg, w * 0.5, cy + 74, "切出高价神料或大涨后自动记入", cw - 32, 12, C.text2, "c", "m", "serif")
                     return
                 end
@@ -352,7 +382,7 @@ function M.Build()
                     local midX = 82
                     local rightW = 92
                     local midW = cardW - 82 - rightW - 10
-                    local titleStr = rec.name or "传世佳作"
+                    local titleStr = rec.name or "神料佳作"
                     if rec.phenomName and not titleStr:find(rec.phenomName, 1, true) then
                         titleStr = titleStr .. " · " .. rec.phenomName
                     end
@@ -364,7 +394,7 @@ function M.Build()
 
                     local rx = 12 + cardW - 12
                     Draw.TextFit(vg, rx, cy + cardH * 0.36, string.format("%d金", floor(rec.price or 0)), rightW, 14, C.paper, "r", "m", "sans", "bold")
-                    local multBadge = (rec.cost or 0) > 0 and string.format("%.1f倍", rec.multiple or 1) or "传世珍品"
+                    local multBadge = (rec.cost or 0) > 0 and string.format("%.1f倍", rec.multiple or 1) or "孤品奇珍"
                     Draw.TextFit(vg, rx, cy + cardH * 0.68, multBadge, rightW, 11.5, C.jade, "r", "m", "serif", "bold")
                 end
                 return
@@ -414,6 +444,11 @@ function M.Build()
 
                 if p then
                     PieceIcon2D.Draw(vg, p, cx + cellW * 0.5, cy + cellH * 0.45, cellW * 0.72, cellH * 0.62)
+                    if Store.state.showcasePieceId and p.id == Store.state.showcasePieceId then
+                        local bx, by = cx + cellW - 22, cy + 4
+                        Draw.RoundRect(vg, bx, by, 18, 16, 4, { 214, 166, 68, 240 })
+                        Draw.Text(vg, bx + 9, by + 8, "镇", 10, { 32, 18, 6, 255 }, "c", "m", "serif", "bold")
+                    end
                     local g = Judge.GRADES[p.grade or 2] or Judge.GRADES[2]
                     local badge = p.unique and "孤" or g.seal
                     local bCol = p.unique and { 248, 218, 144, 255 } or (p.grade >= 3 and { 234, 198, 128, 255 } or { 218, 188, 136, 255 })

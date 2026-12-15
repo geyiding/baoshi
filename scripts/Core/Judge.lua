@@ -311,7 +311,7 @@ local function jadeText(rec, w, unique, g, ph)
     if unique then
         if stone == "tianhuang" then return "橘皮黄冻凝脂，萝卜丝纹毕现。仅此一方。"
         elseif stone == "jixue" then return "羊脂冻地大红袍，鲜活欲滴。难求一见。"
-        elseif stone == "hetian" then return "羊脂籽料如凝膏，浑然无瑕。传世之宝。"
+        elseif stone == "hetian" then return "羊脂籽料如凝膏，浑然无瑕。稀世之宝。"
         end
         return "玻璃地一汪帝王绿，灯下起荧。仅此一件。"
     end

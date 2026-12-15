@@ -5,6 +5,7 @@ local Theme = require("Gui/Theme")
 local Draw = require("Gui/Draw")
 local Kit = require("Gui/Kit")
 local Store = require("Core/Store")
+local Economy = require("Core/Economy")
 local Config = require("Config")
 local Audio = require("Core/Audio")
 local Task = require("Core/Task")
@@ -222,8 +223,7 @@ function M.Build()
                 return
             end
             if not S.ctl:BeginBead() then return end
-            Store.state.money = Store.state.money - cost
-            Store.MarkDirty()
+            Economy.SpendMoney(cost, "微镶金料")
             S.paid = cost
             Audio.Play("coin")
             Audio.Play("prong")
@@ -316,6 +316,8 @@ function M.Enter(data)
         cam = { 0, 13.4, -5.9 },
         look = { 0, 0, -0.70 },
         fov = 36,
+        fogStart = 20.0,
+        fogEnd = 34.0,
         floor = "leather",
         floorY = -0.16,
         shadowR = 2.2,
@@ -338,6 +340,7 @@ function M.Enter(data)
     if data.qaPhase == "pave" or data.qaPhase == "bead" then
         S.ctl.phase = "pave"
         setPhase("pave")
+        if data.fillMelee then S.ctl:FillAll(); refreshUI() end
     end
     Kit.RefreshChrome()
 end

@@ -4,9 +4,18 @@ local UI = require("urhox-libs/UI")
 local Theme = require("Gui/Theme")
 local Kit = require("Gui/Kit")
 local Store = require("Core/Store")
+local Economy = require("Core/Economy")
 local Audio = require("Core/Audio")
 local MultiData = require("Data/MultiData")
 
+---@class MeleeTray
+---@field panel any
+---@field chips table<string, any>
+---@field cb table
+---@field sel string
+---@field buyBtn any
+---@field fillBtn any
+---@field clearBtn any
 local M = {}
 M.__index = M
 
@@ -16,17 +25,19 @@ local C = Theme.C
 M.SLOTS = { "diamond", "ruby", "sapphire", "emerald", "demantoid", "aquamarine", "amethyst" }
 
 -- cb: { onPick(sp), onFill(), onClear(), onBuy(sp), avail(sp) -> 可用颗数 }
+---@param cb table
+---@return MeleeTray
 function M.new(cb)
     local self = setmetatable({ cb = cb, chips = {}, sel = "diamond" }, M)
 
-    local function chip(sp)
+    local function chip(sp, grow)
         local b = Kit.Btn {
             text = MultiData.SHORT[sp] .. " 0",
             variant = "secondary",
-            flexGrow = 1,
+            flexGrow = grow or 1,
             flexBasis = 0,
             height = 40,
-            fontSize = 12,
+            fontSize = 11.5,
             paddingHorizontal = 2,
             onClick = function()
                 self.sel = sp
@@ -41,19 +52,18 @@ function M.new(cb)
     self.buyBtn = Kit.Btn {
         text = "补一包",
         variant = "gold",
-        flexGrow = 1,
+        flexGrow = 1.54,
         flexBasis = 0,
         height = 40,
-        fontSize = 11.5,
+        fontSize = 11,
         paddingHorizontal = 2,
         onClick = function()
             local sp = self.sel
             local cost = MultiData.PackCost(sp)
-            if (Store.state.money or 0) < cost then
+            if not Economy.SpendMoney(cost, "购入配石：" .. (MultiData.SHORT[sp] or sp)) then
                 Kit.ShowToast(string.format("一包%s配石要 %d 金", MultiData.SHORT[sp], cost), true)
                 return
             end
-            Store.state.money = Store.state.money - cost
             MultiData.Add(Store.state, sp, MultiData.PACK)
             Store.MarkDirty()
             Kit.RefreshChrome()
@@ -90,7 +100,11 @@ function M.new(cb)
 
     local row1, row2 = {}, {}
     for i, sp in ipairs(M.SLOTS) do
-        if i <= 4 then row1[#row1 + 1] = chip(sp) else row2[#row2 + 1] = chip(sp) end
+        if i <= 4 then
+            row1[#row1 + 1] = chip(sp, sp == "emerald" and 1.18 or 0.94)
+        else
+            row2[#row2 + 1] = chip(sp, 0.82)
+        end
     end
     row2[#row2 + 1] = self.buyBtn
 

@@ -9,6 +9,16 @@ local Task = require("Core/Task")
 local Store = require("Core/Store")
 local MultiData = require("Data/MultiData")
 
+---@class PaveCtl
+---@field pave any
+---@field group string
+---@field sparks any
+---@field center string|nil
+---@field sel string
+---@field phase string
+---@field drops table
+---@field pts any
+---@field pitch number
 local M = {}
 M.__index = M
 
@@ -16,6 +26,9 @@ local C = Theme.C
 local sqrt, min, max, floor = math.sqrt, math.min, math.max, math.floor
 
 -- pave: Multi.CreatePave 的返回；opts: { group = Task 组名, sparks = Fx.Puffs, center = 主石种类 }
+---@param pave any
+---@param opts? table
+---@return PaveCtl
 function M.new(pave, opts)
     opts = opts or {}
     return setmetatable({
@@ -149,7 +162,18 @@ function M:BeadStroke(x0, y0, x1, y1, w, h, dt)
     local n = pave.n
     local _, _, _, pts = pave:PickSeat(-1e4, -1e4, w, h, Kit)
     local function localPitch(i)
-        local a, b = pts[((i - 2) % n) + 1], pts[(i % n) + 1]
+        local a, b
+        if pave.double then
+            local ni = pave.nInner
+            if i <= ni then
+                a, b = pts[((i - 2) % ni) + 1], pts[(i % ni) + 1]
+            else
+                local j = i - ni
+                a, b = pts[ni + ((j - 2) % ni) + 1], pts[ni + (j % ni) + 1]
+            end
+        else
+            a, b = pts[((i - 2) % n) + 1], pts[(i % n) + 1]
+        end
         if not a or not b then return 24 end
         return max(8, sqrt((a[1] - b[1]) ^ 2 + (a[2] - b[2]) ^ 2) * 0.5)
     end

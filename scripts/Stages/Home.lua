@@ -26,7 +26,7 @@ local function refreshBadges()
         auctionDot:SetVisible(Economy.IsAuctionDay())
     end
     if marketDot then
-        marketDot:SetVisible(Economy.HasDeliverableOrder())
+        marketDot:SetVisible(Economy.HasDeliverableOrder() or Economy.IsAuctionDay() or Economy.IsCatalogDay())
     end
 end
 
@@ -195,7 +195,7 @@ function M.Build()
             local cap = Config.CabinetCapacity(Store.state)
             local pieceCnt = #(Store.state.pieces or {})
             local haulCnt = #(Store.state.warehouse or {})
-            local needMarketDot = Economy.HasDeliverableOrder() or Economy.IsAuctionDay()
+            local needMarketDot = Economy.HasDeliverableOrder() or Economy.IsAuctionDay() or Economy.IsCatalogDay()
 
             local pw, ph = 116, 44
 
@@ -231,7 +231,7 @@ function M.Build()
             local tx3, ty3 = w * 0.50, oy + dh * 0.745
             local px3 = clampPlaqueX(w * 0.50, pw, w)
             local py3 = floor(min(h - 78 - ph, oy + dh * 0.825))
-            local deskSub = "定制·议价"
+            local deskSub = Economy.IsAuctionDay() and "夜市开拍中" or (Economy.IsCatalogDay() and "明日夜市图录" or "定制·议价")
             local r3 = Draw.CalloutPlaque(vg, {
                 x = px3, y = py3, w = pw, h = ph,
                 tx = tx3, ty = ty3,

@@ -22,15 +22,16 @@ local C = Theme.C
 local floor, ceil, max, min = math.floor, math.ceil, math.max, math.min
 
 local TIER_LABELS = { "底价", "+20%", "+45%" }
+local GRAND_R2_LABELS = { "+10%", "+25%", "+40%" }
 
 ---@type table|nil
 local S = nil
 ---@type table|nil
-local page, lotMetaLbl, rotToolBtn, torchToolBtn, coInvestBtn, bidBtn, resMask
+local page, lotMetaLbl, rotToolBtn, torchToolBtn, appraiseBtn, coInvestBtn, bidBtn, resMask
 ---@type table|nil
-local resTitleLbl, resSubLbl, resRivalLbl, resCutBtn, resKeepBtn, resCloseBtn
+local resTitleLbl, resSubLbl, resCutBtn, resKeepBtn, resCloseBtn
 ---@type table<integer, table>
-local tierBtns = {}
+local tierBtns, resRivalLbls = {}, {}
 
 local refreshUI
 local loadLot3D
@@ -41,12 +42,21 @@ local function currentLot(sess)
 end
 
 local function computeBidAmounts(lot)
+    local isR2 = (lot and lot.round1Done and not lot.sold and lot.round1) and true or false
+    if isR2 then
+        local extraMults = { 1.10, 1.25, 1.40 }
+        local mult = extraMults[(S and S.tierIdx) or 1] or 1.10
+        local bid = max(100, floor((lot.round1.floorBid or lot.reserve or 4000) * mult / 50) * 50)
+        local isCo = (lot.round1.isPartner == true)
+        local pay = isCo and max(50, floor(bid * 0.5 / 10) * 10) or bid
+        return bid, pay, isCo, true
+    end
     local tierMults = { 1.0, 1.20, 1.45 }
     local mult = tierMults[(S and S.tierIdx) or 1] or 1.0
     local bid = max(100, floor((lot.reserve or 1000) * mult / 50) * 50)
     local isCo = (S and S.useCoInvest and lot.coInvest) and true or false
     local pay = isCo and max(50, floor(bid * 0.5 / 10) * 10) or bid
-    return bid, pay, isCo
+    return bid, pay, isCo, false
 end
 
 local function setTorch(on, lp, sx, sy)
@@ -131,14 +141,14 @@ end
 
 local function refreshTorchBtnLabel()
     if not S or not torchToolBtn then return end
-    local sess = PublicAuction.EnsureSession()
-    local sec = max(0, ceil(sess.lampSecLeft or 0))
+    local left = PublicAuction.GetLampLeft(S.lotIdx)
+    local sec = max(0, ceil(left or 0))
     local txt = string.format("压灯 %ds", sec)
     if S._lastLampTxt ~= txt then
         S._lastLampTxt = txt
         torchToolBtn:SetText(txt)
     end
-    torchToolBtn:SetDisabled((sess.lampSecLeft or 0) <= 0.01)
+    torchToolBtn:SetDisabled((left or 0) <= 0.01)
 end
 
 local function openResultModal(res)
@@ -146,7 +156,15 @@ local function openResultModal(res)
     setTorch(false)
     S.lastResult = res
     local lot = res.lot
-    if res.won then
+    if res.advanced then
+        local fin = res.finalist or {}
+        resTitleLbl:SetText("晋级次轮暗标")
+        resSubLbl:SetText(string.format("对阵 %s · 起步 %d金", fin.who or "同行", floor(res.floorBid or 0)))
+        resCutBtn:SetVisible(false)
+        resKeepBtn:SetVisible(false)
+        resCloseBtn:SetText("进入次轮决胜")
+        resCloseBtn:SetVisible(true)
+    elseif res.won then
         resTitleLbl:SetText(res.isPartner and "合股中标" or "暗标中标")
         local pTxt = res.isPartner
             and string.format("出价 %d金 · 自付 %d金", floor(res.playerBid), floor(res.playerPay))
@@ -156,35 +174,48 @@ local function openResultModal(res)
         resKeepBtn:SetVisible(true)
         resCloseBtn:SetVisible(false)
     else
-        resTitleLbl:SetText("惜败未中标")
+        resTitleLbl:SetText(res.round == 1 and "首轮止步" or "惜败未中标")
         resSubLbl:SetText(string.format("我方 %d金 · 最高 %d金", floor(res.playerBid), floor(res.topRival or 0)))
         resCutBtn:SetVisible(false)
         resKeepBtn:SetVisible(false)
+        resCloseBtn:SetText("继续看料")
         resCloseBtn:SetVisible(true)
     end
 
-    local SHORT_DEALER = {
-        ["南市玉器行"] = "南市",
-        ["城东藏家"] = "城东",
-        ["沈氏婚庆"] = "沈氏",
-        ["茶馆古玩客"] = "茶馆",
-    }
-    local rParts = {}
-    for _, rv in ipairs(res.rivals or {}) do
-        rParts[#rParts + 1] = string.format("%s%d", SHORT_DEALER[rv.who] or rv.who, floor(rv.bid))
+    local rivals = res.rivals or {}
+    for i = 1, 3 do
+        local lbl = resRivalLbls[i]
+        local rv = rivals[i]
+        if lbl then
+            if rv then
+                local tagStr = rv.trait and ("(" .. rv.trait .. ")") or ""
+                lbl:SetText(string.format("%s%s · %d金", rv.who or "同行", tagStr, floor(rv.bid or 0)))
+                lbl:SetVisible(true)
+            else
+                lbl:SetVisible(false)
+            end
+        end
     end
-    resRivalLbl:SetText(table.concat(rParts, " · "))
     resMask:SetVisible(true)
 end
 
 local function submitCurrentBid()
     if not S then return end
-    local ok, res = PublicAuction.SubmitBid(S.lotIdx, S.tierIdx, S.useCoInvest)
+    local sess = PublicAuction.EnsureSession()
+    local lot = currentLot(sess)
+    local ok, res
+    if lot and lot.round1Done and not lot.sold then
+        ok, res = PublicAuction.SubmitGrandFinal(S.lotIdx, S.tierIdx)
+    else
+        ok, res = PublicAuction.SubmitBid(S.lotIdx, S.tierIdx, S.useCoInvest)
+    end
     if not ok then
         Kit.ShowToast(type(res) == "string" and res or "竞价失败", true)
         return
     end
-    if res.won then
+    if res.advanced then
+        Audio.Play("meet")
+    elseif res.won then
         Audio.Play("stamp")
         Audio.Play("coin")
     else
@@ -202,10 +233,13 @@ refreshUI = function()
     if not lot then return end
     if not lot.coInvest then S.useCoInvest = false end
 
-    local _, pay, isCo = computeBidAmounts(lot)
+    local _, pay, isCo, isR2 = computeBidAmounts(lot)
     local coNote = lot.coInvest and " · 可合股" or ""
     if lot.sold then
         lotMetaLbl:SetText(string.format("%s · %s", lot.title, lot.wonByPlayer and "已拍得" or "已成交"))
+    elseif isR2 then
+        local fin = lot.round1 and lot.round1.finalist
+        lotMetaLbl:SetText(string.format("标王次轮 · 对阵%s · 实付 %d金", fin and (fin.short or fin.who) or "同行", pay))
     else
         lotMetaLbl:SetText(string.format("%s · 实付 %d金%s", lot.title, pay, coNote))
     end
@@ -213,6 +247,7 @@ refreshUI = function()
     for i = 1, 3 do
         local b = tierBtns[i]
         if b then
+            b:SetText(isR2 and GRAND_R2_LABELS[i] or TIER_LABELS[i])
             b:SetStyle({ borderColor = (S.tierIdx == i) and C.gold or C.line2 })
             b:SetDisabled(lot.sold == true)
         end
@@ -224,10 +259,26 @@ refreshUI = function()
     if torchToolBtn then
         torchToolBtn:SetStyle({ borderColor = (S.tool == "torch") and C.gold or C.line2 })
     end
+    if appraiseBtn then
+        local appLeft = sess.appraisalsLeft or 0
+        local appCost = PublicAuction.AppraiseCost(lot)
+        local seenCnt = (lot.appraisals and #lot.appraisals) or 0
+        if seenCnt >= 3 then
+            appraiseBtn:SetText("已看透")
+            appraiseBtn:SetDisabled(true)
+        else
+            appraiseBtn:SetText(string.format("掌眼%d(%d)", appCost, appLeft))
+            appraiseBtn:SetDisabled(lot.sold == true or appLeft <= 0 or (Store.state.money or 0) < appCost)
+        end
+    end
     S._lastLampTxt = nil
     refreshTorchBtnLabel()
 
-    if lot.coInvest then
+    if isR2 then
+        coInvestBtn:SetDisabled(true)
+        coInvestBtn:SetText(isCo and "次轮合股" or "次轮独资")
+        coInvestBtn:SetStyle({ borderColor = isCo and C.gold or C.line2 })
+    elseif lot.coInvest then
         coInvestBtn:SetDisabled(lot.sold == true)
         coInvestBtn:SetText(isCo and "合股50%" or "独资暗标")
         coInvestBtn:SetStyle({ borderColor = isCo and C.gold or C.line2 })
@@ -240,6 +291,9 @@ refreshUI = function()
     if lot.sold then
         bidBtn:SetText(lot.wonByPlayer and "已中标" or "已落槌")
         bidBtn:SetDisabled(true)
+    elseif isR2 then
+        bidBtn:SetText("暗标决胜")
+        bidBtn:SetDisabled((Store.state.money or 0) < pay)
     else
         bidBtn:SetText("投暗标")
         bidBtn:SetDisabled((Store.state.money or 0) < pay)
@@ -301,15 +355,15 @@ function M.Build()
     torchToolBtn = Kit.Btn {
         text = "压灯 14s",
         variant = "jade",
-        flexGrow = 1.15,
+        flexGrow = 1.05,
         flexBasis = 0,
         height = 36,
         paddingHorizontal = 4,
-        fontSize = 12.5,
+        fontSize = 12,
         onClick = function()
             if not S then return end
-            local sess = PublicAuction.EnsureSession()
-            if (sess.lampSecLeft or 0) <= 0.01 then
+            local left = PublicAuction.GetLampLeft(S.lotIdx)
+            if (left or 0) <= 0.01 then
                 Kit.ShowToast("手电电量已尽", true)
                 return
             end
@@ -317,6 +371,26 @@ function M.Build()
             if S.tool ~= "torch" then setTorch(false) end
             Audio.Play("click", 0.7)
             refreshUI()
+        end,
+    }
+    appraiseBtn = Kit.Btn {
+        text = "掌眼 300(2)",
+        variant = "gold",
+        flexGrow = 1.25,
+        flexBasis = 0,
+        height = 36,
+        paddingHorizontal = 4,
+        fontSize = 11.5,
+        onClick = function()
+            if not S then return end
+            local ok, res = PublicAuction.Appraise(S.lotIdx)
+            if ok and type(res) == "table" then
+                Audio.Play("sparkle")
+                refreshUI()
+                Kit.ShowToast(string.format("%s（剩%d次）", res.text or "掌眼完成", res.left or 0))
+            else
+                Kit.ShowToast(type(res) == "string" and res or "无法掌眼", true)
+            end
         end,
     }
 
@@ -382,7 +456,10 @@ function M.Build()
     -- 暗标开标结果弹窗
     resTitleLbl = UI.Label { text = "暗标中标", fontSize = 17, fontFamily = "serif", fontWeight = "bold", fontColor = C.gold, alignSelf = "center", whiteSpace = "nowrap" }
     resSubLbl = UI.Label { text = "成交", fontSize = 13, fontColor = C.paper, alignSelf = "center", whiteSpace = "nowrap" }
-    resRivalLbl = UI.Label { text = "", fontSize = 11.5, fontColor = C.text2, alignSelf = "center", whiteSpace = "nowrap" }
+    resRivalLbls = {}
+    for i = 1, 3 do
+        resRivalLbls[i] = UI.Label { text = "", fontSize = 11.5, fontColor = C.text2, alignSelf = "center", whiteSpace = "nowrap", visible = false }
+    end
 
     local resPreviewCanvas = Kit.Canvas {
         position = "relative",
@@ -468,7 +545,7 @@ function M.Build()
                     resTitleLbl,
                     resPreviewCanvas,
                     resSubLbl,
-                    resRivalLbl,
+                    resRivalLbls[1], resRivalLbls[2], resRivalLbls[3],
                     UI.Panel {
                         width = "100%", flexDirection = "row", gap = 8,
                         children = { resCutBtn, resKeepBtn, resCloseBtn },
@@ -526,7 +603,7 @@ function M.Build()
             end
             S.lotRects = lotRects
 
-            -- 左上轻量化场口与行风牌（不含任何内部剧透）
+            -- 左上轻量化场口与行风牌 + 掌眼口诀笺（不含任何剧透）
             local lot = currentLot(sess)
             if lot then
                 local tagX, tagY = 12, stripY + tileH + 8
@@ -534,6 +611,14 @@ function M.Build()
                 Draw.PaperCard(vg, tagX, tagY, tagW, tagH, 8)
                 Draw.TextFit(vg, tagX + 10, tagY + 15, lot.originName or "老坑原石", tagW - 18, 11.5, { 40, 26, 18, 255 }, "l", "m", "serif", "bold")
                 Draw.TextFit(vg, tagX + 10, tagY + 32, lot.buzz or "场内竞标", tagW - 18, 10.5, { 116, 78, 42, 255 }, "l", "m", "serif", "bold")
+                if lot.appraisals and #lot.appraisals > 0 then
+                    local ay = tagY + tagH + 6
+                    local ah = 8 + #lot.appraisals * 19
+                    Draw.PaperCard(vg, tagX, ay, 184, ah, 8)
+                    for i, ap in ipairs(lot.appraisals) do
+                        Draw.TextFit(vg, tagX + 10, ay + 13 + (i - 1) * 19, ap.text or "", 166, 10.5, { 46, 88, 62, 255 }, "l", "m", "serif", "bold")
+                    end
+                end
             end
 
             -- 压灯接触光圈准星（无假渐变光斑，只标示手电触点位置）
@@ -554,7 +639,8 @@ function M.Build()
             local barW, barH = 224, 4
             local barX = floor((w - barW) * 0.5)
             local barY = h - 208
-            local ratio = max(0, min(1, (sess.lampSecLeft or 0) / max(0.1, sess.maxLampSec or 14)))
+            local lampLeft, lampMax = PublicAuction.GetLampLeft(S.lotIdx)
+            local ratio = max(0, min(1, (lampLeft or 0) / max(0.1, lampMax or 14)))
             Draw.RoundRect(vg, barX, barY, barW, barH, 2, nvgRGBA(12, 16, 14, 210), nvgRGBA(96, 86, 62, 160), 0.8)
             if ratio > 0.01 then
                 local fillCol = ratio > 0.25 and Theme.Nvg(C.jade, 245) or Theme.Nvg(C.danger, 245)
@@ -580,8 +666,8 @@ function M.Build()
             S.tappedLot = nil
 
             if S.tool == "torch" then
-                local sess = PublicAuction.EnsureSession()
-                if (sess.lampSecLeft or 0) > 0.01 then
+                local lampLeft = PublicAuction.GetLampLeft(S.lotIdx)
+                if (lampLeft or 0) > 0.01 then
                     local hit = raycastStoneAt(x, y, w, h)
                     if hit then
                         setTorch(true, hit.localPos, x, y)
@@ -605,8 +691,8 @@ function M.Build()
             S.down.lastY = y
 
             if S.torching then
-                local sess = PublicAuction.EnsureSession()
-                if (sess.lampSecLeft or 0) <= 0.01 then
+                local lampLeft = PublicAuction.GetLampLeft(S.lotIdx)
+                if (lampLeft or 0) <= 0.01 then
                     setTorch(false)
                     refreshTorchBtnLabel()
                     return
@@ -662,11 +748,11 @@ function M.Build()
         pointerEvents = "box-none",
         children = {
             UI.Panel {
-                width = 232,
+                width = 336,
                 flexDirection = "row",
-                gap = 8,
+                gap = 6,
                 pointerEvents = "box-none",
-                children = { rotToolBtn, torchToolBtn },
+                children = { rotToolBtn, torchToolBtn, appraiseBtn },
             },
         },
     }
@@ -781,7 +867,7 @@ function M.Update(dt)
     if S.gem then S.gem:Update() end
     if S.torching then
         if not S.qaHoldTorch then
-            local rem, ok = PublicAuction.DrainLamp(dt)
+            local rem, ok = PublicAuction.DrainLamp(dt, S.lotIdx)
             refreshTorchBtnLabel()
             if not ok or rem <= 0.01 then
                 setTorch(false)

@@ -181,9 +181,9 @@ local function refreshProdLabels()
         if btn and info then
             if v > 0 then
                 local star = (k == bestKind) and "★" or ""
-                btn:SetText(string.format("%s%s %s", info.name, star, shortVal(v)))
+                btn:SetText(string.format("%s%s%s", info.name, star, shortVal(v)))
             else
-                btn:SetText(info.name .. " 料薄")
+                btn:SetText(info.name .. "料薄")
             end
         end
     end
@@ -224,7 +224,7 @@ function M.Build()
             flexBasis = 0,
             height = 44,
             paddingHorizontal = 2,
-            fontSize = 11.5,
+            fontSize = 10.5,
             onClick = function()
                 if not S or not S.prodOrder then return end
                 local pk = S.prodOrder[idx]

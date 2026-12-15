@@ -116,6 +116,11 @@ local function addTorusXZ(cg, R, r, y, segU, segV)
 end
 
 -- 两点间圆管（含两端半球近似：端面收口）
+---@param cg CustomGeometry
+---@param a Vector3
+---@param b Vector3
+---@param r number
+---@param seg? integer
 local function addTube(cg, a, b, r, seg)
     seg = seg or 8
     local d = b - a
@@ -169,7 +174,7 @@ end
 -- ---------------------------------------------------------------------------
 -- 光环规格：按主石腰围与镶爪留位，定出一圈配石的半径与颗数（4 的倍数，便于间色）
 -- ---------------------------------------------------------------------------
-function M.HaloLayout(planes, S)
+function M.HaloLayout(planes, S, isDouble)
     local rg = 0
     for k = 0, 15 do
         rg = max(rg, Jewelry.GirdleRadiusAt(planes, k / 16 * PI * 2))
@@ -178,10 +183,23 @@ function M.HaloLayout(planes, S)
     local pr = max(0.36, S * 0.13)
     local seatR = max(0.55, min(1.0, rg * 0.2))
     local R = rg + pr * 1.55 + seatR * 1.1
-    local n = max(12, floor(2 * PI * R / (2 * seatR * 1.12) / 4) * 4)
-    local pitch = 2 * PI * R / n
+    local nInner = max(12, floor(2 * PI * R / (2 * seatR * 1.12) / 4) * 4)
+    local pitch = 2 * PI * R / nInner
     seatR = pitch * 0.5 / 1.1
-    return { R = R, n = n, seatR = seatR, outer = R + seatR * 1.45, rg = rg }
+    if isDouble then
+        local R2 = R + seatR * 2.25
+        return {
+            R = R,
+            R2 = R2,
+            n = nInner * 2,
+            nInner = nInner,
+            seatR = seatR,
+            outer = R2 + seatR * 1.45,
+            double = true,
+            rg = rg,
+        }
+    end
+    return { R = R, n = nInner, seatR = seatR, outer = R + seatR * 1.45, rg = rg }
 end
 
 function M.TennisLayout()
@@ -203,7 +221,10 @@ function M.CreatePave(parent, opts)
     local self = setmetatable({
         kind = opts.kind or "halo",
         R = opts.R or 5.0,
+        R2 = opts.R2 or ((opts.R or 5.0) + (opts.seatR or 0.7) * 2.25),
+        double = opts.double == true,
         n = opts.n or 16,
+        nInner = opts.nInner or floor((opts.n or 16) / 2),
         seatR = opts.seatR or 0.7,
         y = opts.y or 0.0,
         mDef = mDef,
@@ -233,12 +254,21 @@ function M.CreatePave(parent, opts)
 end
 
 function Pave:Angle(i)
+    if self.double then
+        local ni = self.nInner
+        if i <= ni then
+            return (i - 0.5) / ni * PI * 2 + PI * 0.5
+        else
+            return (i - ni) / ni * PI * 2 + PI * 0.5
+        end
+    end
     return (i - 0.5) / self.n * PI * 2 + PI * 0.5
 end
 
 function Pave:SeatLocal(i)
     local a = self:Angle(i)
-    return Vector3(self.R * cos(a), 0, self.R * sin(a))
+    local rad = (self.double and i > self.nInner) and self.R2 or self.R
+    return Vector3(rad * cos(a), 0, rad * sin(a))
 end
 
 function Pave:SeatWorld(i)
@@ -255,18 +285,39 @@ function Pave:_buildFrame(posts)
     cg:BeginGeometry(0, TRIANGLE_LIST)
     local R, s, n = self.R, self.seatR, self.n
     if self.kind == "halo" then
-        local segU = max(48, n * 4)
-        addTorusXZ(cg, R - s * 1.12, s * 0.24, -s * 0.06, segU, 8)
-        addTorusXZ(cg, R + s * 1.12, s * 0.26, -s * 0.06, segU, 8)
-        addTorusXZ(cg, R, s * 0.34, -s * 1.05, segU, 8)
-        -- 座间横梁：每个座缝一根，把内外两圈连成一格格石座
-        for i = 1, n do
-            local a = self:Angle(i) + PI / n
-            local ca, sa = cos(a), sin(a)
-            local p0 = Vector3((R - s * 1.12) * ca, -s * 0.30, (R - s * 1.12) * sa)
-            local p1 = Vector3((R + s * 1.12) * ca, -s * 0.30, (R + s * 1.12) * sa)
-            addTube(cg, p0, p1, s * 0.16, 6)
-            addTube(cg, Vector3(R * ca, -s * 0.30, R * sa), Vector3(R * ca, -s * 1.05, R * sa), s * 0.14, 6)
+        if self.double then
+            local ni, R2 = self.nInner, self.R2
+            local segU = max(48, ni * 4)
+            local rMid = (R + R2) * 0.5
+            addTorusXZ(cg, R - s * 1.12, s * 0.24, -s * 0.06, segU, 8)
+            addTorusXZ(cg, rMid, s * 0.22, -s * 0.06, segU, 8)
+            addTorusXZ(cg, R2 + s * 1.12, s * 0.26, -s * 0.06, segU, 8)
+            addTorusXZ(cg, R, s * 0.30, -s * 1.05, segU, 8)
+            addTorusXZ(cg, R2, s * 0.32, -s * 1.05, segU, 8)
+            for i = 1, ni do
+                local a = self:Angle(i) + PI / ni
+                local ca, sa = cos(a), sin(a)
+                addTube(cg, Vector3((R - s * 1.12) * ca, -s * 0.30, (R - s * 1.12) * sa), Vector3(rMid * ca, -s * 0.30, rMid * sa), s * 0.15, 6)
+                addTube(cg, Vector3(R * ca, -s * 0.30, R * sa), Vector3(R * ca, -s * 1.05, R * sa), s * 0.13, 6)
+                local ao = self:Angle(ni + i) + PI / ni
+                local co, so = cos(ao), sin(ao)
+                addTube(cg, Vector3(rMid * co, -s * 0.30, rMid * so), Vector3((R2 + s * 1.12) * co, -s * 0.30, (R2 + s * 1.12) * so), s * 0.15, 6)
+                addTube(cg, Vector3(R2 * co, -s * 0.30, R2 * so), Vector3(R2 * co, -s * 1.05, R2 * so), s * 0.13, 6)
+            end
+        else
+            local segU = max(48, n * 4)
+            addTorusXZ(cg, R - s * 1.12, s * 0.24, -s * 0.06, segU, 8)
+            addTorusXZ(cg, R + s * 1.12, s * 0.26, -s * 0.06, segU, 8)
+            addTorusXZ(cg, R, s * 0.34, -s * 1.05, segU, 8)
+            -- 座间横梁：每个座缝一根，把内外两圈连成一格格石座
+            for i = 1, n do
+                local a = self:Angle(i) + PI / n
+                local ca, sa = cos(a), sin(a)
+                local p0 = Vector3((R - s * 1.12) * ca, -s * 0.30, (R - s * 1.12) * sa)
+                local p1 = Vector3((R + s * 1.12) * ca, -s * 0.30, (R + s * 1.12) * sa)
+                addTube(cg, p0, p1, s * 0.16, 6)
+                addTube(cg, Vector3(R * ca, -s * 0.30, R * sa), Vector3(R * ca, -s * 1.05, R * sa), s * 0.14, 6)
+            end
         end
         -- 戒指：四根花丝立柱把光环落到戒圈上
         if posts then
@@ -286,6 +337,7 @@ function Pave:_buildFrame(posts)
         local w = s * 1.12
         for i = 1, n do
             local a = self:Angle(i)
+            ---@type Vector3
             local c = self:SeatLocal(i)
             local rdir = Vector3(cos(a), 0, sin(a))
             local tdir = Vector3(-sin(a), 0, cos(a))
@@ -294,7 +346,10 @@ function Pave:_buildFrame(posts)
                 c - rdir * w - tdir * w, c + rdir * w - tdir * w,
             }
             for k = 1, 4 do
-                local p, q = cs[k], cs[(k % 4) + 1]
+                ---@type Vector3
+                local p = cs[k]
+                ---@type Vector3
+                local q = cs[(k % 4) + 1]
                 local nk = ((p + q) * 0.5 - c):Normalized()
                 local pa, pb = Vector3(p.x, h0, p.z), Vector3(q.x, h0, q.z)
                 local qa, qb = Vector3(p.x, h1, p.z), Vector3(q.x, h1, q.z)
@@ -325,14 +380,37 @@ function Pave:_grains()
     local out = {}
     local R, s, n = self.R, self.seatR, self.n
     if self.kind == "halo" then
-        for i = 1, n do
-            local j = (i % n) + 1
-            local t = min(1.0, max(self.prog[i] or 0, self.prog[j] or 0))
-            if t > 0.02 then
-                local a = self:Angle(i) + PI / n
-                local ca, sa = cos(a), sin(a)
-                for _, rr in ipairs({ R - s * 0.86, R + s * 0.86 }) do
-                    out[#out + 1] = { x = rr * ca, z = rr * sa, t = t }
+        if self.double then
+            local ni, R2 = self.nInner, self.R2
+            for i = 1, ni do
+                local j = (i % ni) + 1
+                local t = min(1.0, max(self.prog[i] or 0, self.prog[j] or 0))
+                if t > 0.02 then
+                    local a = self:Angle(i) + PI / ni
+                    local ca, sa = cos(a), sin(a)
+                    for _, rr in ipairs({ R - s * 0.86, R + s * 0.86 }) do
+                        out[#out + 1] = { x = rr * ca, z = rr * sa, t = t }
+                    end
+                end
+                local t2 = min(1.0, max(self.prog[ni + i] or 0, self.prog[ni + j] or 0))
+                if t2 > 0.02 then
+                    local a2 = self:Angle(ni + i) + PI / ni
+                    local ca2, sa2 = cos(a2), sin(a2)
+                    for _, rr in ipairs({ R2 - s * 0.86, R2 + s * 0.86 }) do
+                        out[#out + 1] = { x = rr * ca2, z = rr * sa2, t = t2 }
+                    end
+                end
+            end
+        else
+            for i = 1, n do
+                local j = (i % n) + 1
+                local t = min(1.0, max(self.prog[i] or 0, self.prog[j] or 0))
+                if t > 0.02 then
+                    local a = self:Angle(i) + PI / n
+                    local ca, sa = cos(a), sin(a)
+                    for _, rr in ipairs({ R - s * 0.86, R + s * 0.86 }) do
+                        out[#out + 1] = { x = rr * ca, z = rr * sa, t = t }
+                    end
                 end
             end
         end

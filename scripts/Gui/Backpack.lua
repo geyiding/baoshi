@@ -99,8 +99,10 @@ local function refreshSelectionUI()
     if sel then
         Pack.InitRoughShape(sel)
         local cnt = Pack.CellCount(sel.shapeId)
+        local stk = Pack.ItemCount(sel)
         local tag = (sel == state.pending) and "新料 · " or ""
-        detailLbl:SetText(string.format("%s%s · %d格", tag, Pack.DisplayLabel(sel), floor(cnt)))
+        local stkTxt = stk > 1 and (" ×" .. floor(stk)) or ""
+        detailLbl:SetText(string.format("%s%s · %d格%s", tag, Pack.DisplayLabel(sel), floor(cnt), stkTxt))
     else
         detailLbl:SetText("矿囊空空")
     end
@@ -199,14 +201,19 @@ local function dropSelected()
     local haul = Store.state.haul or {}
     for idx, it in ipairs(haul) do
         if it == sel then
-            table.remove(haul, idx)
+            if type(it.stack) == "table" and #it.stack > 0 then
+                table.remove(it.stack)
+                if #it.stack == 0 then it.stack = nil end
+            else
+                table.remove(haul, idx)
+                if state.mode == "overflow" and state.pending then
+                    state.selTarget = "pending"
+                else
+                    state.selTarget = haul[min(idx, #haul)]
+                end
+            end
             Store.MarkDirty()
             Audio.Play("drop", 0.7)
-            if state.mode == "overflow" and state.pending then
-                state.selTarget = "pending"
-            else
-                state.selTarget = haul[min(idx, #haul)]
-            end
             refreshSelectionUI()
             notifyChanged()
             return
@@ -232,12 +239,18 @@ local function doPrimaryAction()
     if not sel or sel == "pending" then return end
     for idx, it in ipairs(haul) do
         if it == sel then
-            table.remove(haul, idx)
+            local target = it
+            if type(it.stack) == "table" and #it.stack > 0 then
+                target = table.remove(it.stack)
+                if #it.stack == 0 then it.stack = nil end
+            else
+                table.remove(haul, idx)
+            end
             Store.MarkDirty()
             local cb = state.onOpenStone
             closeModal()
             notifyChanged()
-            if cb then cb(it) end
+            if cb then cb(target) end
             return
         end
     end
@@ -285,6 +298,13 @@ local function drawItemSprite(vg, x0, y0, cs, item, gx, gy, rot)
     local drawn = Draw.ImageBox(vg, item.sprite, bx, by, bw * cs - 8, bh * cs - 8, rot or 0, 1.0, nil, 1.04)
     if not drawn then
         Draw.RoundRect(vg, bx - cs * 0.28, by - cs * 0.28, cs * 0.56, cs * 0.56, 6, Theme.Nvg(C.gold, 200))
+    end
+    local stk = Pack.ItemCount(item)
+    if stk > 1 then
+        local rx = x0 + (gx + bw) * cs - 22
+        local ry = y0 + (gy + bh) * cs - 16
+        Draw.RoundRect(vg, rx, ry, 20, 14, 4, nvgRGBA(16, 22, 20, 232), nvgRGBA(223, 193, 134, 210), 0.9)
+        Draw.Text(vg, rx + 10, ry + 7, "×" .. tostring(stk), 9.5, C.gold, "c", "m", "sans", "bold")
     end
 end
 

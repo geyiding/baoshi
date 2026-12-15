@@ -26,18 +26,20 @@ local nameMask, nameInput
 
 local function splitQuote(txt, maxChars)
     if not txt or txt == "" then return {} end
-    local lines, buf, cnt = {}, {}, 0
+    local chars = {}
     for _, cp in utf8.codes(txt) do
-        buf[#buf + 1] = utf8.char(cp)
-        cnt = cnt + 1
-        if cnt >= maxChars then
-            lines[#lines + 1] = table.concat(buf)
-            buf, cnt = {}, 0
-            if #lines >= 2 then break end
-        end
+        chars[#chars + 1] = utf8.char(cp)
     end
-    if cnt > 0 and #lines < 2 then
-        lines[#lines + 1] = table.concat(buf)
+    local lines, i, total = {}, 1, #chars
+    while i <= total and #lines < 2 do
+        local j = min(total, i + maxChars - 1)
+        if j < total and j + 1 == total and string.find("。！？，；：", chars[total], 1, true) then
+            j = total
+        elseif j < total and string.find("。！？，；：", chars[j + 1], 1, true) then
+            j = j + 1
+        end
+        lines[#lines + 1] = table.concat(chars, "", i, j)
+        i = j + 1
     end
     return lines
 end
@@ -170,7 +172,7 @@ function M.Build()
             for _, p in ipairs(S.pieces) do
                 Economy.RecordPieceSold(p, floor(p.price or 0), "直接售出")
             end
-            Store.state.money = Store.state.money + price
+            Economy.AddMoney(price, "鉴宝直售")
             Store.state.stats.sold = (Store.state.stats.sold or 0) + #S.pieces
             Store.MarkDirty()
             Store.Flush()
@@ -214,7 +216,7 @@ function M.Build()
     end
 
     nameInput = UI.TextField {
-        width = "100%", height = 40, placeholder = "输入传世雅名",
+        width = "100%", height = 40, placeholder = "输入孤品雅名",
         fontSize = 14, textColor = C.paper,
         backgroundColor = { 16, 12, 10, 240 }, borderColor = C.line2, borderWidth = 1, borderRadius = 8,
     }
@@ -236,7 +238,7 @@ function M.Build()
                 skin = "modal",
                 width = "90%", maxWidth = 396, padding = 20, gap = 10,
                 children = {
-                    UI.Label { text = "为传世神料题名", fontSize = 16, fontFamily = "serif", fontWeight = "bold", fontColor = C.gold, alignSelf = "center" },
+                    UI.Label { text = "为孤品神料题名", fontSize = 16, fontFamily = "serif", fontWeight = "bold", fontColor = C.gold, alignSelf = "center" },
                     nameSealCanvas,
                     nameInput,
                     UI.Panel {
@@ -244,7 +246,7 @@ function M.Build()
                         children = {
                             Kit.Btn { text = "翠影凝霜", variant = "secondary", flexGrow = 1, height = 34, fontSize = 11.5, onClick = function() if nameInput then nameInput:SetText("翠影凝霜") end end },
                             Kit.Btn { text = "龙脉天成", variant = "secondary", flexGrow = 1, height = 34, fontSize = 11.5, onClick = function() if nameInput then nameInput:SetText("龙脉天成") end end },
-                            Kit.Btn { text = "星河传世", variant = "secondary", flexGrow = 1, height = 34, fontSize = 11.5, onClick = function() if nameInput then nameInput:SetText("星河传世") end end },
+                            Kit.Btn { text = "星河惊鸿", variant = "secondary", flexGrow = 1, height = 34, fontSize = 11.5, onClick = function() if nameInput then nameInput:SetText("星河惊鸿") end end },
                         },
                     },
                     UI.Panel {
@@ -313,7 +315,7 @@ function M.Build()
             nvgStrokeWidth(vg, 1)
             nvgStroke(vg)
 
-            local lines = splitQuote(cert.quote, 20)
+            local lines = splitQuote(cert.quote, 22)
             for i, ln in ipairs(lines) do
                 Draw.TextFit(vg, cx + 18, cy + 144 + (i - 1) * 20, ln, cw - 36, 12.5, { 68, 52, 38, 255 }, "l", "m", "serif")
             end
@@ -421,8 +423,7 @@ function M.Enter(data)
         if p.unique then fg = fg + 25 end
     end
     if fg > 0 then
-        Store.state.fame = (Store.state.fame or 0) + fg
-        Store.MarkDirty()
+        Economy.AddFame(fg, "成件鉴宝")
     end
     Store.Flush()
 

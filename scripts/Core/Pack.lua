@@ -248,16 +248,43 @@ function M.FindSpot(haul, cols, rows, item, preferRot)
     return nil
 end
 
-function M.TryAdd(haul, cols, rows, item)
+M.MAX_STACK = 9
+
+function M.StackKey(r)
+    if not r then return "" end
+    M.InitRoughShape(r)
+    if r.kind == "jade" then
+        return string.format("jade:%s:%s:%s", r.stone or "jade", r.rind or "huangsha", r.shapeId or "s2x2")
+    end
+    return string.format("gem:%s:%s", r.matrix or "geode", r.shapeId or "s2x2")
+end
+
+function M.ItemCount(it)
+    if not it then return 0 end
+    return 1 + (type(it.stack) == "table" and #it.stack or 0)
+end
+
+function M.TryAdd(haul, cols, rows, item, allowStack)
     if not item then return false end
     M.InitRoughShape(item)
+    if allowStack then
+        local key = M.StackKey(item)
+        for _, ex in ipairs(haul or {}) do
+            if ex.gx ~= nil and ex.gy ~= nil and M.StackKey(ex) == key and M.ItemCount(ex) < M.MAX_STACK then
+                ex.stack = type(ex.stack) == "table" and ex.stack or {}
+                item.gx, item.gy, item.rot, item.stack = nil, nil, nil, nil
+                ex.stack[#ex.stack + 1] = item
+                return true, true
+            end
+        end
+    end
     local gx, gy, rot = M.FindSpot(haul, cols, rows, item)
     if gx == nil then return false end
     item.gx = gx
     item.gy = gy
     item.rot = rot
     haul[#haul + 1] = item
-    return true
+    return true, false
 end
 
 function M.EnsurePacked(haul, cols, rows)

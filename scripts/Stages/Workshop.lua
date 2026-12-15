@@ -205,8 +205,7 @@ function M.Build()
                 local r = Store.state.market and Store.state.market[i]
                 if not r or r.bought then return end
                 local cost = floor(r.ask or 0)
-                if (Store.state.money or 0) < cost then Kit.ShowToast("金币不足", true); return end
-                Store.state.money = Store.state.money - cost
+                if not Economy.SpendMoney(cost, "料盘购石") then Kit.ShowToast("金币不足", true); return end
                 r.bought = true
                 Store.MarkDirty()
                 Store.Flush()

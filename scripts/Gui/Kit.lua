@@ -311,10 +311,10 @@ end
 -- ---------------------------------------------------------------------------
 -- Toast 全局提示
 -- ---------------------------------------------------------------------------
-local toastState = { text = "", warn = false, timer = 0, topY = 98 }
+local toastState = { text = "", warn = false, timer = 0, topY = 126 }
 
 function M.SetToastY(y)
-    toastState.topY = y or 98
+    toastState.topY = y or 126
 end
 
 function M.ShowToast(text, warn)
@@ -334,7 +334,7 @@ function M.DrawToast(vg, w, _)
     local alpha = math.min(1, toastState.timer * 3)
     local tw = math.min(w - 40, math.max(120, Draw.MeasureWidth(vg, toastState.text, 13.5, "serif", "bold") + 28))
     local tx = (w - tw) * 0.5
-    local ty = toastState.topY or 98
+    local ty = toastState.topY or 126
     Draw.RoundRect(
         vg,
         tx, ty, tw, 34, 17,

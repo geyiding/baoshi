@@ -150,6 +150,8 @@ local function freshState()
         upgrades = {},
         mastery = { round = 0, oval = 0, emerald = 0, princess = 0, cabochon = 0, jade = 0 },
         orders = {},
+        ordersDay = 0,
+        ledger = {},
         buyers = {},
         buyersDay = 0,
         market = {},
@@ -162,6 +164,8 @@ local function freshState()
         chronicle = {},
         redeemedCodes = {},
         melee = {},
+        showcasePieceId = nil,
+        minerGuideDay = 0,
         stats = { mined = 0, cut = 0, jadeCut = 0, carved = 0, paved = 0, sold = 0, unique = 0, deepestFloor = 1, geodes = 0 },
     }
     seedMasterPieces(st)
@@ -199,6 +203,26 @@ local function normalizeState(d)
         jade = math.max(0, math.floor(tonumber(dm.jade) or 0)),
     }
     st.orders = type(d.orders) == "table" and d.orders or {}
+    for _, ord in ipairs(st.orders) do
+        if type(ord) == "table" then
+            if ord.due == nil then
+                ord.due = st.day + 7
+                ord.createdDay = st.day
+            elseif ord.createdDay == nil then
+                ord.createdDay = math.max(1, math.floor(ord.due) - 7)
+            end
+        end
+    end
+    st.ordersDay = math.max(0, math.floor(tonumber(d.ordersDay) or 0))
+    st.ledger = {}
+    if type(d.ledger) == "table" then
+        local startIdx = math.max(1, #d.ledger - 49)
+        for i = startIdx, #d.ledger do
+            if type(d.ledger[i]) == "table" then
+                st.ledger[#st.ledger + 1] = d.ledger[i]
+            end
+        end
+    end
     st.buyers = type(d.buyers) == "table" and d.buyers or {}
     st.buyersDay = math.max(0, math.floor(tonumber(d.buyersDay) or 0))
     st.market = type(d.market) == "table" and d.market or {}
@@ -231,18 +255,20 @@ local function normalizeState(d)
     end
     st.redeemedCodes = type(d.redeemedCodes) == "table" and d.redeemedCodes or {}
     st.melee = MultiData.Normalize(d.melee)
+    st.showcasePieceId = type(d.showcasePieceId) == "string" and d.showcasePieceId or nil
+    st.minerGuideDay = math.max(0, math.floor(tonumber(d.minerGuideDay) or 0))
     if type(d.stats) == "table" then
-        st.stats = {
-            mined = tonumber(d.stats.mined) or 0,
-            cut = tonumber(d.stats.cut) or 0,
-            jadeCut = tonumber(d.stats.jadeCut) or 0,
-            carved = tonumber(d.stats.carved) or 0,
-            paved = tonumber(d.stats.paved) or 0,
-            sold = tonumber(d.stats.sold) or 0,
-            unique = tonumber(d.stats.unique) or 0,
-            deepestFloor = math.max(1, math.floor(tonumber(d.stats.deepestFloor) or 1)),
-            geodes = math.max(0, math.floor(tonumber(d.stats.geodes) or 0)),
-        }
+        local defStats = st.stats
+        st.stats = {}
+        for k, v in pairs(d.stats) do
+            if type(k) == "string" and tonumber(v) then
+                st.stats[k] = math.max(0, tonumber(v))
+            end
+        end
+        for k, v in pairs(defStats) do
+            if st.stats[k] == nil then st.stats[k] = v end
+        end
+        st.stats.deepestFloor = math.max(1, math.floor(st.stats.deepestFloor or 1))
     end
     return st
 end
@@ -306,6 +332,22 @@ local function loadPrefs()
     end
 end
 
+function M.PushLedger(kind, delta, balance, reason)
+    if not M.state then return end
+    M.state.ledger = type(M.state.ledger) == "table" and M.state.ledger or {}
+    local list = M.state.ledger
+    list[#list + 1] = {
+        day = M.state.day or 1,
+        kind = kind,
+        delta = delta,
+        balance = balance,
+        reason = reason or "",
+    }
+    while #list > 50 do
+        table.remove(list, 1)
+    end
+end
+
 function M.MarkDirty()
     M.dirty = true
     M.cloudDirty = true
@@ -352,6 +394,11 @@ local function packCloudData()
         haul = st.haul,
         warehouse = st.warehouse,
         orders = st.orders,
+        ordersDay = st.ordersDay,
+        ledger = st.ledger,
+        melee = st.melee,
+        showcasePieceId = st.showcasePieceId,
+        minerGuideDay = st.minerGuideDay,
         buyers = st.buyers,
         buyersDay = st.buyersDay,
         market = st.market,
@@ -502,6 +549,11 @@ function M.FetchCloud(cb)
                             haul = cProg and cProg.haul,
                             warehouse = cProg and cProg.warehouse,
                             orders = cProg and cProg.orders,
+                            ordersDay = cProg and cProg.ordersDay,
+                            ledger = cProg and cProg.ledger,
+                            melee = cProg and cProg.melee,
+                            showcasePieceId = cProg and cProg.showcasePieceId,
+                            minerGuideDay = cProg and cProg.minerGuideDay,
                             buyers = cProg and cProg.buyers,
                             buyersDay = cProg and cProg.buyersDay,
                             market = cProg and cProg.market,
@@ -619,11 +671,23 @@ function M.DepositHaulToWarehouse()
     local haul = M.state.haul
     if type(haul) ~= "table" or #haul == 0 then return 0 end
     M.state.warehouse = M.state.warehouse or {}
-    local moved = #haul
+    local moved = 0
     for i = #haul, 1, -1 do
         local it = haul[i]
-        it.gx, it.gy, it.rot = nil, nil, nil
+        local extras = it.stack
+        it.gx, it.gy, it.rot, it.stack = nil, nil, nil, nil
         table.insert(M.state.warehouse, 1, it)
+        moved = moved + 1
+        if type(extras) == "table" then
+            for j = #extras, 1, -1 do
+                local sub = extras[j]
+                if type(sub) == "table" then
+                    sub.gx, sub.gy, sub.rot, sub.stack = nil, nil, nil, nil
+                    table.insert(M.state.warehouse, 1, sub)
+                    moved = moved + 1
+                end
+            end
+        end
     end
     M.state.haul = {}
     M.MarkDirty()
@@ -675,6 +739,7 @@ function M.RemovePiece(id)
     for i = #ps, 1, -1 do
         if ps[i].id == id then
             table.remove(ps, i)
+            if M.state.showcasePieceId == id then M.state.showcasePieceId = nil end
             M.MarkDirty()
             M.Flush()
             return true
@@ -691,7 +756,9 @@ function M.Redeem(code)
     M.state.redeemedCodes = M.state.redeemedCodes or {}
     if M.state.redeemedCodes[key] then return false, "已领过该兑换码" end
     M.state.redeemedCodes[key] = true
-    M.state.money = M.state.money + (reward.money or 0)
+    local addGold = reward.money or 0
+    M.state.money = math.max(0, math.floor((M.state.money or 0) + addGold))
+    M.PushLedger("money", addGold, M.state.money, "兑换码：" .. key)
     M.MarkDirty()
     M.Flush()
     return true, reward.label or "兑换成功"

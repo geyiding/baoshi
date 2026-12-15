@@ -4,6 +4,7 @@ local Theme = require("Gui/Theme")
 local Draw = require("Gui/Draw")
 local Kit = require("Gui/Kit")
 local Store = require("Core/Store")
+local Economy = require("Core/Economy")
 local Config = require("Config")
 local Audio = require("Core/Audio")
 local Task = require("Core/Task")
@@ -66,7 +67,7 @@ local function rebuildJewelry()
         S.jw = nil
     end
     local o = S.opt
-    local lay = o.halo and Multi.HaloLayout(S.planes, S.mm) or nil
+    local lay = o.halo and Multi.HaloLayout(S.planes, S.mm, o.halo == "double") or nil
     S.jw = Jewelry.Create(S.piece, {
         kind = o.kind,
         metal = o.metal,
@@ -79,7 +80,10 @@ local function rebuildJewelry()
         S.pave = Multi.CreatePave(S.jw.head, {
             kind = "halo",
             R = lay.R,
+            R2 = lay.R2,
             n = lay.n,
+            nInner = lay.nInner,
+            double = lay.double,
             seatR = lay.seatR,
             metal = o.metal,
             posts = (o.kind == "ring") and { yBand = BAND_TOP - S.jw.head.position.y + 0.3, halfW = 1.0 } or nil,
@@ -111,9 +115,12 @@ local function refreshOptUI()
     end
     local m = Species.METALS[S.opt.metal]
     setBtn:SetText(string.format("落石入托 (%d金)", m.price))
+    local hasDouble = Config.HasAbility(Store.state, "setting")
+    local db = optBtns.halo["double"]
+    if db then db:SetVisible(hasDouble) end
     local hb = optBtns.halo["true"]
     if hb then
-        hb:SetText(string.format("光环镶 · 配石%d", MultiData.Total(Store.state)))
+        hb:SetText(hasDouble and "单层光环" or string.format("光环镶 · 配石%d", MultiData.Total(Store.state)))
     end
 end
 
@@ -148,10 +155,12 @@ local function finishSetting()
         haloEv = S.paveCtl:Evaluate()
         local craft = S.paveCtl:Craft()
         local mv = MultiData.MeleeValue(haloEv, craft)
+        if S.pave.double then mv = mv * 1.8 end
         outcome.value = math.floor(((outcome.value or 0) * 1.12 + mv) / 10 + 0.5) * 10
         halo = {
             seats = MultiData.EncodeSeats(S.pave.seats, S.pave.n),
             n = S.pave.n,
+            double = S.pave.double == true,
             word = haloEv.word,
             pairWord = haloEv.pairWord,
             craft = craft,
@@ -176,7 +185,10 @@ local function finishSetting()
     else
         pieceName = string.format("%s%s%s", sp.name, metalWord, mountWord)
     end
-    if halo then pieceName = MultiData.HaloPrefix(haloEv, sess.rough.species) .. pieceName end
+    if halo then
+        local pre = MultiData.HaloPrefix(haloEv, sess.rough.species)
+        pieceName = (halo.double and ("双环" .. pre) or pre) .. pieceName
+    end
 
     S.pieceRecord = {
         id = Store.NewId(),
@@ -226,12 +238,10 @@ end
 
 local function startSetting()
     local m = Species.METALS[S.opt.metal]
-    if Store.state.money < m.price then
+    if not Economy.SpendMoney(m.price, "起版金料：" .. m.name) then
         Kit.ShowToast("金不够，换个金料", true)
         return
     end
-    Store.state.money = Store.state.money - m.price
-    Store.MarkDirty()
     Kit.RefreshChrome()
     Audio.Play("coin")
 
@@ -379,7 +389,7 @@ function M.Build()
         children = {
             UI.Panel { width = "100%", flexDirection = "row", gap = 6, children = { makeChip("kind", "ring", "戒指"), makeChip("kind", "pendant", "吊坠"), makeChip("prongs", 4, "四爪"), makeChip("prongs", 6, "六爪") } },
             UI.Panel { width = "100%", flexDirection = "row", gap = 6, children = { makeChip("metal", "silver", "925银"), makeChip("metal", "gold", "18K金"), makeChip("metal", "rose", "玫瑰金"), makeChip("metal", "platinum", "铂金") } },
-            UI.Panel { width = "100%", flexDirection = "row", gap = 6, children = { makeChip("halo", false, "单石镶"), makeChip("halo", true, "光环镶 · 配石0") } },
+            UI.Panel { width = "100%", flexDirection = "row", gap = 6, children = { makeChip("halo", false, "单石镶"), makeChip("halo", true, "光环镶 · 配石0"), makeChip("halo", "double", "双层光环") } },
         },
     }
 
@@ -459,7 +469,7 @@ function M.Build()
         flexGrow = 1,
         onClick = function()
             if not S or not S.pieceRecord then return end
-            Store.state.money = Store.state.money + math.floor(S.pieceRecord.price)
+            Economy.AddMoney(math.floor(S.pieceRecord.price), "起版直售：" .. (S.pieceRecord.name or ""))
             Store.state.stats.sold = (Store.state.stats.sold or 0) + 1
             Store.MarkDirty()
             Store.Flush()
@@ -663,6 +673,14 @@ function M.Enter(data)
     paveRow:SetVisible(false)
     rebuildJewelry()
     refreshOptUI()
+    if data and data.qaPhase == "pave" and S.paveCtl then
+        choosePanel:SetVisible(false)
+        setBtn:SetVisible(false)
+        S.jw:SetProngs(1.0)
+        S.closed = #S.jw.prongs
+        enterPave()
+        if data.fillMelee then S.paveCtl:FillAll(); refreshPave() end
+    end
     Kit.RefreshChrome()
 end
 
