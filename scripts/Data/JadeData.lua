@@ -102,6 +102,7 @@ M.PRODUCTS = {
     cabochon = { name = "蛋面", mm = 9.0, note = "只取最好的一小块", mult = 1.25 },
     plaque = { name = "无事牌", mm = 22.0, note = "端方温润 · 显地显纹", mult = 2.15 },
     seal = { name = "方章", mm = 18.0, note = "文人印石 · 镇纸藏珍", mult = 2.45 },
+    carving = { name = "雕件", mm = 24.0, note = "因色取巧 · 俏色为王", mult = 2.4 },
 }
 
 function M.StoneName(stone)
@@ -112,6 +113,14 @@ end
 function M.ProductsForStone(stone)
     local def = M.STONES[stone or "jade"] or M.STONES.jade
     return def.products
+end
+
+--- 取料台可选形制：本石三种器型 + 雕件（四种玉石都可俏色巧雕）
+function M.PlanProductsForStone(stone)
+    local list = {}
+    for _, k in ipairs(M.ProductsForStone(stone)) do list[#list + 1] = k end
+    list[#list + 1] = "carving"
+    return list
 end
 
 function M.ZhongWord(z, stone)

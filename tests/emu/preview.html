@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<!-- 开发用几何预览：capture 导出的场景用 three.js 标准材质粗略着色（不跑 BLGL 着色器，只看造型/构图/摆位）。 -->
+<html><head><meta charset="utf-8"><style>html,body{margin:0;background:#000}canvas{display:block}</style>
+<script type="importmap">{ "imports": { "three": "./three.module.js" } }</script></head>
+<body><script type="module">
+import * as THREE from 'three';
+const qs = new URLSearchParams(location.search);
+const scene = await (await fetch(qs.get('scene') || 'scene.json')).json();
+const W = scene.camera.w, H = scene.camera.h;
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(1); renderer.setSize(W, H);
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.0;
+document.body.appendChild(renderer.domElement);
+const root = new THREE.Scene();
+root.background = new THREE.Color(0x15110e);
+// 简单摄影棚：半球光 + 主光 + 轮廓光
+root.add(new THREE.HemisphereLight(0xfff3e0, 0x201510, 1.1));
+const key = new THREE.DirectionalLight(0xfff0dc, 2.2); key.position.set(-4, 7, 5); root.add(key);
+const rim = new THREE.DirectionalLight(0xcfe0ff, 1.0); rim.position.set(6, 3, -5); root.add(rim);
+const pm = new THREE.PMREMGenerator(renderer);
+const envScene = new THREE.Scene();
+const box = new THREE.Mesh(new THREE.BoxGeometry(20, 20, 20), new THREE.MeshBasicMaterial({ color: 0x302820, side: THREE.BackSide }));
+envScene.add(box);
+const lightPanel = new THREE.Mesh(new THREE.PlaneGeometry(8, 4), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+lightPanel.position.set(0, 9, 0); lightPanel.rotation.x = Math.PI / 2; envScene.add(lightPanel);
+root.environment = pm.fromScene(envScene).texture;
+const textures = scene.images.map((im) => {
+  const data = new Uint8Array(im.w * im.h * 4);
+  for (let i = 0; i < data.length; i++) data[i] = Math.max(0, Math.min(255, Math.round(im.px[i] * 255)));
+  const t = new THREE.DataTexture(data, im.w, im.h); t.flipY = false; t.needsUpdate = true; t.colorSpace = THREE.SRGBColorSpace; return t;
+});
+for (const d of scene.draws) {
+  const n = d.v.length / 3; if (!n) continue;
+  const pos = new Float32Array(d.v.length);
+  for (let i = 0; i < n; i++) { pos[i*3] = d.v[i*3]; pos[i*3+1] = d.v[i*3+1]; pos[i*3+2] = -d.v[i*3+2]; }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  if (d.n.length === d.v.length) {
+    const nn = new Float32Array(d.n.length);
+    for (let i = 0; i < n; i++) { nn[i*3] = d.n[i*3]; nn[i*3+1] = d.n[i*3+1]; nn[i*3+2] = -d.n[i*3+2]; }
+    g.setAttribute('normal', new THREE.BufferAttribute(nn, 3));
+  } else g.computeVertexNormals();
+  if (d.t.length === n * 2) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(d.t), 2));
+  const p = d.params || {};
+  const tech = d.tech || '';
+  let color = new THREE.Color(0.8, 0.8, 0.8), metal = 0, rough = 0.5, opacity = 1, emissive = null;
+  const pick = (k) => p[k] && p[k].length >= 3 ? p[k] : null;
+  const c = pick('MatDiffColor') || pick('u_metal_color') || pick('u_color') || pick('u_base') || pick('u_tint') || pick('u_body') || pick('u_jade_col');
+  if (c) { color = new THREE.Color(c[0], c[1], c[2]); if (p.MatDiffColor && p.MatDiffColor[3] < 1) opacity = p.MatDiffColor[3]; }
+  if (p.Metallic !== undefined) metal = p.Metallic;
+  if (p.Roughness !== undefined) rough = p.Roughness;
+  if (/Metal/.test(tech) || p.u_metal_color) { metal = 1; rough = 0.25; }
+  if (/Gem/i.test(tech)) { color = new THREE.Color(0.75, 0.85, 1.0); metal = 0.2; rough = 0.05; opacity = 0.85; }
+  if (/Jade/i.test(tech)) { color = new THREE.Color(0.45, 0.7, 0.45); rough = 0.25; }
+  const useVC = d.c && d.c.length === n * 4;
+  if (useVC) g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(d.c), 4));
+  const unlit = /Unlit/.test(tech);
+  const tex = d.img >= 0 ? textures[d.img] : null;
+  const alpha = /Alpha/.test(tech) || opacity < 1;
+  const m = unlit
+    ? new THREE.MeshBasicMaterial({ color, map: tex, vertexColors: useVC, transparent: alpha, opacity, side: THREE.DoubleSide, depthWrite: !alpha })
+    : new THREE.MeshStandardMaterial({ color, map: tex, metalness: metal, roughness: rough, vertexColors: useVC, transparent: alpha, opacity, side: THREE.DoubleSide, envMapIntensity: 1.0 });
+  const mesh = new THREE.Mesh(g, m); mesh.frustumCulled = false; root.add(mesh);
+}
+const c = scene.camera;
+const cam = new THREE.PerspectiveCamera(c.fov, W / H, c.near, c.far);
+cam.position.set(c.pos[0], c.pos[1], -c.pos[2]);
+cam.up.set(c.up[0], c.up[1], -c.up[2]);
+cam.lookAt(c.pos[0] + c.fwd[0], c.pos[1] + c.fwd[1], -(c.pos[2] + c.fwd[2]));
+renderer.render(root, cam);
+window.__done = true;
+</script></body></html>

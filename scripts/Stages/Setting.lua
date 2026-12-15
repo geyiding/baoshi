@@ -1,4 +1,4 @@
--- 起版镶嵌：选款式/金属/爪数 -> 宝石落托 -> 逐个压爪固定 -> 鉴定入柜或直接售出
+-- 起版镶嵌：选款式/金属/爪数/单石或光环 -> 宝石落托 -> 逐个压爪固定 -> （光环）排配石 + 沿环压珠 -> 鉴定入柜或直接售出
 local UI = require("urhox-libs/UI")
 local Theme = require("Gui/Theme")
 local Draw = require("Gui/Draw")
@@ -15,6 +15,10 @@ local Poly = require("Gem/Poly")
 local Species = require("Data/Species")
 local Judge = require("Core/Judge")
 local Jewelry = require("Metal/Jewelry")
+local Multi = require("Metal/Multi")
+local MultiData = require("Data/MultiData")
+local PaveCtl = require("Gui/PaveCtl")
+local MeleeTray = require("Gui/MeleeTray")
 local Bench = require("Stages/Bench")
 local Facet = require("Stages/Facet")
 local App = require("App")
@@ -27,9 +31,13 @@ local MM = Config.MM
 ---@type table|nil
 local S = nil
 ---@type table|nil
-local page, choosePanel, setBtn, finishRow, collectBtn, sellBtn
+local page, choosePanel, setBtn, finishRow, collectBtn, sellBtn, paveBtn, paveRow
+---@type table|nil
+local tray = nil
 ---@type table<string, table<string, table>>
-local optBtns = { kind = {}, metal = {}, prongs = {} }
+local optBtns = { kind = {}, metal = {}, prongs = {}, halo = {} }
+
+local BAND_TOP = 8.6 + 1.7
 
 local function girdleFrame(planes)
     local poly = Poly.BuildPolytope(planes)
@@ -48,19 +56,38 @@ end
 
 local function rebuildJewelry()
     if not S then return end
+    if S.pave then
+        S.pave:Destroy()
+        S.pave = nil
+    end
     if S.jw then
         S.gem.node.parent = S.root
         S.jw:Destroy()
         S.jw = nil
     end
     local o = S.opt
+    local lay = o.halo and Multi.HaloLayout(S.planes, S.mm) or nil
     S.jw = Jewelry.Create(S.piece, {
         kind = o.kind,
         metal = o.metal,
         planes = S.planes,
         gemScaleMM = S.mm,
         prongs = o.prongs,
+        haloOuter = lay and lay.outer or nil,
     })
+    if lay then
+        S.pave = Multi.CreatePave(S.jw.head, {
+            kind = "halo",
+            R = lay.R,
+            n = lay.n,
+            seatR = lay.seatR,
+            metal = o.metal,
+            posts = (o.kind == "ring") and { yBand = BAND_TOP - S.jw.head.position.y + 0.3, halfW = 1.0 } or nil,
+        })
+        S.paveCtl = PaveCtl.new(S.pave, { group = "setting", sparks = S.sparks, center = S.sess.rough.species, sel = tray and tray.sel })
+    else
+        S.paveCtl = nil
+    end
     S.gem.node.parent = S.jw.seatNode
     S.gem.node.position = Vector3(0, 0, 0)
     S.gem.node.rotation = Quaternion.IDENTITY
@@ -84,6 +111,10 @@ local function refreshOptUI()
     end
     local m = Species.METALS[S.opt.metal]
     setBtn:SetText(string.format("落石入托 (%d金)", m.price))
+    local hb = optBtns.halo["true"]
+    if hb then
+        hb:SetText(string.format("光环镶 · 配石%d", MultiData.Total(Store.state)))
+    end
 end
 
 local function finishSetting()
@@ -111,6 +142,26 @@ local function finishSetting()
         metal = S.opt.metal,
         prongs = S.opt.prongs,
     })
+    -- 光环：主石显大 +12%，再加配石估值（随配色与镶工浮动）
+    local halo, haloEv = nil, nil
+    if S.paveCtl and S.paveCtl.phase == "done" then
+        haloEv = S.paveCtl:Evaluate()
+        local craft = S.paveCtl:Craft()
+        local mv = MultiData.MeleeValue(haloEv, craft)
+        outcome.value = math.floor(((outcome.value or 0) * 1.12 + mv) / 10 + 0.5) * 10
+        halo = {
+            seats = MultiData.EncodeSeats(S.pave.seats, S.pave.n),
+            n = S.pave.n,
+            word = haloEv.word,
+            pairWord = haloEv.pairWord,
+            craft = craft,
+            craftWord = MultiData.CraftWord(craft),
+            dom = haloEv.dom,
+            nSpecies = haloEv.nSpecies,
+            meleeValue = math.floor(mv),
+        }
+        outcome.halo = halo
+    end
     local finalPrice = math.floor((outcome.value or 0) * Config.SaleMultiplier(Store.state) + 0.5)
     outcome.value = finalPrice
     S.outcome = outcome
@@ -125,6 +176,7 @@ local function finishSetting()
     else
         pieceName = string.format("%s%s%s", sp.name, metalWord, mountWord)
     end
+    if halo then pieceName = MultiData.HaloPrefix(haloEv, sess.rough.species) .. pieceName end
 
     S.pieceRecord = {
         id = Store.NewId(),
@@ -155,10 +207,12 @@ local function finishSetting()
         mount = S.opt.kind,
         metal = S.opt.metal,
         prongs = S.opt.prongs,
+        halo = halo,
         name = pieceName,
     }
 
     Store.state.stats.cut = (Store.state.stats.cut or 0) + 1
+    if halo then Store.state.stats.paved = (Store.state.stats.paved or 0) + 1 end
     if outcome.unique then Store.state.stats.unique = (Store.state.stats.unique or 0) + 1 end
     Store.MarkDirty()
 
@@ -199,6 +253,74 @@ local function startSetting()
     end)
 end
 
+local function refreshPave()
+    if not S or not S.paveCtl then return end
+    local ctl = S.paveCtl
+    if tray then tray:Refresh() end
+    local filled, n = S.pave:FilledCount(), S.pave.n
+    local ev = ctl:Evaluate()
+    if ctl.phase == "pave" then
+        paveBtn:SetDisabled(filled < n)
+        S.hintMain = string.format("已镶 %d / %d · %s", filled, n, ev.word)
+    elseif ctl.phase == "bead" then
+        S.hintMain = string.format("沿光环来回划 · 起珠压牢 %d / %d", ctl:BeadCount(), n)
+    end
+end
+
+-- 转正戒头，相机推近光环
+local function focusHalo()
+    local t0y, t0p = S.turn.yaw, S.turn.pitch
+    S.turn.vy, S.turn.vp, S.turn.auto = 0, 0, 0
+    Task.Run("setting", function()
+        Task.Tween(0.45, function(k)
+            if not S then return end
+            S.turn.yaw = t0y * (1 - k)
+            S.turn.pitch = t0p + (-6 - t0p) * k
+            S.turn:SetQuaternion(Quaternion(S.turn.pitch, Vector3.RIGHT) * Quaternion(S.turn.yaw, Vector3.UP))
+        end)
+        if not S or not S.jw then return end
+        local hp = S.jw.head.worldPosition
+        if S.opt.kind == "ring" then
+            S.camTo = { hp + Vector3(0, 5.0, -4.7), hp }
+        else
+            S.camTo = { hp + Vector3(0, 0.7, -7.2), hp }
+        end
+    end)
+end
+
+local function enterPave()
+    S.phase = "pave"
+    S.paveCtl.phase = "pave"
+    S.paveCtl.sel = tray.sel
+    tray:SetVisible(true)
+    paveRow:SetVisible(true)
+    paveBtn:SetText("压珠固石")
+    focusHalo()
+    refreshPave()
+    Kit.ShowToast("选一种配石，点石座落石 · 或一键铺满")
+end
+
+local function finishBead()
+    if not S or S.phase ~= "bead" then return end
+    S.paveCtl.phase = "done"
+    Audio.Loop("rub", 0)
+    Audio.Play("sparkle")
+    paveRow:SetVisible(false)
+    finishSetting()
+end
+
+local function startBead()
+    if not S or not S.paveCtl or S.phase ~= "pave" then return end
+    if not S.paveCtl:BeginBead() then return end
+    S.phase = "bead"
+    tray:SetVisible(false)
+    paveBtn:SetText("压珠中…")
+    paveBtn:SetDisabled(true)
+    Kit.RefreshChrome()
+    Audio.Play("prong")
+    refreshPave()
+end
+
 local function pressNextProng()
     if S.phase ~= "prong" or S.pressing then return end
     local idx = S.closed + 1
@@ -215,7 +337,7 @@ local function pressNextProng()
         S.closed = S.closed + 1
         S.pressing = false
         if S.closed >= #S.jw.prongs then
-            finishSetting()
+            if S.paveCtl then enterPave() else finishSetting() end
         end
     end)
 end
@@ -257,7 +379,59 @@ function M.Build()
         children = {
             UI.Panel { width = "100%", flexDirection = "row", gap = 6, children = { makeChip("kind", "ring", "戒指"), makeChip("kind", "pendant", "吊坠"), makeChip("prongs", 4, "四爪"), makeChip("prongs", 6, "六爪") } },
             UI.Panel { width = "100%", flexDirection = "row", gap = 6, children = { makeChip("metal", "silver", "925银"), makeChip("metal", "gold", "18K金"), makeChip("metal", "rose", "玫瑰金"), makeChip("metal", "platinum", "铂金") } },
+            UI.Panel { width = "100%", flexDirection = "row", gap = 6, children = { makeChip("halo", false, "单石镶"), makeChip("halo", true, "光环镶 · 配石0") } },
         },
+    }
+
+    tray = MeleeTray.new({
+        onPick = function(sp)
+            if S and S.paveCtl then S.paveCtl.sel = sp end
+        end,
+        onFill = function()
+            if S and S.paveCtl then S.paveCtl:FillAll(); refreshPave() end
+        end,
+        onClear = function()
+            if S and S.paveCtl then S.paveCtl:ClearAll(); refreshPave() end
+        end,
+        onBuy = function()
+            refreshPave()
+        end,
+        avail = function(sp)
+            if S and S.paveCtl then return S.paveCtl:Avail(sp) end
+            return MultiData.Count(Store.state, sp)
+        end,
+    })
+
+    paveBtn = Kit.Btn {
+        text = "压珠固石",
+        variant = "primary",
+        flexGrow = 1,
+        onClick = startBead,
+    }
+    -- 配石不够又没钱补：可放弃光环，按单石出品
+    local skipHaloBtn = Kit.Btn {
+        text = "不镶光环",
+        variant = "secondary",
+        width = 104,
+        onClick = function()
+            if not S or S.phase ~= "pave" or not S.paveCtl then return end
+            Task.Cancel("setting")
+            S.pave:Destroy()
+            S.pave, S.paveCtl = nil, nil
+            tray:SetVisible(false)
+            paveRow:SetVisible(false)
+            finishSetting()
+        end,
+    }
+    paveRow = UI.Panel {
+        position = "absolute",
+        left = 20,
+        right = 20,
+        bottom = 24,
+        flexDirection = "row",
+        gap = 10,
+        visible = false,
+        children = { skipHaloBtn, paveBtn },
     }
 
     setBtn = Kit.Btn {
@@ -330,6 +504,10 @@ function M.Build()
                 Draw.Text(vg, w * 0.5, h - 54, string.format("压爪 %d / %d", S.closed, #S.jw.prongs), 13, C.gold, "c", "m", "serif", "bold")
             end
 
+            if (S.phase == "pave" or S.phase == "bead") and S.paveCtl then
+                S.paveCtl:Draw(vg, w, h)
+            end
+
             if S.phase == "done" and S.outcome then
                 local g = Judge.GRADES[S.outcome.grade] or Judge.GRADES[2]
                 Draw.Seal(vg, w - 42, 104, 34, g.seal)
@@ -339,21 +517,43 @@ function M.Build()
             if not S then return end
             S.downP = { x = x, y = y }
             S.lastP = { x = x, y = y }
+            S.lastT = S.time
             S.moved = 0
-            S.turn:Start()
+            if S.phase ~= "bead" then S.turn:Start() end
         end,
-        onMove = function(x, y)
+        onMove = function(x, y, w, h)
             if not S or not S.downP then return end
             local dx, dy = x - S.lastP.x, y - S.lastP.y
             S.moved = S.moved + math.sqrt(dx * dx + dy * dy)
+            if S.phase == "bead" and S.paveCtl then
+                local hit, slip = S.paveCtl:BeadStroke(S.lastP.x, S.lastP.y, x, y, w, h, S.time - (S.lastT or S.time))
+                Audio.Loop("rub", hit and 0.5 or 0)
+                if slip and not S.slipWarned then
+                    S.slipWarned = true
+                    Kit.ShowToast("划太快会打滑 · 慢一点更稳", true)
+                end
+                refreshPave()
+                if S.paveCtl:BeadDone() then
+                    S.downP = nil
+                    finishBead()
+                    return
+                end
+            else
+                S.turn:Move(dx, dy)
+            end
             S.lastP = { x = x, y = y }
-            S.turn:Move(dx, dy)
+            S.lastT = S.time
         end,
-        onUp = function()
+        onUp = function(x, y, w, h)
             if not S then return end
             S.turn:End()
-            if S.downP and S.moved < 12 and S.phase == "prong" then
-                pressNextProng()
+            Audio.Loop("rub", 0)
+            if S.downP and S.moved < 12 then
+                if S.phase == "prong" then
+                    pressNextProng()
+                elseif S.phase == "pave" and S.paveCtl then
+                    if S.paveCtl:TapSeat(x, y, w, h) then refreshPave() end
+                end
             end
             S.downP = nil
         end,
@@ -369,6 +569,8 @@ function M.Build()
             canvas,
             topbar,
             choosePanel,
+            tray.panel,
+            paveRow,
             UI.Panel {
                 position = "absolute",
                 left = 20,
@@ -428,9 +630,19 @@ function M.Enter(data)
         gem:SetPolishAll(sess.polish or 1.0)
     end
 
+    -- 切好一颗主石：边角料磨出几颗同种配石（每颗主石只给一次）
+    if not sess.meleeGiven then
+        sess.meleeGiven = true
+        local nB = MultiData.Byproduct(sess.facet.carat)
+        MultiData.Add(Store.state, rough.species, nB)
+        Store.MarkDirty()
+        Kit.ShowToast(string.format("边角料磨出 %d 颗%s配石", nB, MultiData.SHORT[rough.species] or ""))
+    end
+
     S = {
         root = root,
         sess = sess,
+        time = 0,
         bench = bench,
         planes = planes,
         mm = mm,
@@ -439,7 +651,7 @@ function M.Enter(data)
         turn = Bench.Turn.new(piece, { mode = "turntable", yaw = 0, pitch = -16, auto = 0.0, minP = -95, maxP = 95 }),
         sparks = Fx.Puffs.new(root, { max = 36, size = 0.16, color = { 1.0, 0.88, 0.56 }, additive = true, opacity = 1.0, drag = 1.5 }),
         phase = "choose",
-        opt = { kind = (data and data.kind) or "ring", metal = (data and data.metal) or "gold", prongs = 4 },
+        opt = { kind = (data and data.kind) or "ring", metal = (data and data.metal) or "gold", prongs = 4, halo = (data and data.halo) or false },
         closed = 0,
         hintMain = "选好款式与金料 · 拖动可看细节",
     }
@@ -447,6 +659,8 @@ function M.Enter(data)
     choosePanel:SetVisible(true)
     setBtn:SetVisible(true)
     finishRow:SetVisible(false)
+    tray:SetVisible(false)
+    paveRow:SetVisible(false)
     rebuildJewelry()
     refreshOptUI()
     Kit.RefreshChrome()
@@ -454,7 +668,8 @@ end
 
 function M.Update(dt)
     if not S then return end
-    S.turn:Update(dt)
+    S.time = S.time + dt
+    if S.phase ~= "bead" then S.turn:Update(dt) end
     if S.camTo and Gfx.cameraNode then
         local k = 1 - math.exp(-dt * 4)
         Gfx.cameraNode.position = Gfx.cameraNode.position:Lerp(S.camTo[1], k)
@@ -462,12 +677,14 @@ function M.Update(dt)
         Gfx.cameraNode:LookAt(S.camLook)
     end
     S.gem:Update()
+    if S.pave then S.pave:Update() end
     S.sparks:Update(dt)
 end
 
 function M.Exit()
     if S then
         if S.gem then S.gem:Destroy() end
+        if S.pave then S.pave:Destroy() end
         if S.jw then S.jw:Destroy() end
         if S.sparks then S.sparks:Destroy() end
         if S.root then S.root:Remove() end

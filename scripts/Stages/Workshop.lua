@@ -163,8 +163,20 @@ function M.Build()
         flexGrow = 1.2,
         flexBasis = 0,
         height = 46,
-        fontSize = 14,
+        fontSize = 13.5,
+        paddingHorizontal = 4,
         onClick = openWarehouseBench,
+    }
+    -- 微镶台：配石做网球手链（光环镶在起版镶嵌里选）
+    local multiBtn = Kit.Btn {
+        text = "微镶台",
+        variant = "secondary",
+        flexGrow = 0.9,
+        flexBasis = 0,
+        height = 46,
+        fontSize = 13.5,
+        paddingHorizontal = 4,
+        onClick = function() App.Goto("multiset", {}) end,
     }
     local mineBtn = Kit.Btn {
         text = "下矿寻料",
@@ -173,6 +185,7 @@ function M.Build()
         flexBasis = 0,
         height = 46,
         fontSize = 13.5,
+        paddingHorizontal = 4,
         onClick = function() App.Goto("minemap", {}) end,
     }
 
@@ -425,8 +438,8 @@ function M.Build()
             topbar,
             UI.Panel {
                 position = "absolute", left = 14, right = 14, bottom = 16,
-                flexDirection = "row", gap = 10, pointerEvents = "box-none",
-                children = { openBtn, mineBtn },
+                flexDirection = "row", gap = 8, pointerEvents = "box-none",
+                children = { openBtn, multiBtn, mineBtn },
             },
             stallMask,
             upgradeMask,

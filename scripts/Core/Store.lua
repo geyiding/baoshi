@@ -2,6 +2,7 @@
 local Config = require("Config")
 local Rough = require("Gem/Rough")
 local JadeData = require("Data/JadeData")
+local MultiData = require("Data/MultiData")
 local Judge = require("Core/Judge")
 local Cuts = require("Data/Cuts")
 local Poly = require("Gem/Poly")
@@ -160,7 +161,8 @@ local function freshState()
         concessions = {},
         chronicle = {},
         redeemedCodes = {},
-        stats = { mined = 0, cut = 0, jadeCut = 0, sold = 0, unique = 0, deepestFloor = 1, geodes = 0 },
+        melee = {},
+        stats = { mined = 0, cut = 0, jadeCut = 0, carved = 0, paved = 0, sold = 0, unique = 0, deepestFloor = 1, geodes = 0 },
     }
     seedMasterPieces(st)
     return st
@@ -228,11 +230,14 @@ local function normalizeState(d)
         end
     end
     st.redeemedCodes = type(d.redeemedCodes) == "table" and d.redeemedCodes or {}
+    st.melee = MultiData.Normalize(d.melee)
     if type(d.stats) == "table" then
         st.stats = {
             mined = tonumber(d.stats.mined) or 0,
             cut = tonumber(d.stats.cut) or 0,
             jadeCut = tonumber(d.stats.jadeCut) or 0,
+            carved = tonumber(d.stats.carved) or 0,
+            paved = tonumber(d.stats.paved) or 0,
             sold = tonumber(d.stats.sold) or 0,
             unique = tonumber(d.stats.unique) or 0,
             deepestFloor = math.max(1, math.floor(tonumber(d.stats.deepestFloor) or 1)),

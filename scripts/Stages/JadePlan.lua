@@ -28,6 +28,15 @@ local prodSlotBtns = {}
 
 local MAX_ITEMS = 4
 
+local function isCarvePlan()
+    return S ~= nil and S.items[1] ~= nil and S.items[1].kind == "carving"
+end
+
+local function shortVal(v)
+    if v >= 10000 then return string.format("%.1f万", v / 10000) end
+    return tostring(floor(v))
+end
+
 local function refreshConflicts()
     if not S then return false end
     local anyBad = false
@@ -57,20 +66,20 @@ local function updateActionState()
     S.totalVal = totalVal
 
     local active = S.items[S.sel]
-    local order = S.prodOrder or { "bangle", "buckle", "cabochon" }
+    local order = S.prodOrder or { "bangle", "buckle", "cabochon", "carving" }
     for idx, btn in ipairs(prodSlotBtns) do
         local pk = order[idx]
         btn:SetStyle({ borderColor = (active and pk and active.kind == pk) and C.gold or C.line2 })
     end
     if addBtn then
-        addBtn:SetDisabled(#S.items >= MAX_ITEMS)
+        addBtn:SetDisabled(#S.items >= MAX_ITEMS or isCarvePlan())
     end
     if delBtn then
         delBtn:SetDisabled(#S.items <= 1)
     end
     if goBtn then
         goBtn:SetDisabled(not allOk or #S.items == 0)
-        goBtn:SetText(string.format("磨轮成型 (%d件)", #S.items))
+        goBtn:SetText(isCarvePlan() and "上雕台" or string.format("磨轮成型 (%d件)", #S.items))
     end
 end
 
@@ -88,6 +97,13 @@ local function selectProduct(kind)
     local idx = S.sel or 1
     local it = S.items[idx]
     if not it then return end
+    if kind == "carving" and #S.items > 1 then
+        -- 雕件因色走刀，一料只出一件
+        S.items = { it }
+        S.sel = 1
+        idx = 1
+        Kit.ShowToast("雕件因色取料，一料只雕一件")
+    end
     it.kind = kind
     if idx == 1 then
         local b = S.bests and S.bests[kind]
@@ -105,10 +121,14 @@ local function addPiece()
         Kit.ShowToast("一料最多规划 4 件", true)
         return
     end
+    if isCarvePlan() then
+        Kit.ShowToast("雕件一料一件，先换回其他形制", true)
+        return
+    end
     local spot, pickKind = nil, nil
     local tryOrder = {}
     for _, k in ipairs(S.prodOrder or { "bangle", "buckle", "cabochon" }) do
-        if k ~= "bangle" then tryOrder[#tryOrder + 1] = k end
+        if k ~= "bangle" and k ~= "carving" then tryOrder[#tryOrder + 1] = k end
     end
     tryOrder[#tryOrder + 1] = "bangle"
     for _, k in ipairs(tryOrder) do
@@ -146,7 +166,7 @@ end
 
 local function refreshProdLabels()
     if not S or not S.bests then return end
-    local order = S.prodOrder or { "bangle", "buckle", "cabochon" }
+    local order = S.prodOrder or { "bangle", "buckle", "cabochon", "carving" }
     local bestKind, bestV = nil, 0
     for _, k in ipairs(order) do
         local b = S.bests[k]
@@ -161,7 +181,7 @@ local function refreshProdLabels()
         if btn and info then
             if v > 0 then
                 local star = (k == bestKind) and "★" or ""
-                btn:SetText(string.format("%s%s %d", info.name, star, floor(v)))
+                btn:SetText(string.format("%s%s %s", info.name, star, shortVal(v)))
             else
                 btn:SetText(info.name .. " 料薄")
             end
@@ -196,15 +216,15 @@ function M.Build()
 
     local row = {}
     prodSlotBtns = {}
-    for idx = 1, 3 do
+    for idx = 1, 4 do
         local b = Kit.Btn {
             text = "形制",
             variant = "secondary",
             flexGrow = 1,
             flexBasis = 0,
-            height = 42,
-            paddingHorizontal = 4,
-            fontSize = 12,
+            height = 44,
+            paddingHorizontal = 2,
+            fontSize = 11.5,
             onClick = function()
                 if not S or not S.prodOrder then return end
                 local pk = S.prodOrder[idx]
@@ -246,6 +266,11 @@ function M.Build()
         onClick = function()
             if not S or not refreshConflicts() then
                 Kit.ShowToast("有取料出界或重叠", true)
+                return
+            end
+            if isCarvePlan() then
+                local it = S.items[1]
+                App.Goto("jadecarve", { rough = S.rough, M = it.M, eval = it.eval })
                 return
             end
             local planned = {}
@@ -431,6 +456,9 @@ function M.Enter(data)
         fieldB:ClipPlane(cut.n.x, cut.n.y, cut.n.z, cut.d, false)
     end
     local bests = data.bests or Pick.BestPlacements(rough, fieldB, cut)
+    if not bests.carving then
+        bests.carving = Pick.BestPlacement(rough, fieldB, cut, "carving")
+    end
 
     local root = Gfx.scene:CreateChild("JadePlanStage")
     Bench.Setup(root, { bg = { 0.028, 0.035, 0.039 }, cam = { 0, 0.9, -5.2 }, look = { 0, -0.08, 0 }, fov = 38, floor = "wood", floorY = -1.32 })
@@ -445,12 +473,12 @@ function M.Enter(data)
     local bMat = JadeMat.BoulderMaterial(rough)
     Boulder.AttachBoulder(fieldB, stoneNode, bMat)
 
-    local prodOrder = JadeData.ProductsForStone(rough.stone)
+    local prodOrder = JadeData.PlanProductsForStone(rough.stone)
     local defKind = prodOrder[1] or "buckle"
     local bestV = -1
     for _, k in ipairs(prodOrder) do
         local b = bests[k]
-        if b and b.e and b.e.value > bestV then
+        if k ~= "carving" and b and b.e and b.e.value > bestV then
             bestV = b.e.value
             defKind = k
         end

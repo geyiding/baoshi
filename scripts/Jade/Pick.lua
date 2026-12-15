@@ -42,6 +42,14 @@ function M.LocalPts(kind)
                 end
             end
         end
+    elseif kind == "carving" then
+        for ix = -3, 3 do
+            for iz = -4, 4 do
+                for _, y in ipairs({ -0.12, 0.0, 0.12 }) do
+                    P[#P + 1] = V(ix / 3.0 * 0.62, y, iz / 4.0 * 0.86)
+                end
+            end
+        end
     elseif kind == "seal" then
         for ix = -2, 2 do
             for iz = -3, 3 do
@@ -84,10 +92,10 @@ function M.Outline(kind)
     elseif kind == "buckle" then
         loops[1] = circ(1.0)
         loops[2] = circ(0.32)
-    elseif kind == "plaque" or kind == "seal" then
-        local bx = kind == "plaque" and 0.62 or 0.46
-        local bz = kind == "plaque" and 0.92 or 0.86
-        local cr = kind == "plaque" and 0.09 or 0.05
+    elseif kind == "plaque" or kind == "seal" or kind == "carving" then
+        local bx = kind == "plaque" and 0.62 or (kind == "carving" and 0.70 or 0.46)
+        local bz = kind == "plaque" and 0.92 or (kind == "carving" and 0.95 or 0.86)
+        local cr = kind == "plaque" and 0.09 or (kind == "carving" and 0.12 or 0.05)
         local L = {}
         local corners = {
             { bx - cr, bz - cr, 0 },
@@ -108,7 +116,7 @@ function M.Outline(kind)
     return loops
 end
 
-M.HALF_T = { bangle = 0.18, buckle = 0.16, cabochon = 0.0, plaque = 0.16, seal = 0.36 }
+M.HALF_T = { bangle = 0.18, buckle = 0.16, cabochon = 0.0, plaque = 0.16, seal = 0.36, carving = 0.18 }
 
 function M.FaceBasis(n)
     local t1 = abs(n.x) > 0.8 and V(0, 1, 0) or V(1, 0, 0)
@@ -240,6 +248,8 @@ function M.Footprint(kind)
         return { rOut = 1.10 * s, rIn = 0.0 }
     elseif kind == "seal" then
         return { rOut = 0.96 * s, rIn = 0.0 }
+    elseif kind == "carving" then
+        return { rOut = 1.12 * s, rIn = 0.0 }
     else
         return { rOut = 0.94 * s, rIn = 0.0 }
     end

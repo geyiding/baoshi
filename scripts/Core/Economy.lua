@@ -4,6 +4,8 @@ local Store = require("Core/Store")
 local Rough = require("Gem/Rough")
 local Pack = require("Core/Pack")
 local JadeData = require("Data/JadeData")
+local CarveData = require("Data/CarveData")
+local MultiData = require("Data/MultiData")
 local Judge = require("Core/Judge")
 local Species = require("Data/Species")
 local Cuts = require("Data/Cuts")
@@ -85,9 +87,18 @@ end
 
 function M.CodexKey(piece)
     if not piece then return nil end
+    if piece.kind == "multi" then
+        return string.format("tennis:%s", piece.species or "diamond")
+    end
+    if piece.kind ~= "jade" and type(piece.halo) == "table" then
+        return string.format("halo:%s", piece.species or "sapphire")
+    end
     if piece.kind == "jade" then
         local stone = piece.stone or "jade"
         local pr = piece.product or "buckle"
+        if pr == "carving" then
+            return string.format("carve:%s:%s", stone, piece.design or "leaf")
+        end
         if stone ~= "jade" then
             return string.format("stone:%s:%s", stone, pr)
         end
@@ -101,12 +112,7 @@ function M.CodexKey(piece)
     end
 end
 
-function M.RecordCodex(piece)
-    if not piece then return false end
-    local key = M.CodexKey(piece)
-    if not key then return false end
-    Store.state.codex = Store.state.codex or {}
-    local g = piece.grade or 0
+local function recordKey(key, g)
     local prev = Store.state.codex[key]
     if prev == nil or g > prev then
         Store.state.codex[key] = g
@@ -114,6 +120,22 @@ function M.RecordCodex(piece)
         return true
     end
     return false
+end
+
+function M.RecordCodex(piece)
+    if not piece then return false end
+    local key = M.CodexKey(piece)
+    if not key then return false end
+    Store.state.codex = Store.state.codex or {}
+    local g = piece.grade or 0
+    local got = recordKey(key, g)
+    -- 光环戒同时点亮主石本身的切工托型条目
+    if piece.kind ~= "jade" and piece.kind ~= "multi" and type(piece.halo) == "table" then
+        local sp = piece.species or "sapphire"
+        local mt = (piece.mount == "pendant") and "pendant" or "ring"
+        got = recordKey(string.format("gem:%s:%s:%s", sp, piece.cut or "round", mt), g) or got
+    end
+    return got
 end
 
 function M.EnsureStarterCodex()
@@ -127,7 +149,7 @@ function M.EnsureStarterCodex()
     end
 end
 
--- 按「11种矿石 × 各自可制饰品（共68款）」构造图鉴树
+-- 按「11种矿石 × 各自可制饰品（宝石 5切工×2托型 + 光环戒 + 网球手链；玉石 3器型 + 4雕件题材）」构造图鉴树
 function M.GetStoneCodexCatalog()
     M.EnsureStarterCodex()
     local codex = Store.state.codex or {}
@@ -160,6 +182,30 @@ function M.GetStoneCodexCatalog()
                 }
             end
         end
+        -- 多石作品：光环戒（以此为主石）+ 网球手链（以此为配石）
+        local metalM = sk == "diamond" and "platinum" or ((sk == "amethyst" or sk == "aquamarine") and "silver" or "gold")
+        local gH = codex["halo:" .. sk]
+        if gH ~= nil then gotStone = gotStone + 1 end
+        items[#items + 1] = {
+            key = "halo:" .. sk,
+            title = "光环戒",
+            grade = gH,
+            pieceSpec = {
+                kind = "gem", species = sk, cut = "round", mount = "ring", metal = metalM, sat = 1.0, grade = gH or 3,
+                halo = { seats = MultiData.UniformSeats("diamond", 20), word = "一色满镶" },
+            },
+        }
+        local gT = codex["tennis:" .. sk]
+        if gT ~= nil then gotStone = gotStone + 1 end
+        items[#items + 1] = {
+            key = "tennis:" .. sk,
+            title = "网球手链",
+            grade = gT,
+            pieceSpec = {
+                kind = "multi", product = "tennis", species = sk, metal = metalM, grade = gT or 3,
+                seats = MultiData.UniformSeats(sk, MultiData.TENNIS.n), n = MultiData.TENNIS.n, word = "一色满镶",
+            },
+        }
         totalAll = totalAll + #items
         gotAll = gotAll + gotStone
         stones[#stones + 1] = {
@@ -168,7 +214,7 @@ function M.GetStoneCodexCatalog()
             name = sp.name,
             icon = COMPARE_TEX[sk],
             note = sp.note,
-            craftSummary = string.format("可制 %d 款饰品 · 5切工×2托型", #items),
+            craftSummary = string.format("可制 %d 款饰品 · 5切工×2托型 · 光环/手链", #items),
             unlocked = gotStone,
             total = #items,
             items = items,
@@ -208,6 +254,29 @@ function M.GetStoneCodexCatalog()
                 },
             }
         end
+        -- 雕件题材：每种玉石 4 款
+        local defHueC = sk == "tianhuang" and "juhuang" or (sk == "jixue" and "dahong" or (sk == "hetian" and "biyu" or "green"))
+        for _, did in ipairs(CarveData.ORDER) do
+            local key = string.format("carve:%s:%s", sk, did)
+            local g = codex[key]
+            if g ~= nil then gotStone = gotStone + 1 end
+            items[#items + 1] = {
+                key = sk .. ":carve:" .. did,
+                title = CarveData.DESIGNS[did].name,
+                grade = g,
+                pieceSpec = {
+                    kind = "jade",
+                    stone = sk,
+                    product = "carving",
+                    design = did,
+                    qiaose = 0.7,
+                    hue = defHueC,
+                    zhong = 0.78,
+                    green = 0.80,
+                    grade = g or 3,
+                },
+            }
+        end
         totalAll = totalAll + #items
         gotAll = gotAll + gotStone
         stones[#stones + 1] = {
@@ -216,7 +285,7 @@ function M.GetStoneCodexCatalog()
             name = stDef.name,
             icon = COMPARE_TEX[sk],
             note = stDef.note,
-            craftSummary = string.format("可雕 %d 款器型", #items),
+            craftSummary = string.format("可制 %d 款器型 · 含 %d 款俏雕", #items, #CarveData.ORDER),
             unlocked = gotStone,
             total = #items,
             items = items,
@@ -281,6 +350,53 @@ end
 -- 客户委托（3 笔长期订单，随声望提升档位）
 -- ---------------------------------------------------------------------------
 local CLIENT_POOL = { "街口银楼", "南市玉器行", "林家绣楼", "沈氏婚庆", "茶馆古玩客", "城东藏家" }
+-- 高级定制（声望 40 起）：多石作品，酬金高、声望加成大
+local VIP_POOL = { "沈氏婚庆", "城东藏家", "周家二小姐", "外滩洋行" }
+
+local function buildCustomOrder(seed, fame, rng)
+    local client = VIP_POOL[floor(rng() * #VIP_POOL) + 1]
+    local minG = fame >= 120 and 3 or 2
+    local gWord = minG >= 3 and "珍品" or "良品"
+    if rng() < 0.55 then
+        local pool = fame >= 80 and { "ruby", "sapphire", "emerald", "diamond" } or { "amethyst", "aquamarine", "sapphire", "emerald" }
+        local spk = pool[floor(rng() * #pool) + 1]
+        local sp = Species.SPECIES[spk]
+        local mount = rng() < 0.7 and "ring" or "pendant"
+        local metal = (spk == "diamond") and "platinum" or ((spk == "amethyst" or spk == "aquamarine") and "silver" or "gold")
+        local metalW = metal == "silver" and "银" or (metal == "platinum" and "铂" or "金")
+        local reward = floor((sp.price * 2.55 * (minG >= 3 and 1.65 or 1.25) * 1.45 + 20 * MultiData.UnitValue("diamond")) / 50) * 50
+        return {
+            id = "ord_" .. tostring(seed),
+            client = client,
+            title = "定制·" .. gWord .. (spk == "diamond" and "光环" or "钻围") .. sp.name .. metalW .. (mount == "ring" and "戒" or "坠"),
+            kind = "gem",
+            species = spk,
+            mount = mount,
+            metal = metal,
+            halo = "diamond",
+            custom = true,
+            minGrade = minG,
+            reward = max(2400, reward),
+            fame = minG * 8 + 12,
+        }
+    end
+    local pool = fame >= 80 and { "diamond", "ruby", "sapphire", "emerald" } or { "diamond", "sapphire", "amethyst", "aquamarine" }
+    local mel = pool[floor(rng() * #pool) + 1]
+    local word = mel == "diamond" and "满钻" or (MultiData.SHORT[mel] .. "排")
+    local reward = floor((MultiData.UnitValue(mel) * MultiData.TENNIS.n * 1.4 + 1100 + (minG >= 3 and 900 or 0)) / 50) * 50
+    return {
+        id = "ord_" .. tostring(seed),
+        client = client,
+        title = "定制·" .. gWord .. word .. "网球手链",
+        kind = "multi",
+        product = "tennis",
+        melee = mel,
+        custom = true,
+        minGrade = minG,
+        reward = max(1800, reward),
+        fame = minG * 8 + 12,
+    }
+end
 
 local function buildOrder(seed, fame, forceFirst)
     if forceFirst then
@@ -300,6 +416,9 @@ local function buildOrder(seed, fame, forceFirst)
     end
     local rng = Judge.Rng((seed * 73 + 17) & 0xFFFFFFFF)
     local client = CLIENT_POOL[floor(rng() * #CLIENT_POOL) + 1]
+    if fame >= 40 and rng() < 0.3 then
+        return buildCustomOrder(seed, fame, rng)
+    end
     if rng() < 0.48 then
         local stones = fame >= 40 and { "jade", "tianhuang", "jixue", "hetian" } or { "jade", "hetian", "tianhuang" }
         local stone = stones[floor(rng() * #stones) + 1]
@@ -381,6 +500,11 @@ function M.PieceMatchesOrder(piece, ord)
     if not piece or not ord or piece.master then return false end
     if (piece.grade or 0) < (ord.minGrade or 2) then return false end
     if piece.kind ~= ord.kind then return false end
+    if ord.kind == "multi" then
+        if (piece.product or "tennis") ~= (ord.product or "tennis") then return false end
+        if ord.melee and (piece.species ~= ord.melee or (piece.nSpecies or 1) > 1) then return false end
+        return true
+    end
     if ord.kind == "jade" then
         if ord.stone and (piece.stone or "jade") ~= ord.stone then return false end
         return (piece.product or "buckle") == ord.product
@@ -389,6 +513,7 @@ function M.PieceMatchesOrder(piece, ord)
         if ord.cut and (piece.cut or "round") ~= ord.cut then return false end
         if ord.mount and piece.mount ~= ord.mount then return false end
         if ord.metal and piece.metal ~= ord.metal then return false end
+        if ord.halo and (type(piece.halo) ~= "table" or piece.halo.dom ~= ord.halo or (piece.halo.nSpecies or 1) > 1) then return false end
         return true
     end
 end
@@ -469,11 +594,25 @@ end
 
 local function pieceSpecSnapshot(piece)
     if not piece then return nil end
+    if piece.kind == "multi" then
+        return {
+            kind = "multi",
+            product = piece.product or "tennis",
+            species = piece.species or "diamond",
+            metal = piece.metal or "gold",
+            seats = piece.seats,
+            n = piece.n,
+            word = piece.word,
+            grade = piece.grade or 3,
+        }
+    end
     if piece.kind == "jade" then
         return {
             kind = "jade",
             stone = piece.stone or "jade",
             product = piece.product or "buckle",
+            design = piece.design,
+            qiaose = piece.qiaose,
             hue = piece.hue or "green",
             zhong = piece.zhong or 0.7,
             green = piece.green or 0.75,
@@ -492,6 +631,7 @@ local function pieceSpecSnapshot(piece)
         phenom = piece.phenom or piece.rare,
         grade = piece.grade or 3,
         unique = piece.unique,
+        halo = type(piece.halo) == "table" and { seats = piece.halo.seats, word = piece.halo.word } or nil,
     }
 end
 
@@ -833,6 +973,10 @@ function M.HaggleAction(buyerId, action)
         if p.rare == "galaxy" then extra = extra + 0.08 end
         if (p.grade or 0) >= 4 then extra = extra + 0.08 end
         if (p.zhong or 0) >= 0.72 then extra = extra + 0.06 end
+        -- 新作品的工艺看点：俏色天成的雕件、精镶的光环 / 手链
+        if (p.qiaose or 0) >= 0.72 then extra = extra + 0.06 end
+        if type(p.halo) == "table" and (p.halo.craft or 0) >= 0.92 then extra = extra + 0.05 end
+        if p.kind == "multi" and (p.craft or 0) >= 0.92 then extra = extra + 0.05 end
         local cutKey = p.kind == "jade" and "jade" or (p.cut or "round")
         local mInfo = Config.CutMasteryInfo(Store.state, cutKey)
         local mBonus = min(0.08, (mInfo and mInfo.masteryLv or 0) * 0.015)

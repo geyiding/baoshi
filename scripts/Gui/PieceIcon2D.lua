@@ -3,6 +3,8 @@ local Draw = require("Gui/Draw")
 local Species = require("Data/Species")
 local JadeData = require("Data/JadeData")
 local Judge = require("Core/Judge")
+local CarveData = require("Data/CarveData")
+local MultiData = require("Data/MultiData")
 
 local M = {}
 
@@ -81,7 +83,84 @@ local function jadeColor(piece, locked)
     return nvgRGBA(to255(r), to255(g), to255(b), 250)
 end
 
+-- 雕件矢量图标：题材外形填玉色，要绿处上色、要白处留白，细刻线压暗
+local function drawLoops(vg, loops, cx, cy, k, mirror, step)
+    step = step or 1
+    local sx = mirror and -k or k
+    for _, L in ipairs(loops) do
+        nvgBeginPath(vg)
+        local first = true
+        for i = 1, #L - 1, 2 * step do
+            local px, py = cx + L[i] * sx, cy - L[i + 1] * k
+            if first then nvgMoveTo(vg, px, py); first = false else nvgLineTo(vg, px, py) end
+        end
+        nvgClosePath(vg)
+    end
+end
+
+local function drawCarvingIcon(vg, piece, cx, cy, boxH, locked, jTint)
+    local id = piece.design or "leaf"
+    local k = boxH / 1.9
+    local mirror = piece.place and piece.place.mirror
+    local hd = JadeData.HUES[piece.hue or "green"] or JadeData.HUES.green
+    local q = tonumber(piece.qiaose) or 0.5
+    local outline = CarveData.OutlineLoops(id)
+    drawLoops(vg, outline, cx, cy, k, mirror)
+    nvgFillColor(vg, locked and nvgRGBA(72, 76, 82, 160) or makeTint({ 0.90, 0.92, 0.88 }, 0.96))
+    nvgFill(vg)
+    if not locked then
+        drawLoops(vg, CarveData.RegionLoops(id, 1), cx, cy, k, mirror)
+        nvgFillColor(vg, makeTint(hd.col, 0.45 + 0.5 * q, 0.06))
+        nvgFill(vg)
+        drawLoops(vg, CarveData.RegionLoops(id, 2), cx, cy, k, mirror)
+        nvgFillColor(vg, nvgRGBA(246, 246, 238, 210))
+        nvgFill(vg)
+        drawLoops(vg, CarveData.InkLoops(id), cx, cy, k, mirror, 2)
+        nvgStrokeColor(vg, nvgRGBA(30, 44, 34, 70))
+        nvgStrokeWidth(vg, 0.8)
+        nvgStroke(vg)
+    end
+    drawLoops(vg, outline, cx, cy, k, mirror)
+    nvgStrokeColor(vg, locked and nvgRGBA(110, 112, 118, 160) or nvgRGBA(36, 52, 40, 150))
+    nvgStrokeWidth(vg, 1.0)
+    nvgStroke(vg)
+end
+
 -- 绘制单件成品 2D 复合图标
+local function meleeColor(sp, locked)
+    if locked then return nvgRGBA(86, 90, 98, 150) end
+    if sp == "diamond" or not sp then return nvgRGBA(246, 250, 255, 255) end
+    local t = (Species.SPECIES[sp] or Species.SPECIES.diamond).tint
+    return nvgRGBA(to255(t[1] * 1.15), to255(t[2] * 1.15), to255(t[3] * 1.15), 255)
+end
+
+-- 一圈配石小点（光环 / 手链共用）：先描金框，再点石
+local function drawMeleeRing(vg, seatsStr, cx, cy, rx, ry, dotR, maxDots, mTint, locked)
+    local seats, n = MultiData.DecodeSeats(seatsStr)
+    if n <= 0 then return end
+    local m = math.min(n, maxDots)
+    nvgBeginPath(vg)
+    nvgEllipse(vg, cx, cy, rx, ry)
+    nvgStrokeColor(vg, mTint)
+    nvgStrokeWidth(vg, dotR * 1.9)
+    nvgStroke(vg)
+    for i = 1, m do
+        local a = (i - 0.5) / m * PI * 2 - PI * 0.5
+        local sp = seats[floor((i - 1) * n / m) + 1]
+        local x, y = cx + cos(a) * rx, cy + sin(a) * ry
+        nvgBeginPath(vg)
+        nvgCircle(vg, x, y, dotR)
+        nvgFillColor(vg, meleeColor(sp, locked))
+        nvgFill(vg)
+        if not locked then
+            nvgBeginPath(vg)
+            nvgCircle(vg, x - dotR * 0.3, y - dotR * 0.3, dotR * 0.35)
+            nvgFillColor(vg, nvgRGBA(255, 255, 255, 170))
+            nvgFill(vg)
+        end
+    end
+end
+
 function M.Draw(vg, piece, cx, cy, boxW, boxH, opts)
     if not vg or not piece then return end
     opts = opts or {}
@@ -100,12 +179,22 @@ function M.Draw(vg, piece, cx, cy, boxW, boxH, opts)
         nvgFill(vg)
     end
 
+    if piece.kind == "multi" then
+        -- 网球手链：斜看的一圈链节
+        local mT = metalColor(piece.metal or "gold", locked)
+        drawMeleeRing(vg, piece.seats, cx, cy + sz * 0.02, sz * 0.36, sz * 0.27, max(1.6, sz * 0.032), 28, mT, locked)
+        return
+    end
+
     if piece.kind == "jade" then
         local prod = piece.product or "buckle"
         local spr = JADE_SPRITES[prod] or JADE_SPRITES.buckle
         local jTint = jadeColor(piece, locked)
 
-        if prod == "buckle" or prod == "plaque" then
+        if prod == "carving" then
+            Draw.ImageBox(vg, "Textures/Cabinet/silk_cord.png", cx, cy - sz * 0.30, sz * 0.40, sz * 0.46, 0, locked and 0.35 or 0.96, locked and nvgRGBA(88, 72, 74, 140) or nil)
+            drawCarvingIcon(vg, piece, cx, cy + sz * 0.07, sz * 0.80, locked, jTint)
+        elseif prod == "buckle" or prod == "plaque" then
             -- 先绘背面微露朱红挂绳，再叠前方玉牌/平安扣
             Draw.ImageBox(vg, "Textures/Cabinet/silk_cord.png", cx, cy - sz * 0.24, sz * 0.44, sz * 0.50, 0, locked and 0.35 or 0.96, locked and nvgRGBA(88, 72, 74, 140) or nil)
             local py = cy + sz * 0.08
@@ -142,12 +231,14 @@ function M.Draw(vg, piece, cx, cy, boxW, boxH, opts)
     local gTint = gemColor(piece, locked)
 
     local gcx, gcy, gsz = cx, cy, sz * 0.34
+    local halo = type(piece.halo) == "table" and piece.halo.seats
     if mount == "pendant" then
         Draw.ImageBox(vg, "Textures/Cabinet/pendant_frame.png", cx, cy, sz * 0.82, sz * 0.82, 0, alpha, mTint)
         local gw = (cutKey == "round" or cutKey == "princess") and sz * 0.34 or sz * 0.30
         local gh = (cutKey == "round" or cutKey == "princess") and sz * 0.34 or sz * 0.40
         gcy = cy + sz * 0.13
         gsz = gw
+        if halo then drawMeleeRing(vg, halo, gcx, gcy, gw * 0.66, gh * 0.66, max(1.3, sz * 0.024), 16, mTint, locked) end
         Draw.ImageBox(vg, cutSpr, gcx, gcy, gw, gh, 0, alpha, gTint)
     else
         Draw.ImageBox(vg, "Textures/Cabinet/ring_band.png", cx, cy + sz * 0.04, sz * 0.82, sz * 0.82, 0, alpha, mTint)
@@ -155,6 +246,7 @@ function M.Draw(vg, piece, cx, cy, boxW, boxH, opts)
         local gh = (cutKey == "round" or cutKey == "princess") and sz * 0.33 or sz * 0.36
         gcy = cy - sz * 0.22
         gsz = gw
+        if halo then drawMeleeRing(vg, halo, gcx, gcy, gw * 0.66, gh * 0.66, max(1.3, sz * 0.024), 16, mTint, locked) end
         Draw.ImageBox(vg, cutSpr, gcx, gcy, gw, gh, 0, alpha, gTint)
     end
 

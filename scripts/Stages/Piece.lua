@@ -1,4 +1,4 @@
--- 成品统一构建与证书文案（宝石戒指/吊坠 + 翡翠手镯/平安扣/蛋面）
+-- 成品统一构建与证书文案（宝石戒指/吊坠（可带光环）+ 网球手链 + 翡翠手镯/平安扣/蛋面/雕件）
 local Config = require("Config")
 local Gfx = require("Core/Gfx")
 local Cuts = require("Data/Cuts")
@@ -6,6 +6,10 @@ local Gem = require("Gem/Gem")
 local Jewelry = require("Metal/Jewelry")
 local JadeData = require("Data/JadeData")
 local JadeMat = require("Jade/JadeMat")
+local CarveMesh = require("Jade/CarveMesh")
+local CarveData = require("Data/CarveData")
+local Multi = require("Metal/Multi")
+local MultiData = require("Data/MultiData")
 local Judge = require("Core/Judge")
 local Species = require("Data/Species")
 
@@ -31,8 +35,13 @@ local function emitTri(cg, p0, n0, p1, n1, p2, n2)
 end
 
 -- 为平安扣/无事牌添加朱红绳结环 + 向上双股挂绳（挂在已立起的 jp.node 局部坐标，+Z 即世界 +Y）
-local function buildSilkCord(parent, offZ)
+local function buildSilkCord(parent, offZ, spec)
     offZ = offZ or 0.0
+    -- spec（雕件）：{ x, z, r } 小绳圈穿过题材顶端的钻孔
+    local cx = spec and spec.x or 0.0
+    local cz = spec and spec.z or (0.65 + offZ)
+    local cr = spec and spec.r or 0.39
+    local sz = spec and (spec.z + spec.r) or (1.01 + offZ)
     local n = parent:CreateChild("SilkCord")
     local cg = n:CreateComponent("CustomGeometry")
     local mat = Gfx.MatPBR({ 0.34, 0.025, 0.03 }, 0.58, 0.0)
@@ -80,21 +89,21 @@ local function buildSilkCord(parent, offZ)
     local loopPts = {}
     for i = 0, 27 do
         local a = (i / 28) * PI * 2
-        loopPts[#loopPts + 1] = Vector3(0, sin(a) * 0.16, 0.65 + offZ + cos(a) * 0.39)
+        loopPts[#loopPts + 1] = Vector3(cx, sin(a) * (spec and cr or 0.16), cz + cos(a) * cr)
     end
     addTube(loopPts, 8, 0.024, true)
 
     local strandA = {
-        Vector3(-0.022, 0.0, 1.01 + offZ),
-        Vector3(0.016, 0.015, 1.18 + offZ),
-        Vector3(-0.024, 0.0, 1.36 + offZ),
-        Vector3(0.010, 0.0, 1.54 + offZ),
+        Vector3(cx - 0.022, 0.0, sz),
+        Vector3(cx + 0.016, 0.015, sz + 0.17),
+        Vector3(cx - 0.024, 0.0, sz + 0.35),
+        Vector3(cx + 0.010, 0.0, sz + 0.53),
     }
     local strandB = {
-        Vector3(0.036, 0.0, 1.01 + offZ),
-        Vector3(0.068, 0.015, 1.18 + offZ),
-        Vector3(0.026, 0.0, 1.36 + offZ),
-        Vector3(0.060, 0.0, 1.54 + offZ),
+        Vector3(cx + 0.036, 0.0, sz),
+        Vector3(cx + 0.068, 0.015, sz + 0.17),
+        Vector3(cx + 0.026, 0.0, sz + 0.35),
+        Vector3(cx + 0.060, 0.0, sz + 0.53),
     }
     addTube(strandA, 7, 0.019, false)
     addTube(strandB, 7, 0.019, false)
@@ -173,34 +182,74 @@ function M.Build(parent, data, opts)
     local holder = (parent or Gfx.scene):CreateChild("PieceHolder")
     local h = { node = holder }
 
-    if data.kind == "jade" then
+    if data.kind == "multi" then
+        -- 网球手链：斜立展示（链面朝相机），一圈配石全部压好珠
+        local lay = Multi.TennisLayout()
+        local seats, nRec = MultiData.DecodeSeats(data.seats)
+        local br = holder:CreateChild("Bracelet")
+        local k = Config.MM * 0.55
+        br.scale = Vector3(k, k, k)
+        br.rotation = Quaternion(-62, 0, 0)
+        br.position = Vector3(0, 0.12, 0)
+        local pave = Multi.CreatePave(br, {
+            kind = "tennis",
+            R = lay.R,
+            n = lay.n,
+            seatR = lay.seatR,
+            metal = data.metal or "gold",
+            seats = MultiData.RemapSeats(seats, nRec, lay.n),
+            envI = opts.envI,
+            cabinet = opts.cabinet,
+            light = opts.light,
+            bounces = 2,
+        })
+        pave:SetAllBeads(1.0)
+        h.pave = pave
+    elseif data.kind == "jade" then
         if not data.J then
             data.J = JadeData.MakeJadeRough(data.seed or 319).J
         end
         local prod = data.product or "buckle"
-        local jp = JadeMat.CreatePiece(holder, data, {
-            kind = prod,
-            toRough = data.toRough,
-            polish = data.polish or 0.96,
-            steps = opts.steps or 18,
-        })
-        local sc = prod == "bangle" and 0.92 or (prod == "cabochon" and 0.95 or (prod == "seal" and 0.94 or (prod == "plaque" and 0.96 or 1.08)))
-        jp.node.scale = Vector3(sc, sc, sc)
-        if prod == "seal" then
-            jp.node.rotation = Quaternion(-90, 16, 0)
-        elseif prod ~= "cabochon" then
-            -- 手镯 / 平安扣 / 无事牌立起展示（局部 +Y 转向 -Z 相机，局部 +Z 朝上 +Y）
-            jp.node.rotation = Quaternion(-90, 0, 0)
+        if prod == "carving" then
+            -- 雕件：按题材目标浮雕重建（成品展示取理想雕面），立起正面朝相机，顶端穿红绳
+            local cv = CarveMesh.CreateCarving(holder, data, {
+                design = data.design or "leaf",
+                place = data.place or CarveData.DefaultPlace(),
+                toRough = CarveMesh.FlipMatrix(data.toRough, data.flip),
+                polish = data.polish or 0.96,
+                steps = opts.steps or 18,
+                ideal = true,
+            })
+            cv.node.scale = Vector3(0.98, 0.98, 0.98)
+            cv.node.rotation = Quaternion(-90, 0, 0)
+            local tx, tz = cv:TopPoint()
+            buildSilkCord(cv.node, 0.0, { x = tx, z = tz - 0.07, r = 0.1 })
+            h.jp = cv
+        else
+            local jp = JadeMat.CreatePiece(holder, data, {
+                kind = prod,
+                toRough = data.toRough,
+                polish = data.polish or 0.96,
+                steps = opts.steps or 18,
+            })
+            local sc = prod == "bangle" and 0.92 or (prod == "cabochon" and 0.95 or (prod == "seal" and 0.94 or (prod == "plaque" and 0.96 or 1.08)))
+            jp.node.scale = Vector3(sc, sc, sc)
+            if prod == "seal" then
+                jp.node.rotation = Quaternion(-90, 16, 0)
+            elseif prod ~= "cabochon" then
+                -- 手镯 / 平安扣 / 无事牌立起展示（局部 +Y 转向 -Z 相机，局部 +Z 朝上 +Y）
+                jp.node.rotation = Quaternion(-90, 0, 0)
+            end
+            if prod == "buckle" then
+                buildSilkCord(jp.node, 0.0)
+            elseif prod == "plaque" then
+                buildSilkCord(jp.node, 0.14)
+            elseif prod == "cabochon" then
+                local _, bezelMat = buildGoldCabochonRing(jp.node, opts)
+                h.metalMat = bezelMat
+            end
+            h.jp = jp
         end
-        if prod == "buckle" then
-            buildSilkCord(jp.node, 0.0)
-        elseif prod == "plaque" then
-            buildSilkCord(jp.node, 0.14)
-        elseif prod == "cabochon" then
-            local _, bezelMat = buildGoldCabochonRing(jp.node, opts)
-            h.metalMat = bezelMat
-        end
-        h.jp = jp
     else
         local cutKey = data.cut or "round"
         local cutDef = Cuts.CUTS[cutKey] or Cuts.CUTS.round
@@ -209,7 +258,9 @@ function M.Build(parent, data, opts)
         if mount == "gem" then mount = "ring" end
         local smm = (mount == "pendant") and 1.35 or 1.85
         if mount == "ring" or mount == "pendant" then
+            local haloLay = (type(data.halo) == "table") and Multi.HaloLayout(planes, smm) or nil
             local jw = Jewelry.Create(holder, {
+                haloOuter = haloLay and haloLay.outer or nil,
                 kind = mount,
                 metal = data.metal or "gold",
                 planes = planes,
@@ -223,6 +274,24 @@ function M.Build(parent, data, opts)
             jw:SetProngs(1.0)
             jw.root.scale = Vector3(Config.MM, Config.MM, Config.MM)
             h.jw = jw
+            if haloLay then
+                local seats, nRec = MultiData.DecodeSeats(data.halo.seats)
+                local pave = Multi.CreatePave(jw.head, {
+                    kind = "halo",
+                    R = haloLay.R,
+                    n = haloLay.n,
+                    seatR = haloLay.seatR,
+                    metal = data.metal or "gold",
+                    seats = MultiData.RemapSeats(seats, nRec, haloLay.n),
+                    posts = (mount == "ring") and { yBand = 8.6 + 1.7 - jw.head.position.y + 0.3, halfW = 1.0 } or nil,
+                    envI = opts.envI,
+                    cabinet = opts.cabinet,
+                    light = opts.light,
+                    bounces = 2,
+                })
+                pave:SetAllBeads(1.0)
+                h.pave = pave
+            end
             local gem = Gem.new(jw.seatNode, {
                 species = data.species or "sapphire",
                 sat = data.sat or 1.0,
@@ -261,12 +330,14 @@ function M.Build(parent, data, opts)
 
     function h:Update(cam)
         if self.gem then self.gem:Update(cam) end
+        if self.pave then self.pave:Update(cam) end
         if self.jp then self.jp:Update(cam) end
     end
 
     function h:SetLight(v)
         if self.gem then self.gem:SetLight(v) end
         if self.jp then self.jp:SetLight(v) end
+        if self.pave then self.pave:SetLight(v) end
         if self.jw and self.jw.SetLight then self.jw:SetLight(v) end
         if self.metalMat then
             self.metalMat:SetShaderParameter("u_params", Variant(Vector4(0.16, opts.envI or 1.45, v or 1.0, opts.cabinet or 0.0)))
@@ -275,6 +346,7 @@ function M.Build(parent, data, opts)
 
     function h:Destroy()
         if self.gem then self.gem:Destroy(); self.gem = nil end
+        if self.pave then self.pave:Destroy(); self.pave = nil end
         if self.jw then self.jw:Destroy(); self.jw = nil end
         if self.jp then self.jp:Destroy(); self.jp = nil end
         if self.node then self.node:Remove(); self.node = nil end
@@ -283,8 +355,44 @@ function M.Build(parent, data, opts)
     return h
 end
 
+local CN_NUM = { "一", "二", "三", "四", "五", "六", "七", "八", "九" }
+local function cnCount(n)
+    if n < 10 then return CN_NUM[n] or tostring(n) end
+    local t, u = floor(n / 10), n % 10
+    return (t == 1 and "" or (CN_NUM[t] or "")) .. "十" .. (u > 0 and CN_NUM[u] or "")
+end
+
+local function meleeFact(seats, n)
+    local ev = MultiData.Evaluate(seats, n)
+    if ev.nSpecies > 1 then return string.format("间色×%d", ev.filled), ev end
+    return string.format("%s×%d", MultiData.SHORT[ev.dom or "diamond"] or "", ev.filled), ev
+end
+
 function M.CertInfo(data, outcome)
     if not data then return nil end
+    if data.kind == "multi" then
+        local seats, n = MultiData.DecodeSeats(data.seats)
+        local mf, ev = meleeFact(seats, n)
+        local g = Judge.GRADES[data.grade or (outcome and outcome.grade) or 2] or Judge.GRADES[2]
+        local mDef = Species.METALS[data.metal or "gold"] or Species.METALS.gold
+        local stoneWord = ev.nSpecies > 1 and "彩宝" or (MultiData.SHORT[ev.dom or "diamond"] or "")
+        return {
+            title = data.name or "网球手链",
+            seal = g.seal,
+            gradeName = g.name,
+            unique = false,
+            originName = data.originName,
+            costPaid = data.costPaid,
+            price = floor(data.price or (outcome and outcome.value) or 0),
+            quote = string.format("%s颗%s一线相连，%s，%s。", cnCount(n), stoneWord, data.word or ev.word, data.craftWord or "细镶"),
+            facts = {
+                { "配石", mf },
+                { "配色", data.word or ev.word },
+                { "镶工", data.craftWord or MultiData.CraftWord(data.craft or 0.8) },
+                { "金料", mDef.name },
+            },
+        }
+    end
     if data.kind == "jade" then
         local stone = data.stone or "jade"
         local out = outcome or Judge.JudgeJade({
@@ -302,6 +410,27 @@ function M.CertInfo(data, outcome)
         })
         local g = Judge.GRADES[data.grade or out.grade] or Judge.GRADES[2]
         local w = out.words or {}
+        if data.product == "carving" then
+            local def = CarveData.DESIGNS[data.design or "leaf"] or CarveData.DESIGNS.leaf
+            local cq = data.carveQ or 0.7
+            return {
+                title = data.name or (JadeData.StoneName(stone) .. def.name),
+                seal = (data.unique or out.unique) and "孤" or g.seal,
+                gradeName = g.name,
+                unique = data.unique or out.unique or false,
+                phenomName = data.phenomName or out.phenomName,
+                originName = data.originName,
+                costPaid = data.costPaid,
+                price = floor(data.price or out.value or 0),
+                quote = out.text or (def.name .. "，" .. (data.qiaoseWord or "色随形走") .. "。"),
+                facts = {
+                    { stone == "jade" and "种水" or "地子", w.zhong or JadeData.ZhongWord(data.zhong or 0.7, stone) },
+                    { "俏色", data.qiaoseWord or w.qiaose or CarveData.QiaoseWord(data.qiaose or 0.4) },
+                    { "雕工", data.carveWord or w.carve or (cq > 0.9 and "精工" or (cq > 0.75 and "细工" or "中工")) },
+                    { "净度", w.clean or (data.cracked and "有裂" or "少棉") },
+                },
+            }
+        end
         return {
             title = data.name or (JadeData.StoneName(stone) .. "成件"),
             seal = (data.unique or out.unique) and "孤" or g.seal,
@@ -338,6 +467,27 @@ function M.CertInfo(data, outcome)
         local g = Judge.GRADES[data.grade or out.grade] or Judge.GRADES[2]
         local w = out.words or {}
         local sp = Species.SPECIES[data.species or "sapphire"]
+        if type(data.halo) == "table" then
+            local seats, n = MultiData.DecodeSeats(data.halo.seats)
+            local mf = meleeFact(seats, n)
+            return {
+                title = data.name or ((sp and sp.name or "") .. "光环戒"),
+                seal = (data.unique or out.unique) and "孤" or g.seal,
+                gradeName = g.name,
+                unique = data.unique or out.unique or false,
+                phenomName = data.phenomName or out.phenomName,
+                originName = data.originName,
+                costPaid = data.costPaid,
+                price = floor(data.price or out.value or 0),
+                quote = string.format("%s居中，%s颗配石围成光环，%s。", sp and sp.name or "主石", cnCount(n), data.halo.pairWord or data.halo.word or "一色满镶"),
+                facts = {
+                    { "色彩", w.color or "鲜明" },
+                    { "重量", string.format("%.2fct", data.carat or 1.2) },
+                    { "配石", mf },
+                    { "镶工", data.halo.craftWord or "细镶" },
+                },
+            }
+        end
         return {
             title = data.name or ((sp and sp.name or "") .. "珠宝"),
             seal = (data.unique or out.unique) and "孤" or g.seal,

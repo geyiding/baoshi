@@ -385,6 +385,8 @@ function M.Create(parent, opts)
 
         -- 瓜子扣 + 极简悬链
         local rTop = M.GirdleRadiusAt(planes, -PI * 0.5) * S
+        -- 光环吊坠：瓜子扣让到光环外沿之上
+        if opts.haloOuter then rTop = max(rTop, opts.haloOuter - 0.6) end
         local bail = root:CreateChild("Bail")
         bail.position = Vector3(0, rTop + 2.2, 0.2)
         bail.rotation = Quaternion(0, 0, 90)

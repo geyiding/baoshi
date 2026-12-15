@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<!-- 开发用：capture 导出的场景里，BLGL 表面着色器（Jade / JadeCarve / Gem / Metal …）按原着色器源码在 WebGL2 里真跑；
+     其余物件用标准材质粗略着色。着色器输出模式强制为「自带中性色调映射 + sRGB」（Metal 无此开关，由这里补色调映射），便于直接看图。 -->
+<html><head><meta charset="utf-8"><style>html,body{margin:0;background:#000}canvas{display:block}</style>
+<script type="importmap">{ "imports": { "three": "./three.module.js" } }</script></head>
+<body><script type="module">
+import * as THREE from 'three';
+const qs = new URLSearchParams(location.search);
+const scene = await (await fetch(qs.get('scene') || 'scene.json')).json();
+const heatOverride = qs.get('heat');
+const W = scene.camera.w, H = scene.camera.h;
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(1); renderer.setSize(W, H);
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.0;
+document.body.appendChild(renderer.domElement);
+const root = new THREE.Scene();
+root.background = new THREE.Color(0x0a0c0b);
+root.add(new THREE.HemisphereLight(0xfff3e0, 0x201510, 1.1));
+const key = new THREE.DirectionalLight(0xfff0dc, 2.2); key.position.set(-4, 7, 5); root.add(key);
+
+const textures = scene.images.map((im) => {
+  const data = new Uint8Array(im.w * im.h * 4);
+  for (let i = 0; i < data.length; i++) data[i] = Math.max(0, Math.min(255, Math.round(im.px[i] * 255)));
+  const t = new THREE.DataTexture(data, im.w, im.h); t.flipY = false; t.needsUpdate = true;
+  t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearFilter; t.generateMipmaps = false;
+  t.wrapS = THREE.ClampToEdgeWrapping; t.wrapT = THREE.ClampToEdgeWrapping;
+  return t;
+});
+const loader = new THREE.TextureLoader();
+const pathTex = {};
+async function loadPath(p) {
+  if (!pathTex[p]) {
+    const t = await loader.loadAsync('/assets/' + p);
+    t.flipY = false; t.colorSpace = THREE.NoColorSpace; t.needsUpdate = true;
+    t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearFilter; t.generateMipmaps = false;
+    t.wrapS = THREE.RepeatWrapping; t.wrapT = THREE.ClampToEdgeWrapping;
+    pathTex[p] = t;
+  }
+  return pathTex[p];
+}
+
+const shaderSrc = {};
+async function blglProgram(path) {
+  if (shaderSrc[path]) return shaderSrc[path];
+  let src = await (await fetch('/assets/' + path)).text();
+  const uniforms = {};
+  src = src.replace(/shader_type[^;]*;/, '').replace(/render_mode[^;]*;/, '');
+  src = src.replace(/uniform\s+sampler2D\s+(\w+)\s*:([^;]*);/g, (m, n, hints) => { uniforms[n] = { type: 'tex', nearest: /filter_nearest/.test(hints) }; return `uniform sampler2D ${n};`; });
+  src = src.replace(/uniform\s+(\w+)\s+(\w+)\s*=\s*([^;]+);/g, (m, t, n, v) => { uniforms[n] = { type: t, def: v }; return `uniform ${t} ${n};`; });
+  src = src.replace(/uniform\s+(\w+)\s+(\w+)\s*;/g, (m, t, n) => { if (!uniforms[n]) uniforms[n] = { type: t }; return m; });
+  src = src.replace(/void vertex\(\)\s*\{[^}]*\}/, '');
+  src = src.replace(/varying\s+(\w+)\s+(\w+)\s*;/g, 'in $1 $2;');
+  src = src.replace('void fragment()', 'void main()');
+  src = src.trimEnd();
+  // Metal 输出线性 HDR：这里补中性色调映射 + sRGB；其余着色器由参数切到自带色调映射
+  const selfTone = /u_params3|u_params2/.test(src) && !/Metal/.test(path);
+  const epi = selfTone ? '    fragColor = vec4(ALBEDO, 1.0);\n}\n' : '    fragColor = vec4(emu_out(ALBEDO), 1.0);\n}\n';
+  src = src.slice(0, -1) + epi;
+  const pre = `precision highp float;
+precision highp int;
+precision highp sampler2D;
+out vec4 fragColor;
+vec3 ALBEDO;
+in vec3 v_wpos; in vec3 v_wn;
+uniform vec3 CAMERA_POSITION_WORLD;
+#define VERTEX v_wpos
+#define NORMAL v_wn
+#define FRONT_FACING gl_FrontFacing
+vec3 emu_out(vec3 c) {
+  c = c * (2.51 * c + 0.03) / (c * (2.43 * c + 0.59) + 0.14);
+  c = clamp(c, 0.0, 1.0);
+  return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c));
+}
+`;
+  const frag = pre + src;
+  const vert = `precision highp float;
+uniform mat4 modelViewMatrix; uniform mat4 projectionMatrix;
+in vec3 position; in vec3 a_lpos; in vec3 a_ln; in vec4 a_col; in vec2 a_uv; in vec3 a_wpos; in vec3 a_wn;
+out vec3 v_pos; out vec3 v_n; out vec4 v_bary_fid; out float v_emask; out vec3 v_wpos; out vec3 v_wn;
+void main() {
+  v_pos = a_lpos; v_n = a_ln; v_bary_fid = vec4(a_col.rgb, a_uv.x); v_emask = a_uv.y; v_wpos = a_wpos; v_wn = a_wn;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+}`;
+  shaderSrc[path] = { frag, vert, uniforms };
+  return shaderSrc[path];
+}
+
+function parseDef(type, def) {
+  const nums = (def.match(/-?[\d.]+(e-?\d+)?/g) || []).map(Number);
+  if (type === 'float') return nums[0];
+  if (type === 'vec2') return new THREE.Vector2(...nums);
+  if (type === 'vec3') return new THREE.Vector3(...nums);
+  if (type === 'vec4') return new THREE.Vector4(...nums);
+  return null;
+}
+
+for (const d of scene.draws) {
+  const n = d.v.length / 3; if (!n) continue;
+  const pos = new Float32Array(d.v.length);
+  for (let i = 0; i < n; i++) { pos[i*3] = d.v[i*3]; pos[i*3+1] = d.v[i*3+1]; pos[i*3+2] = -d.v[i*3+2]; }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  const tech = d.tech || '';
+  const p = d.params || {};
+  const m = tech.match(/^surface:(.*\.shader)$/);
+  if (m && d.lv && d.lv.length === d.v.length) {
+    g.setAttribute('a_lpos', new THREE.BufferAttribute(new Float32Array(d.lv), 3));
+    g.setAttribute('a_ln', new THREE.BufferAttribute(new Float32Array(d.ln), 3));
+    g.setAttribute('a_wpos', new THREE.BufferAttribute(new Float32Array(d.v), 3));
+    g.setAttribute('a_wn', new THREE.BufferAttribute(new Float32Array(d.n.length === d.v.length ? d.n : d.ln), 3));
+    g.setAttribute('a_col', new THREE.BufferAttribute(new Float32Array(d.c && d.c.length === n * 4 ? d.c : new Array(n * 4).fill(0)), 4));
+    g.setAttribute('a_uv', new THREE.BufferAttribute(new Float32Array(d.t && d.t.length === n * 2 ? d.t : new Array(n * 2).fill(0)), 2));
+    const prog = await blglProgram(m[1]);
+    const U = {};
+    for (const [name, info] of Object.entries(prog.uniforms)) {
+      const v = p[name];
+      let val = null;
+      if (info.type === 'tex') {
+        if (v && v.img !== undefined) val = textures[v.img];
+        else if (v && v.path) val = await loadPath(v.path);
+        if (val && name === 'env_atlas') { val.wrapS = THREE.RepeatWrapping; val.needsUpdate = true; }
+        if (val && info.nearest) { val.magFilter = THREE.NearestFilter; val.minFilter = THREE.NearestFilter; val.needsUpdate = true; }
+      } else if (v && v.m4) {
+        val = new THREE.Matrix4().set(...v.m4);
+      } else if (Array.isArray(v)) {
+        val = v.length === 2 ? new THREE.Vector2(...v) : v.length === 3 ? new THREE.Vector3(...v) : new THREE.Vector4(...v);
+      } else if (typeof v === 'number') {
+        val = v;
+      } else if (info.def) {
+        val = parseDef(info.type, info.def);
+      } else if (info.type === 'mat4') {
+        val = new THREE.Matrix4();
+      }
+      U[name] = { value: val };
+    }
+    const isGem = /Gem\.shader$/.test(m[1]);
+    if (!isGem && U.u_params2 && U.u_params2.value) U.u_params2.value.z = 1.0;   // 玉：自带色调映射 + sRGB 输出
+    if (isGem && U.u_params3 && U.u_params3.value) U.u_params3.value.y = 1.0;   // 宝石：同上
+    U.CAMERA_POSITION_WORLD = { value: new THREE.Vector3(...scene.camera.pos) };
+    if (heatOverride !== null && U.u_carve2 && U.u_carve2.value) U.u_carve2.value.z = Number(heatOverride);
+    const side = /Jade/.test(m[1]) ? THREE.DoubleSide : (qs.get('side') === 'back' ? THREE.BackSide : THREE.FrontSide);
+    const mat = new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: prog.vert, fragmentShader: prog.frag, uniforms: U, side, toneMapped: false });
+    const mesh = new THREE.Mesh(g, mat); mesh.frustumCulled = false; root.add(mesh);
+    continue;
+  }
+  if (d.n.length === d.v.length) {
+    const nn = new Float32Array(d.n.length);
+    for (let i = 0; i < n; i++) { nn[i*3] = d.n[i*3]; nn[i*3+1] = d.n[i*3+1]; nn[i*3+2] = -d.n[i*3+2]; }
+    g.setAttribute('normal', new THREE.BufferAttribute(nn, 3));
+  } else g.computeVertexNormals();
+  if (d.t.length === n * 2) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(d.t), 2));
+  let color = new THREE.Color(0.8, 0.8, 0.8), metal = 0, rough = 0.5, opacity = 1;
+  const pick = (k) => p[k] && p[k].length >= 3 ? p[k] : null;
+  const c = pick('MatDiffColor') || pick('u_metal_color') || pick('u_color') || pick('u_base') || pick('u_tint');
+  if (c) { color = new THREE.Color(c[0], c[1], c[2]); if (p.MatDiffColor && p.MatDiffColor[3] < 1) opacity = p.MatDiffColor[3]; }
+  if (/Metal/.test(tech) || p.u_metal_color) { metal = 0.55; rough = 0.32; }
+  if (/Gem/i.test(tech)) {
+    // 宝石只粗看位置与颜色：按吸收系数近似体色
+    const sg = p.u_sigma;
+    color = sg && sg.length >= 3 ? new THREE.Color(Math.exp(-sg[0] * 0.5), Math.exp(-sg[1] * 0.5), Math.exp(-sg[2] * 0.5)) : new THREE.Color(0.75, 0.85, 1.0);
+    metal = 0.2; rough = 0.05; opacity = 0.9;
+  }
+  const useVC = d.c && d.c.length === n * 4;
+  if (useVC) g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(d.c), 4));
+  const unlit = /Unlit/.test(tech);
+  const tex = d.img >= 0 ? textures[d.img] : null;
+  if (tex) tex.colorSpace = THREE.SRGBColorSpace;
+  const alpha = /Alpha/.test(tech) || opacity < 1;
+  const mm = unlit
+    ? new THREE.MeshBasicMaterial({ color, map: tex, vertexColors: useVC, transparent: alpha, opacity, side: THREE.DoubleSide, depthWrite: !alpha })
+    : new THREE.MeshStandardMaterial({ color, map: tex, metalness: metal, roughness: rough, vertexColors: useVC, transparent: alpha, opacity, side: THREE.DoubleSide });
+  const mesh = new THREE.Mesh(g, mm); mesh.frustumCulled = false; root.add(mesh);
+}
+const c = scene.camera;
+const cam = new THREE.PerspectiveCamera(c.fov, W / H, c.near, c.far);
+cam.position.set(c.pos[0], c.pos[1], -c.pos[2]);
+cam.up.set(c.up[0], c.up[1], -c.up[2]);
+cam.lookAt(c.pos[0] + c.fwd[0], c.pos[1] + c.fwd[1], -(c.pos[2] + c.fwd[2]));
+renderer.render(root, cam);
+window.__done = true;
+</script></body></html>

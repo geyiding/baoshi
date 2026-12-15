@@ -15,8 +15,8 @@ local Audio = require("Core/Audio")
 local Store = require("Core/Store")
 
 local STAGE_ORDER = {
-    "home", "cabinet", "workshop", "minemap", "mine", "strip", "plan", "facet", "polish", "setting",
-    "jadecut", "jadeplan", "jadeshape", "reveal", "compare", "market", "public_auction", "codex",
+    "home", "cabinet", "workshop", "minemap", "mine", "strip", "plan", "facet", "polish", "setting", "multiset",
+    "jadecut", "jadeplan", "jadeshape", "jadecarve", "reveal", "compare", "market", "public_auction", "codex",
 }
 local STAGE_MODULES = {
     home = "Stages/Home",
@@ -29,9 +29,11 @@ local STAGE_MODULES = {
     facet = "Stages/Facet",
     polish = "Stages/Polish",
     setting = "Stages/Setting",
+    multiset = "Stages/MultiSet",
     jadecut = "Stages/JadeCut",
     jadeplan = "Stages/JadePlan",
     jadeshape = "Stages/JadeShape",
+    jadecarve = "Stages/JadeCarve",
     reveal = "Stages/Reveal",
     compare = "Stages/Compare",
     market = "Stages/Market",
