@@ -202,9 +202,14 @@ function M.HaloLayout(planes, S, isDouble)
     return { R = R, n = nInner, seatR = seatR, outer = R + seatR * 1.45, rg = rg }
 end
 
+function M.StyleLayout(styleKey)
+    local st = MultiData.StyleDef(styleKey)
+    local R = st.n * st.pitchMM / (2 * PI)
+    return { kind = st.key, R = R, n = st.n, seatR = st.stoneMM * 0.5, ovalZ = st.ovalZ or 1.0 }
+end
+
 function M.TennisLayout()
-    local T = MultiData.TENNIS
-    return { R = T.radiusMM, n = T.n, seatR = T.stoneMM * 0.5 }
+    return M.StyleLayout("tennis")
 end
 
 -- ---------------------------------------------------------------------------
@@ -222,6 +227,8 @@ function M.CreatePave(parent, opts)
         kind = opts.kind or "halo",
         R = opts.R or 5.0,
         R2 = opts.R2 or ((opts.R or 5.0) + (opts.seatR or 0.7) * 2.25),
+        ovalZ = opts.ovalZ or 1.0,
+        accessory = opts.accessory,
         double = opts.double == true,
         n = opts.n or 16,
         nInner = opts.nInner or floor((opts.n or 16) / 2),
@@ -268,7 +275,7 @@ end
 function Pave:SeatLocal(i)
     local a = self:Angle(i)
     local rad = (self.double and i > self.nInner) and self.R2 or self.R
-    return Vector3(rad * cos(a), 0, rad * sin(a))
+    return Vector3(rad * cos(a), 0, rad * (self.ovalZ or 1.0) * sin(a))
 end
 
 function Pave:SeatWorld(i)
@@ -331,16 +338,63 @@ function Pave:_buildFrame(posts)
                 addTube(cg, mid, bot, s * 0.30, 8)
             end
         end
+    elseif self.kind == "beads" then
+        -- 古法手串：双股金丝串环 + 莲花珠托底座 + 辅料鎏金隔珠 / 南洋异形珠
+        local oz = self.ovalZ or 1.0
+        local segU = max(48, n * 4)
+        for j = 0, segU - 1 do
+            local a0 = (j / segU) * PI * 2
+            local a1 = ((j + 1) / segU) * PI * 2
+            local p0 = Vector3(R * cos(a0), -s * 0.10, R * oz * sin(a0))
+            local p1 = Vector3(R * cos(a1), -s * 0.10, R * oz * sin(a1))
+            addTube(cg, p0, p1, s * 0.20, 6)
+        end
+        for i = 1, n do
+            local a = self:Angle(i)
+            local c = self:SeatLocal(i)
+            local tdir = Vector3(-sin(a), 0, oz * cos(a)):Normalized()
+            addTube(cg, c - tdir * (s * 0.88), c - tdir * (s * 0.64), s * 0.42, 8)
+            addTube(cg, c + tdir * (s * 0.64), c + tdir * (s * 0.88), s * 0.42, 8)
+            addSphere(cg, Vector3(c.x, -s * 0.56, c.z), s * 0.46, 8, 5)
+            -- 节间金属隔珠（鎏金隔珠加倍厚实花轮）
+            local aMid = a + PI / n
+            local pm = Vector3(R * cos(aMid), 0, R * oz * sin(aMid))
+            local tm = Vector3(-sin(aMid), 0, oz * cos(aMid)):Normalized()
+            if self.accessory == "gold_spacer" then
+                addTube(cg, pm - tm * (s * 0.24), pm + tm * (s * 0.24), s * 0.54, 10)
+                addSphere(cg, pm + Vector3(0, s * 0.42, 0), s * 0.16, 6, 4)
+                addSphere(cg, pm + Vector3(0, -s * 0.42, 0), s * 0.16, 6, 4)
+            else
+                addSphere(cg, pm, s * 0.28, 7, 5)
+            end
+        end
+        if self.accessory == "baroque_pearl" then
+            local pearlNode = self.node:CreateChild("BaroquePearls")
+            local pcg = pearlNode:CreateComponent("CustomGeometry")
+            local pMat = Gfx.MatPBR({ 0.97, 0.94, 0.89 }, 0.14, 0.08)
+            pcg:SetNumGeometries(1)
+            pcg:BeginGeometry(0, TRIANGLE_LIST)
+            for _, idx in ipairs({ 2, 6, 10, 14 }) do
+                local aMid = self:Angle(idx) + PI / n
+                local pm = Vector3(R * cos(aMid), 0.14 * s, R * oz * sin(aMid))
+                addSphere(pcg, pm, s * 0.58, 10, 8)
+            end
+            pcg:Commit()
+            pcg:SetMaterial(pMat)
+        end
     else
-        -- 网球手链：方杯链节（四壁）+ 节间铰链
+        -- 网球手链 / 星轨颈链：方杯链节（四壁）+ 节间铰链 + 辅料星纹扣/隔珠
+        local oz = self.ovalZ or 1.0
+        local isChoker = (self.kind == "choker")
         local h0, h1 = -s * 0.95, -s * 0.02
-        local w = s * 1.12
         for i = 1, n do
             local a = self:Angle(i)
             ---@type Vector3
             local c = self:SeatLocal(i)
-            local rdir = Vector3(cos(a), 0, sin(a))
-            local tdir = Vector3(-sin(a), 0, cos(a))
+            local focusScale = isChoker and (1.0 + 0.18 * max(0, -sin(a))) or 1.0
+            local w = s * 1.12 * focusScale
+            local rdir = Vector3(cos(a), 0, sin(a)):Normalized()
+            local tdir = Vector3(-sin(a), 0, cos(a) * oz):Normalized()
             local cs = {
                 c + rdir * w + tdir * w, c - rdir * w + tdir * w,
                 c - rdir * w - tdir * w, c + rdir * w - tdir * w,
@@ -355,19 +409,52 @@ function Pave:_buildFrame(posts)
                 local qa, qb = Vector3(p.x, h1, p.z), Vector3(q.x, h1, q.z)
                 quad(cg, pa, pb, qb, qa, nk)
                 quad(cg, pa, qa, qb, pb, -nk)
-                -- 杯口包边
                 addTube(cg, qa, qb, s * 0.12, 5)
             end
-            -- 杯底
             local cb = {}
             for k = 1, 4 do cb[k] = Vector3(cs[k].x, h0, cs[k].z) end
             quad(cg, cb[1], cb[2], cb[3], cb[4], Vector3(0, -1, 0))
-            -- 铰链：连到下一节
             local a2 = self:Angle((i % n) + 1)
-            local c2 = Vector3(self.R * cos(a2), 0, self.R * sin(a2))
+            local c2 = self:SeatLocal((i % n) + 1)
+            local tdir2 = Vector3(-sin(a2), 0, cos(a2) * oz):Normalized()
+            local w2 = s * 1.12 * (isChoker and (1.0 + 0.18 * max(0, -sin(a2))) or 1.0)
             local m1 = c + tdir * w
-            local m2 = c2 - Vector3(-sin(a2), 0, cos(a2)) * w
-            addTube(cg, Vector3(m1.x, h0 * 0.6, m1.z), Vector3(m2.x, h0 * 0.6, m2.z), s * 0.2, 6)
+            local m2 = c2 - tdir2 * w2
+            addTube(cg, Vector3(m1.x, h0 * 0.6, m1.z), Vector3(m2.x, h0 * 0.6, m2.z), s * (isChoker and 0.24 or 0.2), 6)
+            if self.accessory == "gold_spacer" and (i % 4 == 0) then
+                addSphere(cg, Vector3((m1.x + m2.x) * 0.5, h0 * 0.45, (m1.z + m2.z) * 0.5), s * 0.34, 7, 5)
+            end
+        end
+        if isChoker then
+            -- 星轨颈链底部锁骨吊环
+            local claspPos = Vector3(0, h0 * 0.5, -R * oz - s * 1.3)
+            addSphere(cg, claspPos, s * 0.55, 10, 6)
+        end
+        if self.accessory == "meteor_clasp" then
+            local claspNode = self.node:CreateChild("MeteorClasp")
+            local mcg = claspNode:CreateComponent("CustomGeometry")
+            local mMat = Gfx.MatMetal({ 0.44, 0.52, 0.64 }, 0.18, { envI = self.envI, cabinet = self.cabinet, light = self.light })
+            local cz = -R * oz - (isChoker and s * 1.35 or s * 1.45)
+            mcg:SetNumGeometries(1)
+            mcg:BeginGeometry(0, TRIANGLE_LIST)
+            local cp = Vector3(0, 0, cz)
+            addSphere(mcg, cp, s * 0.95, 12, 8)
+            for k = 0, 5 do
+                local ang = k / 6 * PI * 2
+                addTube(mcg, cp, cp + Vector3(cos(ang) * s * 1.25, 0.18 * s, sin(ang) * s * 1.25), s * 0.18, 6)
+            end
+            mcg:Commit()
+            mcg:SetMaterial(mMat)
+        end
+        if self.accessory == "baroque_pearl" and isChoker then
+            local pearlNode = self.node:CreateChild("BaroquePearls")
+            local pcg = pearlNode:CreateComponent("CustomGeometry")
+            local pMat = Gfx.MatPBR({ 0.97, 0.94, 0.89 }, 0.14, 0.08)
+            pcg:SetNumGeometries(1)
+            pcg:BeginGeometry(0, TRIANGLE_LIST)
+            addSphere(pcg, Vector3(0, -0.1 * s, -R * oz - s * 1.85), s * 1.05, 12, 8)
+            pcg:Commit()
+            pcg:SetMaterial(pMat)
         end
     end
     cg:Commit()
@@ -414,14 +501,29 @@ function Pave:_grains()
                 end
             end
         end
-    else
+    elseif self.kind == "beads" then
+        local oz = self.ovalZ or 1.0
         for i = 1, n do
             local t = min(1.0, self.prog[i] or 0)
             if t > 0.02 then
                 local a = self:Angle(i)
                 local c = self:SeatLocal(i)
-                local rdir = Vector3(cos(a), 0, sin(a))
-                local tdir = Vector3(-sin(a), 0, cos(a))
+                local tdir = Vector3(-sin(a), 0, cos(a) * oz):Normalized()
+                for _, sg in ipairs({ -1, 1 }) do
+                    local p = c + tdir * (s * 0.68 * sg)
+                    out[#out + 1] = { x = p.x, z = p.z, t = t }
+                end
+            end
+        end
+    else
+        local oz = self.ovalZ or 1.0
+        for i = 1, n do
+            local t = min(1.0, self.prog[i] or 0)
+            if t > 0.02 then
+                local a = self:Angle(i)
+                local c = self:SeatLocal(i)
+                local rdir = Vector3(cos(a), 0, sin(a)):Normalized()
+                local tdir = Vector3(-sin(a), 0, cos(a) * oz):Normalized()
                 for _, sg in ipairs({ { 1, 1 }, { -1, 1 }, { -1, -1 }, { 1, -1 } }) do
                     local p = c + rdir * (s * 0.84 * sg[1]) + tdir * (s * 0.84 * sg[2])
                     out[#out + 1] = { x = p.x, z = p.z, t = t }

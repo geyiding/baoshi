@@ -27,7 +27,7 @@ local min, max, floor, sin, cos, abs, sqrt, PI =
 ---@type table|nil
 local S = nil
 ---@type table|nil
-local page, doneBtn, bagBtn, diveBtn
+local page, doneBtn, bagBtn
 
 local function emitGemSparks(pos, n, rgb, opts)
     if not S or not S.gemSparks then return end
@@ -95,23 +95,7 @@ local function refreshMineButtons()
         bagBtn:SetText(string.format("矿囊 %d/%d", floor(used), floor(total)))
     end
     if doneBtn then
-        doneBtn:SetDisabled(#haul == 0)
-    end
-    if diveBtn then
-        local nextFloor = S.floor + 1
-        local remHits = max(1, 5 - floor(S.floorHits or 0))
-        local canDive = S.crackFound or S.floorCollected >= 1 or S.floorHits >= 5
-        local hasStam = S.crackFound or S.stamina >= 2
-        if S.crackFound then
-            diveBtn:SetText(string.format("免费潜%d层", floor(nextFloor)))
-        elseif not canDive then
-            diveBtn:SetText(string.format("挖%d镐可潜", remHits))
-        elseif hasStam then
-            diveBtn:SetText(string.format("潜%d层(-2体)", floor(nextFloor)))
-        else
-            diveBtn:SetText(string.format("缺体潜%d层", floor(nextFloor)))
-        end
-        diveBtn:SetDisabled((not canDive) or (not hasStam) or S.collapsing or S.overlay:IsTransitioning())
+        doneBtn:SetDisabled(#haul == 0 and (S.artifactsFound or 0) == 0 and S.stamina > 0)
     end
 end
 
@@ -296,30 +280,7 @@ end
 
 local buildFloor
 
-local function descendNextFloor(free)
-    if not S or S.collapsing or S.overlay:IsTransitioning() then return end
-    if not free then
-        if S.stamina < 2 then
-            S.hintMain = "体力不足"
-            S.hintWarn = true
-            return
-        end
-        S.stamina = S.stamina - 2
-    end
-    local nextFloor = S.floor + 1
-    local nextSt = MineData.GetStratum(nextFloor, S.districtId)
-    Audio.Play("whoosh", 0.85)
-    Audio.Play("crumble", 0.5)
-    S.overlay:StartDescent(nextFloor, nextSt.name, function()
-        if not S then return end
-        S.floor = nextFloor
-        if Store.state.stats then
-            Store.state.stats.deepestFloor = max(Store.state.stats.deepestFloor or 1, nextFloor)
-            Store.MarkDirty()
-        end
-        buildFloor(nextFloor)
-    end)
-    refreshMineButtons()
+local function descendNextFloor(_)
 end
 
 local function collectSpecial(sp)
@@ -391,14 +352,21 @@ local function collectSpecial(sp)
         S.overlay:SpawnFloat(sp.pos, string.format("+%d 金", floor(bonusGold)), C.gold, 1.1)
         refreshExposures(true)
         enqueueRoughs({ r1, r2 }, 1, nil, sp.pos)
-    elseif sp.kind == "crack" then
-        S.crackFound = true
+    elseif sp.kind == "artifact" and sp.findDef then
+        local def = sp.findDef
+        if def.cat == "curio" then
+            Store.AddCurio(def.id, 1)
+        else
+            Store.AddAccessory(def.id, 1)
+        end
+        S.artifactsFound = (S.artifactsFound or 0) + 1
+        Store.Flush()
+        Audio.Play("reveal", 0.95)
         Audio.Play("sparkle", 0.95)
-        Audio.Play("reveal", 0.85)
-        emitGemSparks(sp.pos, 22, sp.glowRgb, { speed = 3.0, up = 0.7, life = 0.8 })
-        if S.lightFx then S.lightFx:Burst(sp.pos, sp.glowRgb, false) end
-        S.overlay:SpawnDiveFly(sp.pos, sp.glowRgb)
-        S.overlay:TriggerBanner("通", "发现深层暗道", "可随时免费下潜", sp.glowRgb, false)
+        emitGemSparks(sp.pos, 26, sp.glowRgb, { speed = 3.2, up = 0.8, life = 0.85 })
+        if S.lightFx then S.lightFx:Burst(sp.pos, sp.glowRgb, true) end
+        S.overlay:SpawnFloat(sp.pos, "+" .. def.name, C.gold, 1.05)
+        S.overlay:TriggerBanner("奇", def.name, def.effectShort or "", sp.glowRgb, false)
     end
     refreshMineButtons()
 end
@@ -578,10 +546,11 @@ function M.Build()
     bagBtn = Kit.Btn {
         text = "矿囊 0/16",
         variant = "gold",
-        width = 92,
+        flexGrow = 1,
+        flexBasis = 0,
         height = 46,
         paddingHorizontal = 4,
-        fontSize = 12,
+        fontSize = 12.5,
         onClick = function()
             Backpack.Open({
                 mode = "mine",
@@ -590,24 +559,11 @@ function M.Build()
         end,
     }
 
-    diveBtn = Kit.Btn {
-        text = "下潜2层",
-        variant = "jade",
-        flexGrow = 1,
-        flexBasis = 0,
-        height = 46,
-        paddingHorizontal = 4,
-        fontSize = 13,
-        disabled = true,
-        onClick = function()
-            descendNextFloor(S and S.crackFound)
-        end,
-    }
-
     doneBtn = Kit.Btn {
         text = "收工入仓",
         variant = "primary",
-        width = 102,
+        flexGrow = 1.2,
+        flexBasis = 0,
         height = 46,
         paddingHorizontal = 4,
         fontSize = 13,
@@ -628,9 +584,7 @@ function M.Build()
 
             local pw = min(w - 28, 266)
             Draw.PlaqueBox(vg, w * 0.5 - pw * 0.5, 54, pw, 66, 10)
-            local stName = S.stratum and S.stratum.name or "浅岩砾层"
-            local distTag = (S.district and S.district.id ~= "local_pit") and (S.district.name .. " · ") or ""
-            local titleStr = string.format("%s第%d层 · %s", distTag, floor(S.floor), stName)
+            local titleStr = (S.stratum and S.stratum.name) or "本地老坑 · 采石矿壁"
             local hasStab = (S.stratum and (S.stratum.stabDrain or 0) > 0)
             if hasStab then
                 Draw.TextFit(vg, w * 0.5 - pw * 0.5 + 14, 70, titleStr, pw - 92, 13, C.paper, "l", "m", "serif", "bold", 0.6)
@@ -777,8 +731,8 @@ function M.Build()
                 right = 16,
                 bottom = 24,
                 flexDirection = "row",
-                gap = 6,
-                children = { bagBtn, diveBtn, doneBtn },
+                gap = 8,
+                children = { bagBtn, doneBtn },
             },
         },
     }
@@ -815,6 +769,7 @@ function M.Enter(data)
         floorCollected = 0,
         crackFound = false,
         geodesOpened = 0,
+        artifactsFound = 0,
         goldEarned = 0,
         collapsing = false,
         collapseTimer = 0,

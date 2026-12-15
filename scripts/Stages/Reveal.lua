@@ -20,9 +20,23 @@ local min, max, floor = math.min, math.max, math.floor
 ---@type table|nil
 local S = nil
 ---@type table|nil
-local page, sellBtn, collectBtn, vipBtn, nameBtn, actionRow, prevPieceBtn, nextPieceBtn, navRow
+local page, sellBtn, collectBtn, vipBtn, nameBtn, lightBtn, actionRow, prevPieceBtn, nextPieceBtn, navRow
 ---@type table|nil
 local nameMask, nameInput
+
+local LIGHT_MODES = {
+    { label = "暖光", bg = { 0.043, 0.035, 0.031 }, keyCol = { 1.0, 0.95, 0.86 }, keyMul = 1.00, rimMul = 1.00, pieceLight = 1.00 },
+    { label = "冷光", bg = { 0.028, 0.036, 0.048 }, keyCol = { 0.86, 0.94, 1.00 }, keyMul = 1.12, rimMul = 1.15, pieceLight = 1.08 },
+    { label = "暗室", bg = { 0.010, 0.010, 0.014 }, keyCol = { 1.0, 0.88, 0.68 }, keyMul = 0.62, rimMul = 1.35, pieceLight = 0.82 },
+}
+
+local function applyLightMode()
+    if not S then return end
+    local lm = LIGHT_MODES[S.lightIdx or 1] or LIGHT_MODES[1]
+    Gfx.SetBgColor(lm.bg[1], lm.bg[2], lm.bg[3])
+    if Gfx.keyLight then Gfx.keyLight.color = Color(lm.keyCol[1], lm.keyCol[2], lm.keyCol[3]) end
+    if lightBtn then lightBtn:SetText(lm.label) end
+end
 
 local function splitQuote(txt, maxChars)
     if not txt or txt == "" then return {} end
@@ -53,6 +67,9 @@ local function refreshPieceButtons()
     if nameBtn then
         nameBtn:SetVisible(isTop)
         nameBtn:SetStyle({ top = multi and 100 or 56 })
+    end
+    if lightBtn then
+        lightBtn:SetStyle({ top = multi and 100 or 56 })
     end
 end
 
@@ -198,6 +215,24 @@ function M.Build()
             if not S or not S.piece or not nameMask then return end
             if nameInput then nameInput:SetText(S.piece.name or "") end
             nameMask:SetVisible(true)
+        end,
+    }
+
+    lightBtn = Kit.Btn {
+        text = "暖光",
+        variant = "secondary",
+        position = "absolute",
+        left = 18,
+        top = 56,
+        width = 64,
+        height = 32,
+        paddingHorizontal = 4,
+        fontSize = 12,
+        onClick = function()
+            if not S then return end
+            S.lightIdx = ((S.lightIdx or 1) % #LIGHT_MODES) + 1
+            Audio.Play("click", 0.65)
+            applyLightMode()
         end,
     }
 
@@ -365,7 +400,7 @@ function M.Build()
         height = "100%",
         visible = false,
         pointerEvents = "box-none",
-        children = { canvas, topbar, navRow, nameBtn, actionRow, nameMask },
+        children = { canvas, topbar, navRow, lightBtn, nameBtn, actionRow, nameMask },
     }
     M.page = page
     return page
@@ -441,7 +476,10 @@ function M.Enter(data)
         t = 0.0,
         stamped = false,
         buttonsShown = false,
+        lightIdx = 1,
     }
+
+    applyLightMode()
 
     local multi = #pieces > 1
     if navRow then navRow:SetVisible(multi) end
@@ -459,12 +497,13 @@ function M.Update(dt)
     S.t = S.t + dt
     local lk = min(1, S.t / 0.72)
     local ease = 1 - (1 - lk) * (1 - lk)
+    local lm = LIGHT_MODES[S.lightIdx or 1] or LIGHT_MODES[1]
     if S.handle then
-        S.handle:SetLight(0.08 + 0.92 * ease)
+        S.handle:SetLight((0.08 + 0.92 * ease) * lm.pieceLight)
         S.handle:Update()
     end
-    if Gfx.keyLight then Gfx.keyLight.brightness = 0.25 + 1.45 * ease end
-    if Gfx.rimLight then Gfx.rimLight.brightness = 0.15 + 0.80 * ease end
+    if Gfx.keyLight then Gfx.keyLight.brightness = (0.25 + 1.45 * ease) * lm.keyMul end
+    if Gfx.rimLight then Gfx.rimLight.brightness = (0.15 + 0.80 * ease) * lm.rimMul end
     if Gfx.cameraNode then
         local c0 = Vector3(0, 1.65, -9.2)
         local c1 = Vector3(0, 1.35, -7.2)
@@ -484,6 +523,7 @@ function M.Update(dt)
 end
 
 function M.Exit()
+    if Gfx.keyLight then Gfx.keyLight.color = Color(1.0, 1.0, 1.0) end
     if nameMask then nameMask:SetVisible(false) end
     if S then
         if S.handle then S.handle:Destroy() end

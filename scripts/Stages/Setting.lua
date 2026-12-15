@@ -36,7 +36,24 @@ local page, choosePanel, setBtn, finishRow, collectBtn, sellBtn, paveBtn, paveRo
 ---@type table|nil
 local tray = nil
 ---@type table<string, table<string, table>>
-local optBtns = { kind = {}, metal = {}, prongs = {}, halo = {} }
+local optBtns = { kind = {}, metal = {}, craft = {}, halo = {} }
+---@type table|nil
+local prongToggleBtn, crownAccBtn
+
+local CRAFT_EXTRA = { plain = 0, twist = 120, filigree = 220 }
+local CRAFT_MUL   = { plain = 1.0, twist = 1.10, filigree = 1.16 }
+local MOUNT_WORDS = { ring = "戒", pendant = "坠", earrings = "耳饰", brooch = "胸针" }
+local CRAFT_WORDS = { plain = "", twist = "扭绳", filigree = "花丝" }
+
+local function crownStock()
+    return (Store.state.accessories and Store.state.accessories.filigree_crown) or 0
+end
+
+local function metalAndCraftCost(opt)
+    local m = Species.METALS[opt.metal] or Species.METALS.gold
+    local c = CRAFT_EXTRA[opt.craft or "plain"] or 0
+    return m.price + c
+end
 
 local BAND_TOP = 8.6 + 1.7
 
@@ -71,6 +88,8 @@ local function rebuildJewelry()
     S.jw = Jewelry.Create(S.piece, {
         kind = o.kind,
         metal = o.metal,
+        craft = o.craft or "plain",
+        accessory = o.accessory,
         planes = S.planes,
         gemScaleMM = S.mm,
         prongs = o.prongs,
@@ -113,14 +132,25 @@ local function refreshOptUI()
             btn:SetStyle({ borderColor = tostring(S.opt[cat]) == tostring(k) and C.gold or C.line2 })
         end
     end
-    local m = Species.METALS[S.opt.metal]
-    setBtn:SetText(string.format("落石入托 (%d金)", m.price))
+    if S.opt.accessory == "filigree_crown" and crownStock() <= 0 then
+        S.opt.accessory = nil
+    end
+    if prongToggleBtn then
+        prongToggleBtn:SetText(S.opt.prongs == 6 and "六爪" or "四爪")
+        prongToggleBtn:SetStyle({ borderColor = (S.opt.prongs == 6) and C.gold or C.line2 })
+    end
+    if crownAccBtn then
+        local n = crownStock()
+        crownAccBtn:SetText(string.format("金花托(%d)", n))
+        crownAccBtn:SetStyle({ borderColor = (S.opt.accessory == "filigree_crown") and C.gold or C.line2 })
+    end
+    setBtn:SetText(string.format("落石入托 (%d金)", metalAndCraftCost(S.opt)))
     local hasDouble = Config.HasAbility(Store.state, "setting")
     local db = optBtns.halo["double"]
     if db then db:SetVisible(hasDouble) end
     local hb = optBtns.halo["true"]
     if hb then
-        hb:SetText(hasDouble and "单层光环" or string.format("光环镶 · 配石%d", MultiData.Total(Store.state)))
+        hb:SetText(hasDouble and "单层光环" or string.format("光环(%d)", MultiData.Total(Store.state)))
     end
 end
 
@@ -171,19 +201,30 @@ local function finishSetting()
         }
         outcome.halo = halo
     end
+    local craftMul = CRAFT_MUL[S.opt.craft or "plain"] or 1.0
+    local usedAcc = nil
+    if S.opt.accessory == "filigree_crown" and crownStock() > 0 then
+        usedAcc = "filigree_crown"
+        Store.state.accessories.filigree_crown = Store.state.accessories.filigree_crown - 1
+        if Store.state.accessories.filigree_crown <= 0 then Store.state.accessories.filigree_crown = nil end
+    end
+    local accMul = usedAcc and 1.18 or 1.0
+    outcome.value = math.floor(((outcome.value or 0) * craftMul * accMul) / 10 + 0.5) * 10
+
     local finalPrice = math.floor((outcome.value or 0) * Config.SaleMultiplier(Store.state) + 0.5)
     outcome.value = finalPrice
     S.outcome = outcome
     local g = Judge.GRADES[outcome.grade] or Judge.GRADES[2]
     local sp = Species.SPECIES[sess.rough.species]
-    local mountWord = S.opt.kind == "ring" and "戒" or "坠"
+    local mountWord = MOUNT_WORDS[S.opt.kind] or "戒"
     local metalWord = S.opt.metal == "gold" and "金" or (S.opt.metal == "rose" and "玫瑰金" or (S.opt.metal == "platinum" and "铂" or "银"))
+    local craftPre = usedAcc and "掐丝" or (CRAFT_WORDS[S.opt.craft or "plain"] or "")
     local phName = outcome.phenomName
     local pieceName
     if phName then
-        pieceName = string.format("%s%s%s%s", phName, sp.name, metalWord, mountWord)
+        pieceName = string.format("%s%s%s%s%s", phName, craftPre, sp.name, metalWord, mountWord)
     else
-        pieceName = string.format("%s%s%s", sp.name, metalWord, mountWord)
+        pieceName = string.format("%s%s%s%s", craftPre, sp.name, metalWord, mountWord)
     end
     if halo then
         local pre = MultiData.HaloPrefix(haloEv, sess.rough.species)
@@ -218,6 +259,8 @@ local function finishSetting()
         price = finalPrice,
         mount = S.opt.kind,
         metal = S.opt.metal,
+        craft = S.opt.craft or "plain",
+        accessory = usedAcc,
         prongs = S.opt.prongs,
         halo = halo,
         name = pieceName,
@@ -238,8 +281,9 @@ end
 
 local function startSetting()
     local m = Species.METALS[S.opt.metal]
-    if not Economy.SpendMoney(m.price, "起版金料：" .. m.name) then
-        Kit.ShowToast("金不够，换个金料", true)
+    local totalCost = metalAndCraftCost(S.opt)
+    if not Economy.SpendMoney(totalCost, "起版金料：" .. m.name) then
+        Kit.ShowToast("金不够，换个金料或素工", true)
         return
     end
     Kit.RefreshChrome()
@@ -363,9 +407,10 @@ function M.Build()
             text = label,
             variant = "secondary",
             flexGrow = 1,
-            height = 38,
-            fontSize = 12.5,
-            paddingHorizontal = 4,
+            flexBasis = 0,
+            height = 34,
+            fontSize = 11.5,
+            paddingHorizontal = 2,
             onClick = function()
                 if not S or S.phase ~= "choose" then return end
                 S.opt[cat] = val
@@ -377,19 +422,56 @@ function M.Build()
         return b
     end
 
+    prongToggleBtn = Kit.Btn {
+        text = "四爪",
+        variant = "secondary",
+        flexGrow = 1,
+        flexBasis = 0,
+        height = 34,
+        fontSize = 11.5,
+        paddingHorizontal = 2,
+        onClick = function()
+            if not S or S.phase ~= "choose" then return end
+            S.opt.prongs = (S.opt.prongs == 6) and 4 or 6
+            rebuildJewelry()
+            refreshOptUI()
+        end,
+    }
+
+    crownAccBtn = Kit.Btn {
+        text = "金花托(0)",
+        variant = "secondary",
+        flexGrow = 1,
+        flexBasis = 0,
+        height = 34,
+        fontSize = 11,
+        paddingHorizontal = 2,
+        onClick = function()
+            if not S or S.phase ~= "choose" then return end
+            if crownStock() <= 0 then
+                Kit.ShowToast("下矿可挖得掐丝金花托", true)
+                return
+            end
+            S.opt.accessory = (S.opt.accessory == "filigree_crown") and nil or "filigree_crown"
+            rebuildJewelry()
+            refreshOptUI()
+        end,
+    }
+
     choosePanel = Kit.SkinPanel {
         skin = "card",
         position = "absolute",
         left = 14,
         right = 14,
-        bottom = 78,
-        padding = 12,
-        gap = 6,
+        bottom = 74,
+        padding = 10,
+        gap = 5,
         pointerEvents = "auto",
         children = {
-            UI.Panel { width = "100%", flexDirection = "row", gap = 6, children = { makeChip("kind", "ring", "戒指"), makeChip("kind", "pendant", "吊坠"), makeChip("prongs", 4, "四爪"), makeChip("prongs", 6, "六爪") } },
-            UI.Panel { width = "100%", flexDirection = "row", gap = 6, children = { makeChip("metal", "silver", "925银"), makeChip("metal", "gold", "18K金"), makeChip("metal", "rose", "玫瑰金"), makeChip("metal", "platinum", "铂金") } },
-            UI.Panel { width = "100%", flexDirection = "row", gap = 6, children = { makeChip("halo", false, "单石镶"), makeChip("halo", true, "光环镶 · 配石0"), makeChip("halo", "double", "双层光环") } },
+            UI.Panel { width = "100%", flexDirection = "row", gap = 5, children = { makeChip("kind", "ring", "戒指"), makeChip("kind", "pendant", "吊坠"), makeChip("kind", "earrings", "耳饰"), makeChip("kind", "brooch", "胸针") } },
+            UI.Panel { width = "100%", flexDirection = "row", gap = 5, children = { makeChip("metal", "silver", "925银"), makeChip("metal", "gold", "18K金"), makeChip("metal", "rose", "玫瑰金"), makeChip("metal", "platinum", "铂金") } },
+            UI.Panel { width = "100%", flexDirection = "row", gap = 5, children = { makeChip("craft", "plain", "素工"), makeChip("craft", "twist", "扭绳"), makeChip("craft", "filigree", "花丝"), prongToggleBtn } },
+            UI.Panel { width = "100%", flexDirection = "row", gap = 5, children = { makeChip("halo", false, "单石镶"), makeChip("halo", true, "光环(0)"), makeChip("halo", "double", "双光环"), crownAccBtn } },
         },
     }
 
@@ -661,7 +743,14 @@ function M.Enter(data)
         turn = Bench.Turn.new(piece, { mode = "turntable", yaw = 0, pitch = -16, auto = 0.0, minP = -95, maxP = 95 }),
         sparks = Fx.Puffs.new(root, { max = 36, size = 0.16, color = { 1.0, 0.88, 0.56 }, additive = true, opacity = 1.0, drag = 1.5 }),
         phase = "choose",
-        opt = { kind = (data and data.kind) or "ring", metal = (data and data.metal) or "gold", prongs = 4, halo = (data and data.halo) or false },
+        opt = {
+            kind = (data and (data.qaKind or data.kind)) or "ring",
+            metal = (data and data.metal) or "gold",
+            craft = (data and (data.qaCraft or data.craft)) or "plain",
+            accessory = data and data.accessory or nil,
+            prongs = (data and data.prongs) or 4,
+            halo = (data and data.halo) or false,
+        },
         closed = 0,
         hintMain = "选好款式与金料 · 拖动可看细节",
     }

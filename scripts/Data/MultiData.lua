@@ -10,13 +10,40 @@ M.ORDER = Species.SPECIES_ORDER
 M.PACK = 12                 -- 一包配石颗数
 
 M.SHORT = {
-    amethyst = "紫晶", aquamarine = "海蓝", emerald = "祖母绿", ruby = "红宝",
-    sapphire = "蓝宝", demantoid = "翠榴", diamond = "钻石",
+    amethyst = "紫晶", aquamarine = "海蓝", garnet = "石榴", topaz = "托帕",
+    moonstone = "月光", tourmaline = "碧玺", emerald = "祖母绿", ruby = "红宝",
+    sapphire = "蓝宝", tanzanite = "坦桑", spinel = "尖晶", demantoid = "翠榴",
+    opal = "欧泊", padparadscha = "帕帕", diamond = "钻石",
 }
 
 -- 网球手链规格：一圈 36 个方形链节，每节一颗 2.4 mm 配石（毫米）
 M.TENNIS = { n = 36, stoneMM = 2.4, pitchMM = 3.0 }
 M.TENNIS.radiusMM = M.TENNIS.n * M.TENNIS.pitchMM / (2 * PI)
+
+-- 多石高定款型规格（网球手链 / 古法手串 / 星轨颈链）
+M.STYLE_ORDER = { "tennis", "beads", "choker" }
+M.STYLES = {
+    tennis = { key = "tennis", name = "网球手链", short = "手链", n = 36, stoneMM = 2.4, pitchMM = 3.0, metalMul = 2.0, ovalZ = 1.0, craftBonus = 1.00 },
+    beads  = { key = "beads",  name = "古法手串", short = "手串", n = 16, stoneMM = 4.2, pitchMM = 5.8, metalMul = 1.5, ovalZ = 1.0, craftBonus = 1.12 },
+    choker = { key = "choker", name = "星轨颈链", short = "颈链", n = 24, stoneMM = 2.7, pitchMM = 3.8, metalMul = 2.4, ovalZ = 1.18, craftBonus = 1.18 },
+}
+
+-- 矿洞额外挖掘高定辅料增益与适配款式
+M.ACCESSORY_ORDER = { "gold_spacer", "baroque_pearl", "meteor_clasp", "filigree_crown" }
+M.ACCESSORY_BONUS = {
+    gold_spacer    = { id = "gold_spacer",    name = "鎏金隔珠",   short = "鎏金珠", prefix = "鎏金",   mul = 1.15, styles = { beads = true, tennis = true } },
+    baroque_pearl  = { id = "baroque_pearl",  name = "南洋异形珠", short = "南洋珠", prefix = "南洋珠", mul = 1.22, styles = { beads = true, choker = true } },
+    meteor_clasp   = { id = "meteor_clasp",   name = "天铁星纹扣", short = "星纹扣", prefix = "星纹",   mul = 1.20, styles = { tennis = true, choker = true } },
+    filigree_crown = { id = "filigree_crown", name = "掐丝金花托", short = "金花托", prefix = "掐丝",   mul = 1.18, styles = { ring = true, pendant = true, earrings = true, brooch = true } },
+}
+
+function M.StyleDef(styleKey)
+    return M.STYLES[styleKey or "tennis"] or M.STYLES.tennis
+end
+
+function M.AccessoryDef(accId)
+    return accId and M.ACCESSORY_BONUS[accId] or nil
+end
 
 -- ---------------------------------------------------------------------------
 -- 价格
@@ -197,8 +224,8 @@ function M.MeleeValue(ev, craft)
     return v * ev.mul * (0.55 + 0.45 * craft)
 end
 
--- 网球手链定级（无主石：配色 + 镶工 + 石种）
-function M.JudgeTennis(ev, craft, metal)
+-- 多石高定定级（无主石：配色 + 镶工 + 石种 + 款式/辅料加成）
+function M.JudgeTennis(ev, craft, metal, styleKey, accId)
     local rare = 0
     for sp, c in pairs(ev.counts) do
         rare = rare + ((Species.SPECIES[sp] or {}).rarity or 1) * c
@@ -211,8 +238,11 @@ function M.JudgeTennis(ev, craft, metal)
     elseif q >= 0.55 then g = 2
     elseif q >= 0.38 then g = 1
     else g = 0 end
+    local stDef = M.StyleDef(styleKey)
+    local acc = M.AccessoryDef(accId)
     local mDef = Species.METALS[metal or "gold"] or Species.METALS.gold
-    local value = M.MeleeValue(ev, craft) + mDef.price * 2 + 160
+    local accMul = (acc and acc.styles and acc.styles[stDef.key]) and acc.mul or 1.0
+    local value = (M.MeleeValue(ev, craft) * (stDef.craftBonus or 1.0) + mDef.price * (stDef.metalMul or 2.0) + 160) * accMul
     value = floor(value / 10 + 0.5) * 10
     return { q = q, grade = g, value = value }
 end
@@ -225,14 +255,21 @@ function M.HaloPrefix(ev, center)
     return (M.SHORT[ev.dom] or "") .. "围"
 end
 
-function M.TennisName(ev, metal)
+function M.TennisName(ev, metal, styleKey, accId)
     local mw = metal == "platinum" and "铂金" or (metal == "silver" and "银" or (metal == "rose" and "玫瑰金" or "金"))
-    if ev.nSpecies > 1 then return "间色" .. mw .. "网球手链" end
-    return (ev.dom == "diamond" and "满钻" or ((M.SHORT[ev.dom] or "") .. "排")) .. mw .. "网球手链"
+    local stDef = M.StyleDef(styleKey)
+    local acc = M.AccessoryDef(accId)
+    local accPre = (acc and acc.styles and acc.styles[stDef.key]) and acc.prefix or ""
+    if ev.nSpecies > 1 then return accPre .. "间色" .. mw .. stDef.name end
+    local lead = (ev.dom == "diamond") and (stDef.key == "tennis" and "满钻" or "璀璨") or ((M.SHORT[ev.dom] or "") .. (stDef.key == "beads" and "珠" or "排"))
+    return accPre .. lead .. mw .. stDef.name
 end
 
 -- 座位序列 <-> 紧凑字符串（存档用：每座一个字母，"." 为空）
-local CODE = { amethyst = "a", aquamarine = "q", emerald = "e", ruby = "r", sapphire = "s", demantoid = "d", diamond = "D" }
+local CODE = {
+    amethyst = "a", aquamarine = "q", emerald = "e", ruby = "r", sapphire = "s", demantoid = "d", diamond = "D",
+    garnet = "g", topaz = "t", moonstone = "m", tourmaline = "w", tanzanite = "z", spinel = "p", opal = "o", padparadscha = "l",
+}
 local DECODE = {}
 for k, v in pairs(CODE) do DECODE[v] = k end
 

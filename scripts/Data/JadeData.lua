@@ -22,7 +22,7 @@ local function toBase36(n)
     return table.concat(t):reverse()
 end
 
-M.STONE_ORDER = { "jade", "tianhuang", "jixue", "hetian" }
+M.STONE_ORDER = { "jade", "tianhuang", "jixue", "hetian", "nanhong", "lapis" }
 
 M.STONES = {
     jade = {
@@ -57,6 +57,22 @@ M.STONES = {
         rinds = { "zaohong", "sajin", "qiulipi" },
         priceMul = 1.12,
     },
+    nanhong = {
+        name = "南红玛瑙",
+        prefix = "南红",
+        note = "锦红柿子冻润，中国红宝玉",
+        products = { "buckle", "plaque", "cabochon" },
+        rinds = { "hongpi", "wuyapi", "huangsha" },
+        priceMul = 1.08,
+    },
+    lapis = {
+        name = "青金石",
+        prefix = "青金",
+        note = "帝王深蓝洒金点，古域圣石",
+        products = { "plaque", "seal", "cabochon" },
+        rinds = { "huipiqiao", "baiyan", "wusha" },
+        priceMul = 1.10,
+    },
 }
 
 -- 色系（翡翠 + 田黄 + 鸡血 + 和田）
@@ -80,6 +96,13 @@ M.HUES = {
     biyu = { name = "菠菜碧", col = { 0.12, 0.42, 0.20 }, deep = { 0.05, 0.24, 0.10 } },
     tangyu = { name = "红糖玉", col = { 0.64, 0.34, 0.14 }, deep = { 0.42, 0.18, 0.06 } },
     qingbai = { name = "青白玉", col = { 0.74, 0.82, 0.76 }, deep = { 0.60, 0.70, 0.63 } },
+    -- 南红玛瑙
+    shizihong = { name = "柿子红", col = { 0.94, 0.22, 0.08 }, deep = { 0.70, 0.10, 0.03 } },
+    jinhong = { name = "锦红", col = { 0.88, 0.12, 0.12 }, deep = { 0.58, 0.04, 0.05 } },
+    meiguihong = { name = "玫瑰红", col = { 0.82, 0.16, 0.28 }, deep = { 0.50, 0.06, 0.14 } },
+    -- 青金石
+    diwanglan = { name = "帝王蓝", col = { 0.10, 0.22, 0.78 }, deep = { 0.04, 0.10, 0.48 } },
+    sajinlan = { name = "洒金青", col = { 0.18, 0.34, 0.82 }, deep = { 0.08, 0.16, 0.52 } },
 }
 
 M.RINDS = {
@@ -143,6 +166,18 @@ function M.ZhongWord(z, stone)
         if z > 0.44 then return "油润料" end
         if z > 0.26 then return "山流水" end
         return "粗山料"
+    elseif stone == "nanhong" then
+        if z > 0.80 then return "满肉冰飘" end
+        if z > 0.62 then return "锦红冻" end
+        if z > 0.44 then return "柿子红" end
+        if z > 0.26 then return "联合料" end
+        return "粗红石"
+    elseif stone == "lapis" then
+        if z > 0.80 then return "7A帝青" end
+        if z > 0.62 then return "高青无白" end
+        if z > 0.44 then return "洒金青" end
+        if z > 0.26 then return "催生石" end
+        return "杂白石"
     end
     if z > 0.82 then return "玻璃种" end
     if z > 0.62 then return "冰种" end
@@ -163,15 +198,21 @@ function M.BodyColor(z, stone)
         return { 0.54 + 0.24 * t, 0.50 + 0.22 * t, 0.46 + 0.20 * t }
     elseif stone == "hetian" then
         return { 0.78 + 0.18 * t, 0.79 + 0.16 * t, 0.73 + 0.15 * t }
+    elseif stone == "nanhong" then
+        return { 0.84 + 0.12 * t, 0.32 + 0.14 * t, 0.18 + 0.08 * t }
+    elseif stone == "lapis" then
+        return { 0.14 + 0.08 * t, 0.26 + 0.12 * t, 0.72 + 0.18 * t }
     end
     return { 0.6 + 0.3 * t, 0.68 + 0.25 * t, 0.58 + 0.29 * t }
 end
 
 local STONE_WEIGHTS = {
-    { "jade", 46 },
-    { "tianhuang", 18 },
-    { "jixue", 18 },
-    { "hetian", 18 },
+    { "jade", 38 },
+    { "tianhuang", 14 },
+    { "jixue", 14 },
+    { "hetian", 14 },
+    { "nanhong", 10 },
+    { "lapis", 10 },
 }
 
 local function pickStone(r)
@@ -200,6 +241,12 @@ local function pickHue(stone, r)
         elseif hr < 0.72 then return "qingbai"
         elseif hr < 0.88 then return "biyu"
         else return "tangyu" end
+    elseif stone == "nanhong" then
+        if hr < 0.46 then return "shizihong"
+        elseif hr < 0.82 then return "jinhong"
+        else return "meiguihong" end
+    elseif stone == "lapis" then
+        return hr < 0.55 and "diwanglan" or "sajinlan"
     end
     if hr < 0.58 then return "green"
     elseif hr < 0.72 then return "lavender"
@@ -216,6 +263,10 @@ local function pickRind(stone, z, r)
         return rk < 0.45 and "huipiqiao" or (rk < 0.80 and "heipiqiao" or "huangsha")
     elseif stone == "hetian" then
         return rk < 0.38 and "sajin" or (rk < 0.72 and "zaohong" or "qiulipi")
+    elseif stone == "nanhong" then
+        return rk < 0.45 and "hongpi" or (rk < 0.78 and "wuyapi" or "huangsha")
+    elseif stone == "lapis" then
+        return rk < 0.48 and "huipiqiao" or (rk < 0.82 and "baiyan" or "wusha")
     end
     if z > 0.55 then
         return rk < 0.5 and "wusha" or (rk < 0.75 and "hongpi" or "huangsha")
@@ -347,6 +398,13 @@ function M.ColorWord(hue, green, stone)
         if hue == "biyu" then return green > 0.48 and "菠菜浓绿" or "青碧" end
         if hue == "tangyu" then return green > 0.45 and "糖色浓" or "淡糖料" end
         return green > 0.42 and "青白温润" or "清青白"
+    elseif stone == "nanhong" then
+        if hue == "shizihong" then return green > 0.50 and "满肉柿子红" or "冰红料" end
+        if hue == "jinhong" then return green > 0.48 and "满色锦红" or "匀红" end
+        return green > 0.45 and "玫瑰红艳" or "浅红"
+    elseif stone == "lapis" then
+        if hue == "diwanglan" then return green > 0.52 and "无白帝青" or "正蓝" end
+        return green > 0.46 and "星点洒金" or "少白青"
     end
 
     if hue == "none" or green < 0.08 then return "白底" end

@@ -34,6 +34,14 @@ local S = nil
 local page, takeBtn, nextBtn
 ---@type table<string, table>
 local toolBtns = {}
+---@type table<integer, table>
+local powerBtns = {}
+
+local POWERS = {
+    { key = "light", label = "轻剥", radius = 0.21, shake = 0.04, riskMul = 0.22, debris = 4 },
+    { key = "med",   label = "中凿", radius = 0.33, shake = 0.10, riskMul = 1.00, debris = 8 },
+    { key = "heavy", label = "重击", radius = 0.48, shake = 0.18, riskMul = 1.95, debris = 14 },
+}
 
 local function countSolidVoxels(field)
     if not field or not field.d then return 999 end
@@ -81,6 +89,14 @@ local function updateToolButtons()
     end
     toolBtns.light:SetText(string.format("透光(%d)", S.lightUses))
     toolBtns.light:SetDisabled(S.lightUses <= 0)
+    local hActive = (S.tool == "hammer")
+    for i, btn in ipairs(powerBtns) do
+        local pSel = hActive and ((S.power or 2) == i)
+        btn:SetStyle({
+            opacity = hActive and 1.0 or 0.55,
+            borderColor = pSel and C.gold or C.line2,
+        })
+    end
 end
 
 local function setLight(on)
@@ -118,23 +134,23 @@ end
 
 ---@param hr table
 local function hammerAt(hr)
+    local pwr = POWERS[S and S.power or 2] or POWERS[2]
     ---@type any
     local lp = hr.localPos - hr.localNormal * 0.10
-    local radius = 0.34
+    local radius = pwr.radius
     S.field:Carve(lp.x, lp.y, lp.z, radius, 1.0, (S.n % 97), protectFn)
     S.n = S.n + 1
     S.field:RebuildDirty(16)
-    Audio.Play("chisel")
-    S.shake = 0.10
-    local mx = Rough.MATRIX[S.rough.matrix] or { 0.5, 0.45, 0.4 }
-    S.debris:Burst(hr.worldPos + hr.worldNormal * 0.05, 8, { speed = 1.9, up = 1.7, dir = hr.worldNormal, scale = 0.7 })
-    S.dust:Emit(hr.worldPos, 8, { speed = 0.6, up = 0.2, life = 1.4, dir = hr.worldNormal })
+    Audio.Play(S.power == 3 and "crack" or "chisel", S.power == 1 and 0.65 or 1.0)
+    S.shake = pwr.shake
+    S.debris:Burst(hr.worldPos + hr.worldNormal * 0.05, pwr.debris, { speed = 1.9, up = 1.7, dir = hr.worldNormal, scale = 0.7 })
+    S.dust:Emit(hr.worldPos, pwr.debris, { speed = 0.6, up = 0.2, life = 1.4, dir = hr.worldNormal })
 
     local depth = Poly.InsideDepth(S.planes, lp) + radius * 0.72
     if depth > 0.02 then
         local tough = Species.SPECIES[S.rough.species].tough
         local chipScale = Config.StripChipScale(Store.state)
-        local risk = max(0, min(1, depth / 0.28)) * (1.15 - tough) * chipScale
+        local risk = max(0, min(1.5, depth / 0.28)) * (1.15 - tough) * chipScale * pwr.riskMul
         local roll = math.random()
         if not S.sess.crackInside and roll < risk * 0.5 then
             if Config.HasAbility(Store.state, "stripping") and not S.warnUsed and not S.crackWarn then
@@ -285,6 +301,27 @@ function M.Build()
         },
     }
 
+    powerBtns = {}
+    for i, pw in ipairs(POWERS) do
+        powerBtns[i] = Kit.Btn {
+            text = pw.label,
+            variant = "secondary",
+            flexGrow = 1,
+            flexBasis = 0,
+            height = 36,
+            paddingHorizontal = 4,
+            fontSize = 12,
+            onClick = function()
+                if not S then return end
+                S.power = i
+                S.tool = "hammer"
+                Audio.Play("click", 0.65)
+                updateToolButtons()
+                S.hintMain = i == 1 and "轻剥护核 · 紧贴晶面安全开皮" or (i == 3 and "重击碎岩 · 远壳速剥忌近核" or "中凿开皮 · 兼顾效率与安全")
+            end,
+        }
+    end
+
     takeBtn = Kit.Btn {
         text = "取出晶体",
         variant = "primary",
@@ -318,7 +355,16 @@ function M.Build()
             end
             Draw.Text(vg, w * 0.5, 114, string.format("%d%%", floor(frac * 100)), 11, C.text2, "c", "m", "sans", "bold")
 
-            Draw.Hint(vg, w * 0.5, h - 156, S.hintMain, S.hintSub, false, 1.0)
+            local sp = S.rough and Species.SPECIES[S.rough.species]
+            if sp then
+                local tg = sp.tough or 0.5
+                local tgTxt = tg <= 0.35 and "极脆" or (tg <= 0.55 and "偏脆" or "韧硬")
+                local tgCol = tg <= 0.35 and C.danger or (tg <= 0.55 and C.warn or C.jade)
+                Draw.RoundRect(vg, w * 0.5 - 88, 124, 176, 20, 6, nvgRGBA(18, 14, 12, 210), Theme.Nvg(tgCol, 140), 0.9)
+                Draw.TextFit(vg, w * 0.5, 134, string.format("%s · 硬度%.1f · %s", sp.name, sp.hardness or 7, tgTxt), 164, 10.5, tgCol, "c", "m", "serif", "bold")
+            end
+
+            Draw.Hint(vg, w * 0.5, h - 202, S.hintMain, S.hintSub, false, 1.0)
             if S.crackWarn and S.crackWarn.pos and S.crackWarn.timer > 0 then
                 local sx, sy = Kit.WorldToCanvas(S.crackWarn.pos, w, h)
                 if sx and sy then
@@ -394,7 +440,7 @@ function M.Build()
     local zoomBtns = UI.Panel {
         position = "absolute",
         right = 14,
-        bottom = 188,
+        bottom = 228,
         gap = 6,
         pointerEvents = "box-none",
         children = {
@@ -451,6 +497,16 @@ function M.Build()
                 position = "absolute",
                 left = 18,
                 right = 18,
+                bottom = 128,
+                flexDirection = "row",
+                gap = 8,
+                pointerEvents = "box-none",
+                children = { powerBtns[1], powerBtns[2], powerBtns[3] },
+            },
+            UI.Panel {
+                position = "absolute",
+                left = 18,
+                right = 18,
                 bottom = 78,
                 flexDirection = "row",
                 gap = 8,
@@ -484,6 +540,8 @@ function M.Enter(data)
     local planes = Rough.BuildCrystalPlanes(rough)
     local info = Rough.CrystalInfo(planes)
     local rockMat = RockMat.Create({ scale = 6.5, bump = 0.28, rough = 0.86, sparkle = 0.45 })
+    local spDef = Species.SPECIES[rough.species] or Species.SPECIES.sapphire
+    local defPower = (spDef.tough <= 0.35) and 1 or 2
 
     S = {
         root = root,
@@ -495,6 +553,7 @@ function M.Enter(data)
         rockMat = rockMat,
         n = 1,
         tool = "hammer",
+        power = defPower,
         lightUses = 3,
         lightOn = false,
         exp = 0,
@@ -639,6 +698,10 @@ function M.Exit()
         if S.root then S.root:Remove() end
     end
     S = nil
+end
+
+function M.GetState()
+    return S
 end
 
 return M

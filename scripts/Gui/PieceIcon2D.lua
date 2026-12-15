@@ -180,9 +180,15 @@ function M.Draw(vg, piece, cx, cy, boxW, boxH, opts)
     end
 
     if piece.kind == "multi" then
-        -- 网球手链：斜看的一圈链节
         local mT = metalColor(piece.metal or "gold", locked)
-        drawMeleeRing(vg, piece.seats, cx, cy + sz * 0.02, sz * 0.36, sz * 0.27, max(1.6, sz * 0.032), 28, mT, locked)
+        local st = piece.product or "tennis"
+        if st == "beads" then
+            drawMeleeRing(vg, piece.seats, cx, cy + sz * 0.02, sz * 0.34, sz * 0.29, max(2.2, sz * 0.056), 16, mT, locked)
+        elseif st == "choker" then
+            drawMeleeRing(vg, piece.seats, cx, cy + sz * 0.04, sz * 0.32, sz * 0.36, max(1.6, sz * 0.036), 24, mT, locked)
+        else
+            drawMeleeRing(vg, piece.seats, cx, cy + sz * 0.02, sz * 0.36, sz * 0.27, max(1.6, sz * 0.032), 28, mT, locked)
+        end
         return
     end
 
@@ -219,6 +225,12 @@ function M.Draw(vg, piece, cx, cy, boxW, boxH, opts)
                 nvgFill(vg)
             end
         end
+        if not locked and piece.treat and piece.treat.known and piece.treat.level == "处理" then
+            local bx = cx + sz * 0.28
+            local by = cy + sz * 0.28
+            Draw.RoundRect(vg, bx - 7, by - 7, 14, 14, 3, nvgRGBA(168, 34, 42, 235), nvgRGBA(240, 200, 140, 200), 0.9)
+            Draw.Text(vg, bx, by, "处", 9.5, { 255, 245, 228, 255 }, "c", "m", "serif", "bold")
+        end
         return
     end
 
@@ -240,6 +252,41 @@ function M.Draw(vg, piece, cx, cy, boxW, boxH, opts)
         gsz = gw
         if halo then drawMeleeRing(vg, halo, gcx, gcy, gw * 0.66, gh * 0.66, max(1.3, sz * 0.024), 16, mTint, locked) end
         Draw.ImageBox(vg, cutSpr, gcx, gcy, gw, gh, 0, alpha, gTint)
+    elseif mount == "earrings" then
+        -- 耳饰：顶部弯钩 + 宝石吊坠
+        nvgBeginPath(vg)
+        nvgArc(vg, cx, cy - sz * 0.24, sz * 0.14, PI * 0.9, PI * 2.15, NVG_CW or 2)
+        nvgStrokeColor(vg, mTint)
+        nvgStrokeWidth(vg, max(1.5, sz * 0.045))
+        nvgStroke(vg)
+        local gw = (cutKey == "round" or cutKey == "princess") and sz * 0.34 or sz * 0.30
+        local gh = (cutKey == "round" or cutKey == "princess") and sz * 0.34 or sz * 0.40
+        gcy = cy + sz * 0.10
+        gsz = gw
+        nvgBeginPath(vg)
+        nvgEllipse(vg, gcx, gcy, gw * 0.56, gh * 0.62)
+        nvgStrokeColor(vg, mTint)
+        nvgStrokeWidth(vg, max(1.4, sz * 0.038))
+        nvgStroke(vg)
+        if halo then drawMeleeRing(vg, halo, gcx, gcy, gw * 0.72, gh * 0.72, max(1.3, sz * 0.024), 16, mTint, locked) end
+        Draw.ImageBox(vg, cutSpr, gcx, gcy, gw, gh, 0, alpha, gTint)
+    elseif mount == "brooch" then
+        -- 胸针：八芒星芒金框 + 宝石居中
+        local gw = (cutKey == "round" or cutKey == "princess") and sz * 0.32 or sz * 0.28
+        local gh = (cutKey == "round" or cutKey == "princess") and sz * 0.32 or sz * 0.36
+        gcy = cy
+        gsz = gw
+        for ray = 0, 7 do
+            local a = ray * PI / 4.0
+            nvgBeginPath(vg)
+            nvgMoveTo(vg, gcx, gcy)
+            nvgLineTo(vg, gcx + cos(a) * sz * 0.37, gcy + sin(a) * sz * 0.37)
+            nvgStrokeColor(vg, mTint)
+            nvgStrokeWidth(vg, max(1.6, sz * 0.042))
+            nvgStroke(vg)
+        end
+        if halo then drawMeleeRing(vg, halo, gcx, gcy, gw * 0.68, gh * 0.68, max(1.3, sz * 0.024), 16, mTint, locked) end
+        Draw.ImageBox(vg, cutSpr, gcx, gcy, gw, gh, 0, alpha, gTint)
     else
         Draw.ImageBox(vg, "Textures/Cabinet/ring_band.png", cx, cy + sz * 0.04, sz * 0.82, sz * 0.82, 0, alpha, mTint)
         local gw = (cutKey == "round" or cutKey == "princess") and sz * 0.33 or sz * 0.28
@@ -248,6 +295,13 @@ function M.Draw(vg, piece, cx, cy, boxW, boxH, opts)
         gsz = gw
         if halo then drawMeleeRing(vg, halo, gcx, gcy, gw * 0.66, gh * 0.66, max(1.3, sz * 0.024), 16, mTint, locked) end
         Draw.ImageBox(vg, cutSpr, gcx, gcy, gw, gh, 0, alpha, gTint)
+    end
+
+    if not locked and piece.treat and piece.treat.known and piece.treat.level == "处理" then
+        local bx = cx + sz * 0.28
+        local by = cy + sz * 0.28
+        Draw.RoundRect(vg, bx - 7, by - 7, 14, 14, 3, nvgRGBA(168, 34, 42, 235), nvgRGBA(240, 200, 140, 200), 0.9)
+        Draw.Text(vg, bx, by, "处", 9.5, { 255, 245, 228, 255 }, "c", "m", "serif", "bold")
     end
 
     -- 光学异象叠加（星光六射 / 猫眼线 / 达碧兹星轮）

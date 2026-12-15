@@ -54,9 +54,69 @@ M.SPECIES = {
         note = "光的囚笼：一进去就出不来",
         rough = { 0.62, 0.62, 0.58 },
     },
+    garnet = {
+        name = "石榴石", envI = 1.05, ior = 1.770, disp = 0.024,
+        tint = { 0.74, 0.08, 0.14 }, density = 3.95, hardness = 7, tough = 0.65,
+        habit = "dodeca", price = 180, rarity = 1, matrix = "schist",
+        note = "酒红深邃，光泽温润",
+        rough = { 0.44, 0.12, 0.16 },
+    },
+    topaz = {
+        name = "帝王托帕", envI = 1.10, ior = 1.620, disp = 0.014,
+        tint = { 0.96, 0.58, 0.10 }, density = 3.53, hardness = 8, tough = 0.35,
+        habit = "hexprism", price = 360, rarity = 2, matrix = "pegmatite",
+        note = "金橘如蜜，脆忌重敲",
+        rough = { 0.58, 0.38, 0.14 },
+    },
+    moonstone = {
+        name = "月光石", envI = 1.05, ior = 1.520, disp = 0.012,
+        tint = { 0.78, 0.88, 0.98 }, density = 2.57, hardness = 6, tough = 0.32,
+        habit = "hexprism", price = 420, rarity = 2, matrix = "pegmatite",
+        note = "冰透泛蓝晕，宜磨素面",
+        rough = { 0.62, 0.68, 0.74 },
+    },
+    tourmaline = {
+        name = "碧玺", envI = 1.12, ior = 1.630, disp = 0.017,
+        tint = { 0.94, 0.22, 0.52 }, density = 3.06, hardness = 7.5, tough = 0.45,
+        habit = "hexprism", price = 760, rarity = 2, matrix = "pegmatite",
+        note = "落入人间彩虹，色泽浓烈",
+        rough = { 0.56, 0.22, 0.38 },
+    },
+    tanzanite = {
+        name = "坦桑石", envI = 1.12, ior = 1.690, disp = 0.021,
+        tint = { 0.28, 0.24, 0.92 }, density = 3.35, hardness = 6.5, tough = 0.30,
+        habit = "hexprism", price = 1250, rarity = 3, matrix = "schist",
+        note = "蓝紫双色交融，脆忌重锤",
+        rough = { 0.26, 0.24, 0.56 },
+    },
+    spinel = {
+        name = "绝地尖晶", envI = 1.15, ior = 1.718, disp = 0.020,
+        tint = { 0.98, 0.16, 0.44 }, density = 3.60, hardness = 8, tough = 0.72,
+        habit = "octahedron", price = 1350, rarity = 3, matrix = "marble",
+        note = "霓虹红艳，火彩锐利",
+        rough = { 0.58, 0.18, 0.32 },
+    },
+    opal = {
+        name = "黑欧泊", envI = 1.15, ior = 1.450, disp = 0.068,
+        tint = { 0.24, 0.82, 0.88 }, density = 2.10, hardness = 6, tough = 0.22,
+        habit = "quartz", price = 1650, rarity = 4, matrix = "geode",
+        note = "极脆变彩奇石，宜素面",
+        rough = { 0.22, 0.44, 0.48 },
+    },
+    padparadscha = {
+        name = "帕帕拉恰", envI = 1.12, ior = 1.770, disp = 0.018,
+        tint = { 0.98, 0.46, 0.42 }, density = 4.00, hardness = 9, tough = 0.80,
+        habit = "barrel", price = 2100, rarity = 4, matrix = "marble",
+        note = "夕阳莲花色，刚玉稀珍",
+        rough = { 0.62, 0.34, 0.30 },
+    },
 }
 
-M.SPECIES_ORDER = { "amethyst", "aquamarine", "emerald", "ruby", "sapphire", "demantoid", "diamond" }
+M.SPECIES_ORDER = {
+    "amethyst", "aquamarine", "garnet", "topaz", "moonstone", "tourmaline",
+    "emerald", "ruby", "sapphire", "tanzanite", "spinel", "demantoid",
+    "opal", "padparadscha", "diamond",
+}
 
 M.DISP_BOOST = 2.6
 M.MM_PER_UNIT = 3.25

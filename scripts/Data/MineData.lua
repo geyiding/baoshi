@@ -221,9 +221,29 @@ M.HPAKANT_ORIGINS = {
 }
 
 local DISTRICT_THEME = {
+    local_pit = {
+        title = "本地老坑 · 采石矿壁",
+        jadeChance = 0.44,
+        geodeChance = 0.58,
+        goldMin = 95,
+        goldMax = 185,
+        bigChance = 0.34,
+        galaxyChance = 0.09,
+        zhongMin = 0.28,
+        stabDrain = 0,
+        lampColor = { 1.0, 0.94, 0.84 },
+        rimColor = { 0.42, 0.52, 0.68 },
+        bgColor = { 0.010, 0.008, 0.008 },
+        wallColors = {
+            [0] = { 0.27, 0.23, 0.20 }, [1] = { 0.55, 0.52, 0.47 },
+            [2] = { 0.39, 0.26, 0.17 }, [3] = { 0.14, 0.125, 0.12 }, [4] = { 0.58, 0.52, 0.36 },
+        },
+    },
     hpakant = {
-        prefix = "翡翠脉",
-        jadeChance = 0.76,
+        title = "帕敢场口 · 翡翠矿脉",
+        jadeChance = 0.78,
+        geodeChance = 0.66,
+        bigChance = 0.44,
         lampColor = { 0.88, 0.99, 0.92 },
         rimColor = { 0.26, 0.78, 0.54 },
         bgColor = { 0.006, 0.014, 0.011 },
@@ -233,8 +253,10 @@ local DISTRICT_THEME = {
         },
     },
     mogok = {
-        prefix = "红宝岩",
+        title = "抹谷红宝 · 红宝矿壁",
         jadeChance = 0.14,
+        geodeChance = 0.68,
+        bigChance = 0.42,
         lampColor = { 1.0, 0.88, 0.78 },
         rimColor = { 0.84, 0.32, 0.34 },
         bgColor = { 0.018, 0.007, 0.008 },
@@ -244,8 +266,10 @@ local DISTRICT_THEME = {
         },
     },
     muzo = {
-        prefix = "幽绿岩",
+        title = "木佐矿崖 · 幽绿岩壁",
         jadeChance = 0.18,
+        geodeChance = 0.72,
+        bigChance = 0.48,
         lampColor = { 0.84, 0.98, 0.86 },
         rimColor = { 0.22, 0.74, 0.42 },
         bgColor = { 0.006, 0.015, 0.009 },
@@ -255,8 +279,10 @@ local DISTRICT_THEME = {
         },
     },
     kimberlite = {
-        prefix = "角砾筒",
+        title = "金伯利筒 · 角砾矿壁",
         jadeChance = 0.08,
+        geodeChance = 0.80,
+        bigChance = 0.54,
         lampColor = { 0.90, 0.95, 1.0 },
         rimColor = { 0.44, 0.62, 0.94 },
         bgColor = { 0.007, 0.010, 0.018 },
@@ -267,62 +293,100 @@ local DISTRICT_THEME = {
     },
 }
 
+-- 非石类功能奇遇产出：高定辅料（可用于起版DIY增色）+ 镇店奇物（永久被动加成）
+M.EXTRA_FINDS = {
+    { id = "gold_spacer",    cat = "accessory", name = "鎏金隔珠",   effectShort = "高定手链/戒托金件辅料", glow = { 1.0, 0.84, 0.34 } },
+    { id = "baroque_pearl",  cat = "accessory", name = "南洋异形珠", effectShort = "DIY巴洛克镶饰辅料",     glow = { 0.96, 0.92, 0.84 } },
+    { id = "filigree_crown", cat = "accessory", name = "掐丝金花托", effectShort = "高定花丝工艺托架料",   glow = { 0.98, 0.76, 0.38 } },
+    { id = "meteor_clasp",   cat = "accessory", name = "天铁星纹扣", effectShort = "高定吊坠/手链珍稀扣件", glow = { 0.70, 0.84, 0.98 } },
+    { id = "amber_fossil",   cat = "curio",     name = "远古虫珀",   effectShort = "镇店光环·成件售价+5%", glow = { 0.96, 0.64, 0.16 } },
+    { id = "water_crystal",  cat = "curio",     name = "水胆晶簇",   effectShort = "公盘每场额外掌眼+1次", glow = { 0.52, 0.90, 0.98 } },
+}
+
+local EXTRA_BY_ID = {}
+for _, it in ipairs(M.EXTRA_FINDS) do EXTRA_BY_ID[it.id] = it end
+
+function M.ExtraFindById(id)
+    return EXTRA_BY_ID[id]
+end
+
+function M.RollExtraFind(districtId, rng)
+    rng = rng or math.random
+    local idx = floor(rng() * #M.EXTRA_FINDS) + 1
+    if (districtId == "kimberlite" or districtId == "muzo") and rng() < 0.38 then
+        idx = rng() < 0.5 and 5 or 6
+    end
+    return M.EXTRA_FINDS[idx]
+end
+
 function M.GetDistrict(districtId)
     return M.DISTRICTS[districtId or "local_pit"] or M.DISTRICTS.local_pit
 end
 
 function M.GetStratum(floorNum, districtId)
     local fn = max(1, floor(tonumber(floorNum) or 1))
-    local base = fn <= #M.STRATA and M.STRATA[fn] or M.STRATA[#M.STRATA]
-    local extra = max(0, fn - #M.STRATA)
+    local base = M.STRATA[fn] or M.STRATA[2] or {}
+    ---@type table<string, any>
     local out = {}
     for k, v in pairs(base) do out[k] = v end
-    if extra > 0 then
-        out.name = string.format("地心深%d层", fn)
-        out.goldMin = base.goldMin + extra * 70
-        out.goldMax = base.goldMax + extra * 110
-        out.stabDrain = min(5.4, base.stabDrain + extra * 0.35)
-        out.galaxyChance = min(0.28, base.galaxyChance + extra * 0.02)
-        out.bigChance = min(0.76, base.bigChance + extra * 0.03)
-        out.zhongMin = min(0.72, base.zhongMin + extra * 0.03)
-    end
 
     local dId = districtId or "local_pit"
-    local th = DISTRICT_THEME[dId]
+    local th = DISTRICT_THEME[dId] or DISTRICT_THEME.local_pit
     local dist = M.GetDistrict(dId)
-    if th then
-        out.jadeChance = th.jadeChance
-        out.lampColor = th.lampColor
-        out.rimColor = th.rimColor
-        out.bgColor = th.bgColor
-        out.wallColors = th.wallColors
-        if fn <= 5 then
-            out.name = string.format("%s%d层", th.prefix, fn)
-        end
-        if dId == "muzo" then
-            out.stabDrain = max(fn >= 2 and 2.8 or 0, (out.stabDrain or 0) * (dist.fragileMul or 1.35))
-        elseif dId == "kimberlite" then
-            out.goldMin = floor(out.goldMin * 1.45)
-            out.goldMax = floor(out.goldMax * 1.55)
-            out.galaxyChance = min(0.36, (out.galaxyChance or 0.1) + 0.08)
-            out.bigChance = min(0.84, (out.bigChance or 0.3) + 0.14)
-        elseif dId == "mogok" or dId == "hpakant" then
-            out.goldMin = floor(out.goldMin * 1.2)
-            out.goldMax = floor(out.goldMax * 1.25)
-            out.galaxyChance = min(0.32, (out.galaxyChance or 0.08) + 0.05)
-        end
+    out.name = th.title
+    out.jadeChance = th.jadeChance
+    out.geodeChance = th.geodeChance or 0.60
+    out.bigChance = th.bigChance or 0.36
+    out.lampColor = th.lampColor
+    out.rimColor = th.rimColor
+    out.bgColor = th.bgColor
+    out.wallColors = th.wallColors
+    if dId == "local_pit" then
+        out.goldMin = th.goldMin
+        out.goldMax = th.goldMax
+        out.galaxyChance = th.galaxyChance
+        out.zhongMin = th.zhongMin
+        out.stabDrain = th.stabDrain
+    elseif dId == "muzo" then
+        out.stabDrain = max(2.8, (out.stabDrain or 2.0) * (dist.fragileMul or 1.35))
+        out.zhongMin = 0.44
+    elseif dId == "kimberlite" then
+        out.goldMin = floor(M.STRATA[4].goldMin * 1.35)
+        out.goldMax = floor(M.STRATA[4].goldMax * 1.45)
+        out.galaxyChance = 0.24
+        out.zhongMin = 0.56
+    elseif dId == "mogok" or dId == "hpakant" then
+        out.goldMin = floor(M.STRATA[3].goldMin * 1.15)
+        out.goldMax = floor(M.STRATA[3].goldMax * 1.20)
+        out.galaxyChance = 0.18
+        out.zhongMin = 0.42
     end
     out.districtId = dId
     return out
 end
 
 local GEM_WEIGHTS_BY_FLOOR = {
-    [1] = { { "amethyst", 32 }, { "aquamarine", 26 }, { "emerald", 13 }, { "ruby", 10 }, { "sapphire", 10 }, { "demantoid", 5 }, { "diamond", 4 } },
-    [2] = { { "amethyst", 20 }, { "aquamarine", 24 }, { "emerald", 18 }, { "ruby", 14 }, { "sapphire", 13 }, { "demantoid", 6 }, { "diamond", 5 } },
-    [3] = { { "amethyst", 12 }, { "aquamarine", 16 }, { "emerald", 20 }, { "ruby", 18 }, { "sapphire", 17 }, { "demantoid", 9 }, { "diamond", 8 } },
-    [4] = { { "amethyst", 7 },  { "aquamarine", 11 }, { "emerald", 20 }, { "ruby", 19 }, { "sapphire", 18 }, { "demantoid", 13 }, { "diamond", 12 } },
-    [5] = { { "amethyst", 4 },  { "aquamarine", 8 },  { "emerald", 18 }, { "ruby", 19 }, { "sapphire", 18 }, { "demantoid", 16 }, { "diamond", 17 } },
+    [1] = {
+        { "amethyst", 15 }, { "aquamarine", 14 }, { "garnet", 13 }, { "topaz", 11 },
+        { "moonstone", 10 }, { "tourmaline", 9 }, { "emerald", 8 }, { "ruby", 6 },
+        { "sapphire", 6 }, { "tanzanite", 3 }, { "spinel", 2 }, { "demantoid", 1 },
+        { "opal", 1 }, { "padparadscha", 0.5 }, { "diamond", 0.5 },
+    },
+    [2] = {
+        { "amethyst", 8 }, { "aquamarine", 10 }, { "garnet", 10 }, { "topaz", 10 },
+        { "moonstone", 9 }, { "tourmaline", 10 }, { "emerald", 10 }, { "ruby", 9 },
+        { "sapphire", 9 }, { "tanzanite", 5 }, { "spinel", 4 }, { "demantoid", 2 },
+        { "opal", 2 }, { "padparadscha", 1 }, { "diamond", 1 },
+    },
+    [3] = {
+        { "amethyst", 4 }, { "aquamarine", 6 }, { "garnet", 7 }, { "topaz", 8 },
+        { "moonstone", 8 }, { "tourmaline", 10 }, { "emerald", 12 }, { "ruby", 11 },
+        { "sapphire", 10 }, { "tanzanite", 7 }, { "spinel", 6 }, { "demantoid", 4 },
+        { "opal", 3 }, { "padparadscha", 2 }, { "diamond", 2 },
+    },
 }
+GEM_WEIGHTS_BY_FLOOR[4] = GEM_WEIGHTS_BY_FLOOR[3]
+GEM_WEIGHTS_BY_FLOOR[5] = GEM_WEIGHTS_BY_FLOOR[3]
 
 local function pickWeighted(tbl, r)
     local tot = 0
@@ -376,6 +440,16 @@ local function rollGemPhenom(species, rng, galOdd, minTier)
         if p < 0.50 then return "fancy_pink"
         elseif p < 0.85 then return "fancy_blue"
         else return "galaxy" end
+    elseif species == "opal" then
+        return "play_of_color"
+    elseif species == "moonstone" then
+        return "adularescence"
+    elseif species == "tourmaline" then
+        return "watermelon"
+    elseif species == "spinel" then
+        return "jedi_neon"
+    elseif species == "padparadscha" then
+        return rng() < 0.5 and "star" or "galaxy"
     end
     return "galaxy"
 end
@@ -415,14 +489,7 @@ function M.MakeFloorRough(seed, floorNum, rareBonus, opts)
                 rough.phenom = orig.phenoms[floor(rng() * #orig.phenoms) + 1]
             end
         else
-            local stWeights
-            if floorNum <= 1 then
-                stWeights = { { "jade", 56 }, { "hetian", 18 }, { "tianhuang", 13 }, { "jixue", 13 } }
-            elseif floorNum == 2 then
-                stWeights = { { "jade", 46 }, { "hetian", 20 }, { "tianhuang", 17 }, { "jixue", 17 } }
-            else
-                stWeights = { { "jade", 36 }, { "tianhuang", 23 }, { "jixue", 22 }, { "hetian", 19 } }
-            end
+            local stWeights = { { "jade", 38 }, { "hetian", 14 }, { "tianhuang", 14 }, { "jixue", 14 }, { "nanhong", 10 }, { "lapis", 10 } }
             local stone = pickWeighted(stWeights, rng)
             local zMin = st.zhongMin + rb * 0.03
             if minTier >= 2 then zMin = max(zMin, 0.80)
@@ -439,22 +506,22 @@ function M.MakeFloorRough(seed, floorNum, rareBonus, opts)
     else
         local species
         if dId == "mogok" then
-            local pool = { { "ruby", 42 }, { "sapphire", 34 }, { "demantoid", 12 }, { "aquamarine", 12 } }
+            local pool = { { "ruby", 32 }, { "sapphire", 26 }, { "spinel", 16 }, { "padparadscha", 10 }, { "demantoid", 8 }, { "aquamarine", 8 } }
             species = pickWeighted(pool, rng)
         elseif dId == "muzo" then
-            local pool = { { "emerald", 54 }, { "aquamarine", 24 }, { "demantoid", 14 }, { "amethyst", 8 } }
+            local pool = { { "emerald", 38 }, { "tourmaline", 18 }, { "aquamarine", 14 }, { "tanzanite", 14 }, { "demantoid", 10 }, { "amethyst", 6 } }
             species = pickWeighted(pool, rng)
         elseif dId == "kimberlite" then
-            local pool = { { "diamond", 58 }, { "demantoid", 22 }, { "ruby", 10 }, { "sapphire", 10 } }
+            local pool = { { "diamond", 40 }, { "opal", 16 }, { "demantoid", 16 }, { "padparadscha", 10 }, { "ruby", 9 }, { "sapphire", 9 } }
             species = pickWeighted(pool, rng)
         else
             local wIdx = min(5, max(1, floor(floorNum or 1)))
             local wList = GEM_WEIGHTS_BY_FLOOR[wIdx]
             if minTier >= 2 then
-                local t2Pool = { { "diamond", 34 }, { "demantoid", 32 }, { "emerald", 18 }, { "ruby", 16 } }
+                local t2Pool = { { "diamond", 24 }, { "padparadscha", 18 }, { "opal", 16 }, { "demantoid", 16 }, { "spinel", 14 }, { "tanzanite", 12 } }
                 species = pickWeighted(t2Pool, rng)
             elseif minTier >= 1 then
-                local t1Pool = { { "ruby", 28 }, { "sapphire", 26 }, { "emerald", 26 }, { "demantoid", 12 }, { "diamond", 8 } }
+                local t1Pool = { { "ruby", 20 }, { "sapphire", 20 }, { "emerald", 18 }, { "tourmaline", 14 }, { "spinel", 10 }, { "tanzanite", 10 }, { "topaz", 8 } }
                 species = pickWeighted(t1Pool, rng)
             else
                 species = pickWeighted(wList, rng)
@@ -509,8 +576,13 @@ local JADE_GLOW = {
     niuxue   = { 0.78, 0.16, 0.18 },
     yangzhi  = { 0.98, 0.94, 0.82 },
     biyu     = { 0.22, 0.82, 0.44 },
-    tangyu   = { 0.86, 0.52, 0.24 },
-    qingbai  = { 0.70, 0.92, 0.80 },
+    tangyu     = { 0.86, 0.52, 0.24 },
+    qingbai    = { 0.70, 0.92, 0.80 },
+    shizihong  = { 0.98, 0.28, 0.14 },
+    jinhong    = { 0.94, 0.16, 0.16 },
+    meiguihong = { 0.88, 0.22, 0.36 },
+    diwanglan  = { 0.18, 0.36, 0.96 },
+    sajinlan   = { 0.28, 0.48, 0.98 },
 }
 
 function M.RoughGlowRgb(rough)

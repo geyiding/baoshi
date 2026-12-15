@@ -33,6 +33,8 @@ local page, tabRow, tabGuestBtn, tabAucBtn, pickMask, reserveMask
 local dockOrdIdxLbl, dockSubLbl, dockPrimaryBtn, dockSecondaryBtn, dockDeclineBtn, dockNextBtn
 ---@type table|nil
 local dockBuyIdxLbl, dockBuySubLbl, buyAcceptBtn, buySmallBtn, buyBigBtn, buyPitchBtn, buyWalkNextBtn, pitchCancelBtn
+---@type table|nil
+local sellerDock, dockSellIdxLbl, dockSellSubLbl, sellLabBtn, sellBuyBtn, sellRefuseBtn
 ---@type table[]
 local pitchBtns = {}
 ---@type table|nil
@@ -143,6 +145,9 @@ local function runHaggle(action, pointId)
     elseif outcome == "walked" then
         Audio.Play("drop", 0.7)
         Kit.ShowToast("客人拂袖离席，藏品留柜", true)
+    elseif outcome == "fake_caught" then
+        Audio.Play("drop", 0.7)
+        Kit.ShowToast(string.format("处理货被识破！声望-%d", floor((info and info.fameLoss) or 15)), true)
     elseif outcome == "pitched" then
         if info and info.fit == "hit" then
             Audio.Play("sparkle")
@@ -174,6 +179,7 @@ local function refreshGuestDocks()
     if #guests == 0 then
         if orderDock then orderDock:SetVisible(false) end
         if buyerDock then buyerDock:SetVisible(false) end
+        if sellerDock then sellerDock:SetVisible(false) end
         return
     end
     local count = #guests
@@ -182,6 +188,7 @@ local function refreshGuestDocks()
     if not g then
         if orderDock then orderDock:SetVisible(false) end
         if buyerDock then buyerDock:SetVisible(false) end
+        if sellerDock then sellerDock:SetVisible(false) end
         return
     end
 
@@ -189,6 +196,7 @@ local function refreshGuestDocks()
     if g.guestType == "commission" then
         if orderDock then orderDock:SetVisible(inGuestTab) end
         if buyerDock then buyerDock:SetVisible(false) end
+        if sellerDock then sellerDock:SetVisible(false) end
         local ord = g.order
         dockOrdIdxLbl:SetText(string.format("定制 %d/%d · %s", st.guestIdx, count, ord.title))
         local rem = Economy.OrderDaysLeft(ord)
@@ -209,8 +217,18 @@ local function refreshGuestDocks()
             if dockDeclineBtn then dockDeclineBtn:SetVisible(true) end
             dockNextBtn:SetVisible(true)
         end
+    elseif g.guestType == "seller" then
+        if orderDock then orderDock:SetVisible(false) end
+        if buyerDock then buyerDock:SetVisible(false) end
+        if sellerDock then sellerDock:SetVisible(inGuestTab) end
+        local sl, p = g.seller, g.piece
+        dockSellIdxLbl:SetText(string.format("来卖 %d/%d · %s", st.guestIdx, count, p.name or "待检货"))
+        local appV = floor(sl.apparentPrice or p.apparentPrice or p.price or 0)
+        dockSellSubLbl:SetText(string.format("外观估 %d金 · 卖家开价 %d金", appV, floor(sl.ask or 0)))
+        sellBuyBtn:SetText(string.format("收 %d金", floor(sl.ask or 0)))
     else
         if orderDock then orderDock:SetVisible(false) end
+        if sellerDock then sellerDock:SetVisible(false) end
         if buyerDock then buyerDock:SetVisible(inGuestTab) end
         local b, p = g.buyer, g.piece
         dockBuyIdxLbl:SetText(string.format("看货 %d/%d · %s", st.guestIdx, count, p.name or "展柜藏品"))
@@ -482,18 +500,21 @@ refreshAll = function()
     end
     if st.vip then
         if aucBidDock then aucBidDock:SetVisible(false) end
+        if sellerDock then sellerDock:SetVisible(false) end
         refreshVipDock()
         Kit.RefreshChrome()
         return
     end
     if vipDock then vipDock:SetVisible(false) end
     if st.aucBid then
+        if sellerDock then sellerDock:SetVisible(false) end
         refreshAuctionBidDock()
         Kit.RefreshChrome()
         return
     end
     if aucBidDock then aucBidDock:SetVisible(false) end
     if st.tab == 2 then
+        if sellerDock then sellerDock:SetVisible(false) end
         refreshAuctionDock()
     else
         if auctionDock then auctionDock:SetVisible(false) end
@@ -516,10 +537,13 @@ function M.Build()
         fontSize = 12.5,
         paddingHorizontal = 6,
         onClick = function()
-            local d, delivered, expired = Economy.AdvanceDay()
+            local d, delivered, expired, returns = Economy.AdvanceDay()
             Audio.Play("click")
             refreshAll()
-            if (expired or 0) > 0 then
+            if type(returns) == "table" and #returns > 0 then
+                local r0 = returns[1]
+                Kit.ShowToast(string.format("售假退赔！退%d金 声望-%d", floor(r0.refund or 0), #returns * 25), true)
+            elseif (expired or 0) > 0 then
                 Kit.ShowToast(string.format("第%d天 · %d笔委托过期(声望-%d)", d, expired, expired * 2), true)
             elseif (delivered or 0) > 0 then
                 Kit.ShowToast(string.format("第%d天 · 矿队送%d石", d, delivered))
@@ -673,6 +697,72 @@ function M.Build()
             UI.Panel {
                 width = "100%", flexDirection = "row", gap = 5,
                 children = { buyAcceptBtn, buySmallBtn, buyBigBtn, buyPitchBtn, pitchBtns[1], pitchBtns[2], pitchBtns[3], pitchCancelBtn, buyWalkNextBtn },
+            },
+        },
+    }
+
+    -- 卖货客桌面底座（鉴伪 / 直收 / 请回）
+    dockSellIdxLbl = UI.Label { text = "来卖 1/2", fontSize = 12.5, fontFamily = "serif", fontWeight = "bold", fontColor = C.gold, whiteSpace = "nowrap", flexShrink = 1 }
+    dockSellSubLbl = UI.Label { text = "开价", fontSize = 12, fontColor = C.paper, whiteSpace = "nowrap" }
+    sellLabBtn = Kit.Btn {
+        text = "拿去鉴定", variant = "gold", flexGrow = 1.15, flexBasis = 0, height = 44, paddingHorizontal = 4, fontSize = 12.5,
+        onClick = function()
+            local guests = Economy.GetParlorGuests()
+            local g = guests[st.guestIdx]
+            if not g or g.guestType ~= "seller" then return end
+            App.Goto("lab", { sellerId = g.seller.id })
+        end,
+    }
+    sellBuyBtn = Kit.Btn {
+        text = "直接收", variant = "primary", flexGrow = 1.05, flexBasis = 0, height = 44, paddingHorizontal = 4, fontSize = 12.5,
+        onClick = function()
+            local guests = Economy.GetParlorGuests()
+            local g = guests[st.guestIdx]
+            if not g or g.guestType ~= "seller" then return end
+            local ok, res = Economy.BuyFromSeller(g.seller.id)
+            if not ok then
+                Kit.ShowToast(tostring(res), true)
+                return
+            end
+            Audio.Play("coin")
+            Kit.ShowToast("收货入柜：" .. (res.name or ""))
+            refreshAll()
+        end,
+    }
+    sellRefuseBtn = Kit.Btn {
+        text = "请回", variant = "secondary", flexGrow = 0.75, flexBasis = 0, height = 44, paddingHorizontal = 4, fontSize = 12.5,
+        onClick = function()
+            local guests = Economy.GetParlorGuests()
+            local g = guests[st.guestIdx]
+            if not g or g.guestType ~= "seller" then return end
+            local ok, bonus = Economy.RefuseSeller(g.seller.id)
+            if ok then
+                Audio.Play("drop", 0.65)
+                if bonus and bonus > 0 then
+                    Kit.ShowToast(string.format("慧眼拒伪！声望 +%d", bonus))
+                else
+                    Kit.ShowToast("已请回")
+                end
+            end
+            refreshAll()
+        end,
+    }
+    sellerDock = UI.Panel {
+        width = "100%", height = 138, padding = 14, gap = 6,
+        justifyContent = "center", visible = false,
+        children = {
+            UI.Panel {
+                width = "100%", flexDirection = "row", justifyContent = "space-between", alignItems = "center", gap = 6,
+                children = {
+                    Kit.Btn { text = "‹", variant = "secondary", width = 36, height = 32, paddingHorizontal = 4, onClick = function() stepGuest(-1) end },
+                    dockSellIdxLbl,
+                    Kit.Btn { text = "›", variant = "secondary", width = 36, height = 32, paddingHorizontal = 4, onClick = function() stepGuest(1) end },
+                },
+            },
+            dockSellSubLbl,
+            UI.Panel {
+                width = "100%", flexDirection = "row", gap = 6,
+                children = { sellLabBtn, sellBuyBtn, sellRefuseBtn },
             },
         },
     }
@@ -979,7 +1069,7 @@ function M.Build()
                 local guests = Economy.GetParlorGuests()
                 local g = guests[st.guestIdx]
                 if g then
-                    local clientName = g.guestType == "buyer" and g.buyer.client or g.order.client
+                    local clientName = (g.guestType == "buyer" and g.buyer.client) or (g.guestType == "seller" and g.seller.client) or g.order.client
                     local prof = CLIENT_PROFILES[clientName]
                     local pHandle, iw, ih = 0, 0, 0
                     if prof and prof.portrait then
@@ -1000,8 +1090,9 @@ function M.Build()
 
                     -- 右上宣纸对话卡
                     local isBuyer = (g.guestType == "buyer")
+                    local isSeller = (g.guestType == "seller")
                     local bw = hasPortrait and max(170, w - floor(w * 0.47) - 12) or min(312, w - 36)
-                    local bh = isBuyer and 98 or 86
+                    local bh = (isBuyer or isSeller) and 98 or 86
                     local bx = hasPortrait and (w - bw - 12) or floor((w - bw) * 0.5)
                     local by = floor(max(122, deskRearY - pH * 0.94))
 
@@ -1028,7 +1119,24 @@ function M.Build()
 
                     Draw.RoundRect(vg, bx + 3, by + 4, bw - 6, bh - 4, 8, nvgRGBA(0, 0, 0, 115))
                     Draw.NineSlice(vg, "Textures/UI/card_paper_ivory.png", bx, by, bw, bh, { dstX = 12, dstY = 12, srcX = 24, srcY = 24 }, 1.0)
-                    if not isBuyer then
+                    if isSeller then
+                        ---@type table
+                        local sl = g.seller
+                        Draw.RoundRect(vg, bx + bw - 62, by + 13, 50, 18, 4, nvgRGBA(168, 36, 46, 225))
+                        Draw.TextFit(vg, bx + bw - 37, by + 22, "卖货客", 46, 9.5, { 255, 248, 236, 255 }, "c", "m", "serif", "bold")
+                        Draw.TextFit(vg, bx + 14, by + 22, clientName, bw - 82, 12, { 126, 46, 36, 255 }, "l", "m", "serif", "bold")
+                        Draw.TextFit(vg, bx + 14, by + 48, sl.quote or "祖传老货出手，看看成色？", bw - 26, 12, { 40, 26, 18, 255 }, "l", "m", "serif", "bold")
+                        Draw.TextFit(vg, bx + 14, by + 75, string.format("开价 %d 金", floor(sl.ask or 0)), bw - 28, 12.5, { 156, 34, 42, 255 }, "l", "m", "serif", "bold")
+
+                        local sw = nvgRadialGradient and nvgRadialGradient(vg, w * 0.5, deskY + 26, 6, 42, nvgRGBA(0, 0, 0, 125), nvgRGBA(0, 0, 0, 0))
+                        if sw then
+                            nvgBeginPath(vg)
+                            nvgEllipse(vg, w * 0.5, deskY + 26, 38, 12)
+                            nvgFillPaint(vg, sw)
+                            nvgFill(vg)
+                        end
+                        PieceIcon2D.Draw(vg, g.piece, w * 0.5, deskY - 6, 86, 86)
+                    elseif not isBuyer then
                         ---@type table
                         local ord = g.order
                         local rem = Economy.OrderDaysLeft(ord)
@@ -1190,7 +1298,7 @@ function M.Build()
             UI.Panel {
                 position = "absolute", left = 12, right = 12, bottom = 14,
                 pointerEvents = "box-none",
-                children = { orderDock, buyerDock, auctionDock, aucBidDock, vipDock },
+                children = { orderDock, buyerDock, sellerDock, auctionDock, aucBidDock, vipDock },
             },
             pickMask,
             reserveMask,
@@ -1219,6 +1327,12 @@ function M.Enter(data)
     end
     st.vip = nil
     st.guestIdx = tonumber(data.guestIdx or data.ordIdx) or 1
+    if data.qaGuestType then
+        local guests = Economy.GetParlorGuests()
+        for idx, g in ipairs(guests) do
+            if g.guestType == data.qaGuestType then st.guestIdx = idx; break end
+        end
+    end
     st.aucLotIdx = tonumber(data.lotIdx) or 1
     st.tab = tonumber(data.tab) or 1
     refreshAll()

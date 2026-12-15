@@ -114,12 +114,12 @@ end
 -- ---------------------------------------------------------------------------
 -- 图鉴键生成与统计（28 宝石 + 15 翡翠 = 43 项）
 -- ---------------------------------------------------------------------------
-M.GEM_SPECIES_ORDER = { "amethyst", "aquamarine", "emerald", "ruby", "sapphire", "demantoid", "diamond" }
+M.GEM_SPECIES_ORDER = Species.SPECIES_ORDER
 M.GEM_CUT_ORDER = { "round", "oval", "emerald", "princess", "cabochon" }
 M.GEM_MOUNT_ORDER = { "ring", "pendant" }
 M.JADE_ZHONG_NAMES = { "豆种", "糯种", "糯冰种", "冰种", "玻璃种" }
 M.JADE_PROD_ORDER = { "bangle", "buckle", "cabochon" }
-M.EXOTIC_STONES = { "tianhuang", "jixue", "hetian" }
+M.EXOTIC_STONES = { "tianhuang", "jixue", "hetian", "nanhong", "lapis" }
 
 local COMPARE_TEX = {
     amethyst = "Textures/Compare/amethyst.png",
@@ -274,8 +274,12 @@ function M.GetStoneCodexCatalog()
             cat = "gem",
             name = sp.name,
             icon = COMPARE_TEX[sk],
+            thumbSpec = {
+                kind = "gem", species = sk, cut = "round", mount = "ring",
+                metal = metalM, sat = 1.0, grade = 3,
+            },
             note = sp.note,
-            craftSummary = string.format("可制 %d 款饰品 · 5切工×2托型 · 光环/手链", #items),
+            craftSummary = string.format("可制 %d 款 · 5切工×2托 · 光环/手链", #items),
             unlocked = gotStone,
             total = #items,
             items = items,
@@ -299,7 +303,11 @@ function M.GetStoneCodexCatalog()
                 g = codex[string.format("stone:%s:%s", sk, pk)]
             end
             if g ~= nil then gotStone = gotStone + 1 end
-            local defHue = sk == "tianhuang" and "juhuang" or (sk == "jixue" and "dahong" or (sk == "hetian" and "yangzhi" or "green"))
+            local defHue = sk == "tianhuang" and "juhuang"
+                or (sk == "jixue" and "dahong"
+                or (sk == "hetian" and "yangzhi"
+                or (sk == "nanhong" and "shizihong"
+                or (sk == "lapis" and "diwanglan" or "green"))))
             items[#items + 1] = {
                 key = sk .. ":" .. pk,
                 title = pName,
@@ -316,7 +324,11 @@ function M.GetStoneCodexCatalog()
             }
         end
         -- 雕件题材：每种玉石 4 款
-        local defHueC = sk == "tianhuang" and "juhuang" or (sk == "jixue" and "dahong" or (sk == "hetian" and "biyu" or "green"))
+        local defHueC = sk == "tianhuang" and "juhuang"
+            or (sk == "jixue" and "dahong"
+            or (sk == "hetian" and "biyu"
+            or (sk == "nanhong" and "jinhong"
+            or (sk == "lapis" and "diwanglan" or "green"))))
         for _, did in ipairs(CarveData.ORDER) do
             local key = string.format("carve:%s:%s", sk, did)
             local g = codex[key]
@@ -345,8 +357,13 @@ function M.GetStoneCodexCatalog()
             cat = "jade",
             name = stDef.name,
             icon = COMPARE_TEX[sk],
+            thumbSpec = {
+                kind = "jade", stone = sk,
+                product = (sk == "tianhuang" or sk == "jixue") and "seal" or "buckle",
+                hue = defHueC, zhong = 0.78, green = 0.80, grade = 3,
+            },
             note = stDef.note,
-            craftSummary = string.format("可制 %d 款器型 · 含 %d 款俏雕", #items, #CarveData.ORDER),
+            craftSummary = string.format("可制 %d 款 · 含 %d 款俏雕", #items, #CarveData.ORDER),
             unlocked = gotStone,
             total = #items,
             items = items,
@@ -593,6 +610,7 @@ function M.EnsureDaily()
 
     M.EnsureOrders(day)
     M.EnsureBuyers(day)
+    M.EnsureSellers(day)
 
     if M.IsCatalogDay(day) then
         M.EnsureAuction(day)
@@ -740,12 +758,12 @@ end
 
 function M.RecordPieceSold(piece, price, soldVia)
     if not piece then return false end
-    local cost = floor(piece.costPaid or 0)
+    local cost = floor((piece.bought and piece.bought.price) or piece.costPaid or 0)
     local mult = cost > 0 and (price / cost) or 0
     return M.RecordChronicle({
         id = piece.id,
         name = piece.name or "珍品珠宝",
-        origin = piece.originName or "自采矿脉",
+        origin = (piece.bought and piece.bought.from) or piece.originName or "自采矿脉",
         phenomName = piece.phenomName,
         cost = cost,
         price = price,
@@ -1315,12 +1333,22 @@ function M.GetParlorGuests()
             buyers[#buyers + 1] = { guestType = "buyer", buyer = b, piece = p }
         end
     end
+    local sellers = {}
+    for _, s in ipairs(Store.state.sellers or {}) do
+        if s.state == "active" and s.piece then
+            sellers[#sellers + 1] = { guestType = "seller", seller = s, piece = s.piece }
+        end
+    end
     local orders = Store.state.orders or {}
-    local bi, oi = 1, 1
-    while bi <= #buyers or oi <= #orders do
+    local bi, si, oi = 1, 1, 1
+    while bi <= #buyers or si <= #sellers or oi <= #orders do
         if bi <= #buyers then
             guests[#guests + 1] = buyers[bi]
             bi = bi + 1
+        end
+        if si <= #sellers then
+            guests[#guests + 1] = sellers[si]
+            si = si + 1
         end
         if oi <= #orders then
             guests[#guests + 1] = { guestType = "commission", order = orders[oi], orderIdx = oi }
@@ -1344,6 +1372,32 @@ function M.HaggleAction(buyerId, action, pointId)
     local tr = M.BUYER_TRAITS[b.trait] or M.BUYER_TRAITS.easygoing
 
     if action == "accept" then
+        local trKnown = type(p.treat) == "table" and p.treat.known
+        if type(p.treat) == "table" and p.treat.level == "处理" and not trKnown then
+            local detChance = (b.trait == "connoisseur") and 0.60 or 0.15
+            local rng = Judge.Rng(((Store.state.day or 1) * 313 + (p.seed or 17) * 29) & 0xFFFFFFFF)
+            if rng() < detChance then
+                p.treat.known = true
+                M.RefreshPieceAppraisal(p)
+                M.AddFame(-15, "售出未明示处理货被识破")
+                b.state = "walked"
+                b.moodLine = "这成色不对！竟拿处理货充真品！"
+                Store.MarkDirty()
+                Store.Flush()
+                return true, "fake_caught", { fameLoss = 15 }
+            else
+                local price = floor(b.offer or b.baseVal)
+                Store.state.lab = Store.state.lab or { tools = { loupe = 1, uv = 0, spec = 0 }, liabilities = {} }
+                Store.state.lab.liabilities = Store.state.lab.liabilities or {}
+                Store.state.lab.liabilities[#Store.state.lab.liabilities + 1] = {
+                    pieceName = p.name or "处理藏品",
+                    price = price,
+                    dueDay = (Store.state.day or 1) + 2 + floor(rng() * 3),
+                    client = b.client,
+                }
+                Store.state.stats.fakesSold = (Store.state.stats.fakesSold or 0) + 1
+            end
+        end
         local price = floor(b.offer or b.baseVal)
         local fameGain = max(4, floor((p.grade or 2) * 4 + (price > b.baseVal and 3 or 0)))
         M.RecordPieceSold(p, price, "前厅议价")
@@ -1769,12 +1823,363 @@ function M.LeaseDistrict(districtId)
     return true, string.format("承包3天 · 首批%d石入仓", #batch)
 end
 
+-- ---------------------------------------------------------------------------
+-- 鉴伪卖货客与 3D 实验室仪器 / 送检 / 售后赔付机制
+-- ---------------------------------------------------------------------------
+function M.RefreshPieceAppraisal(piece)
+    if not piece then return nil end
+    local out
+    if piece.kind == "jade" then
+        out = Judge.JudgeJade({
+            stone = piece.stone or "jade",
+            zhong = piece.zhong or 0.7,
+            hue = piece.hue or "green",
+            green = piece.green or 0.7,
+            cotton = piece.cotton or 0.08,
+            cracked = piece.cracked or false,
+            phenom = piece.phenom,
+            polish = piece.polish or 0.92,
+            shape = piece.shape or 1.0,
+            product = piece.product or "buckle",
+            metal = (piece.product == "cabochon") and "gold" or nil,
+            treat = piece.treat,
+        })
+    elseif piece.kind == "gem" then
+        out = Judge.JudgeGem({
+            species = piece.species or "ruby",
+            sat = piece.sat or 1.0,
+            clarity = piece.clarity or 0.08,
+            rare = piece.rare,
+            phenom = piece.phenom or piece.rare,
+            crackInside = piece.crackInside,
+            crackSevere = piece.crackSevere,
+            tierErr = piece.tierErr or { crown = 0.03, pav = 0.03 },
+            polish = piece.polish or 0.92,
+            carat = piece.carat or 1.2,
+            cut = piece.cut or "round",
+            kind = piece.mount or "ring",
+            metal = piece.metal or "gold",
+            treat = piece.treat,
+        })
+    end
+    if out then
+        piece.price = out.value
+        piece.grade = out.grade
+        piece.score = out.q
+        piece.unique = out.unique
+        piece.phenomName = out.phenomName
+    end
+    return out
+end
+
+local function makeSellerPiece(seed, isTreated, forceKind)
+    local rng = Judge.Rng((seed * 7919 + 41) & 0xFFFFFFFF)
+    local pickJade = (forceKind == "jade") or (forceKind ~= "gem" and rng() < 0.55)
+    local piece, apparentA, treat
+    if pickJade then
+        local r = JadeData.MakeJadeRough(seed, { stone = "jade" })
+        local prods = { "bangle", "buckle", "plaque" }
+        local prod = prods[floor(rng() * #prods) + 1]
+        local z = min(0.92, max(0.45, (r.zhong or 0.6) + 0.14))
+        local cotton = max(0.02, (r.cotton or 0.08) * 0.5)
+        if isTreated then
+            z = min(0.95, z + 0.16)
+            cotton = max(0.01, cotton * 0.3)
+            treat = {
+                kind = "b_jade",
+                level = "处理",
+                tells = { loupe = rng() < 0.55, uv = rng() < 0.88, spec = true },
+                spots3D = { { 0.42, 0.24, -0.62 }, { -0.36, 0.16, -0.58 } },
+                found = { loupe = false, uv = false, spec = false },
+                known = false,
+                trueMul = floor((0.06 + rng() * 0.04) * 100) / 100,
+            }
+        end
+        piece = {
+            id = Store.NewId(),
+            kind = "jade",
+            stone = "jade",
+            product = prod,
+            hue = r.hue or "green",
+            zhong = z,
+            green = r.green or 0.72,
+            cotton = cotton,
+            cracked = false,
+            polish = 0.90 + rng() * 0.08,
+            shape = 1.0,
+            seed = seed,
+            J = r.J,
+            treat = treat,
+        }
+        piece.name = JadeData.JadeName(piece)
+        local out = Judge.JudgeJade(piece)
+        apparentA = out.value
+        piece.price = apparentA
+        piece.apparentPrice = apparentA
+        piece.grade = out.grade
+        piece.score = out.q
+        piece.unique = out.unique
+        piece.phenomName = out.phenomName
+    else
+        local isOil = (not isTreated) and (rng() < 0.28)
+        local spId = isOil and "emerald" or "ruby"
+        local r = Rough.MakeRough(seed, { force = spId })
+        local carat = 0.85 + rng() * 1.45
+        local clarity = max(0.02, (r.clarity or 0.14) * (isTreated and 0.25 or 0.55))
+        local err = 0.02 + rng() * 0.04
+        local cutId = rng() < 0.55 and "round" or "oval"
+        local mountId = rng() < 0.65 and "ring" or "pendant"
+        local metalId = rng() < 0.6 and "gold" or "platinum"
+        if isTreated then
+            treat = {
+                kind = "lead_glass",
+                level = "处理",
+                tells = { loupe = rng() < 0.65, uv = rng() < 0.35, spec = true },
+                spots3D = { { 0.30, 0.22, -0.24 }, { -0.26, 0.18, -0.22 } },
+                found = { loupe = false, uv = false, spec = false },
+                known = false,
+                trueMul = floor((0.08 + rng() * 0.04) * 100) / 100,
+            }
+        elseif isOil then
+            treat = {
+                kind = "oil",
+                level = "优化",
+                tells = { loupe = true, uv = rng() < 0.50, spec = true },
+                spots3D = { { 0.18, 0.24, -0.20 } },
+                found = { loupe = false, uv = false, spec = false },
+                known = false,
+                trueMul = 0.90,
+            }
+        end
+        piece = {
+            id = Store.NewId(),
+            kind = "gem",
+            species = spId,
+            cut = cutId,
+            mount = mountId,
+            metal = metalId,
+            prongs = 4,
+            sat = r.sat or 1.0,
+            clarity = clarity,
+            cloud = 0.0,
+            carat = floor(carat * 100) / 100,
+            tierErr = { crown = err, pavilion = err },
+            polish = 0.92,
+            seed = seed,
+            treat = treat,
+        }
+        piece.name = Judge.PieceName({ species = spId, kind = mountId, metal = metalId })
+        local out = Judge.JudgeGem({
+            species = spId, sat = piece.sat, clarity = clarity, tierErr = piece.tierErr,
+            polish = piece.polish, carat = piece.carat, cut = cutId, kind = mountId, metal = metalId,
+        })
+        apparentA = out.value
+        piece.price = apparentA
+        piece.apparentPrice = apparentA
+        piece.grade = out.grade
+        piece.score = out.q
+    end
+    return piece, apparentA, rng
+end
+
+function M.EnsureSellers(day)
+    day = (type(day) == "number") and day or Store.state.day or 1
+    Store.state.sellers = type(Store.state.sellers) == "table" and Store.state.sellers or {}
+    local list = Store.state.sellers
+    if (Store.state.sellersDay or 0) ~= day then
+        list = {}
+        Store.state.sellers = list
+        Store.state.sellersDay = day
+        Store.MarkDirty()
+    end
+    local fame = Store.state.fame or 0
+    local target = (fame >= 150) and 2 or 1
+    if #list == 0 then
+        local treatRate = (fame >= 150) and 0.45 or 0.35
+        for seq = 1, target do
+            local seed = (day * 733 + seq * 211 + fame * 7) & 0xFFFFFFFF
+            local rng = Judge.Rng(seed)
+            local isTreated = (seq == 1 and day == 1) and true or (rng() < treatRate)
+            local piece, A, pr = makeSellerPiece(seed, isTreated)
+            local askMul = isTreated and (0.62 + pr() * 0.16) or (0.45 + pr() * 0.20)
+            local ask = max(80, floor(A * askMul / 10) * 10)
+            local client = CLIENT_POOL[floor(pr() * #CLIENT_POOL) + 1]
+            list[#list + 1] = {
+                id = string.format("sell_%d_%d", day, seq),
+                client = client,
+                state = "active",
+                ask = ask,
+                apparentPrice = A,
+                haggled = false,
+                piece = piece,
+                quote = isTreated and "货色难得，急周转诚心出。" or "祖传老货，家里急用低价转。",
+            }
+        end
+        Store.MarkDirty()
+    end
+    return list
+end
+
+function M.FindSeller(sellerId)
+    for _, s in ipairs(Store.state.sellers or {}) do
+        if s.id == sellerId then return s end
+    end
+    return nil
+end
+
+function M.BuyFromSeller(sellerId, customPrice)
+    local s = M.FindSeller(sellerId)
+    if not s or s.state ~= "active" or not s.piece then return false, "卖货客已离开" end
+    local cap = Config.CabinetCapacity(Store.state)
+    if #(Store.state.pieces or {}) >= cap then
+        return false, "展柜已满，先清理或升级"
+    end
+    local price = floor(customPrice or s.ask or 0)
+    if not M.SpendMoney(price, "前厅收货：" .. (s.piece.name or "")) then
+        return false, string.format("现金不足 %d 金", price)
+    end
+    local p = s.piece
+    p.bought = { from = "卖货客·" .. (s.client or ""), price = price, day = Store.state.day or 1 }
+    p.costPaid = price
+    M.RefreshPieceAppraisal(p)
+    Store.AddPiece(p)
+    s.state = "bought"
+    Store.MarkDirty()
+    Store.Flush()
+    return true, p, price
+end
+
+function M.RefuseSeller(sellerId)
+    local s = M.FindSeller(sellerId)
+    if not s or s.state ~= "active" then return false end
+    s.state = "refused"
+    local p = s.piece
+    local lab = Store.state.lab or { caughtToday = 0, caughtDay = 0 }
+    Store.state.lab = lab
+    local day = Store.state.day or 1
+    if (lab.caughtDay or 0) ~= day then
+        lab.caughtDay = day
+        lab.caughtToday = 0
+    end
+    local bonus = 0
+    if p and p.treat and p.treat.known and p.treat.level == "处理" then
+        Store.state.stats.fakesCaught = (Store.state.stats.fakesCaught or 0) + 1
+        if (lab.caughtToday or 0) < 2 then
+            lab.caughtToday = (lab.caughtToday or 0) + 1
+            bonus = 3
+            M.AddFame(bonus, "好眼力拒收处理货")
+        end
+    end
+    Store.MarkDirty()
+    Store.Flush()
+    return true, bonus
+end
+
+function M.HaggleSeller(sellerId)
+    local s = M.FindSeller(sellerId)
+    if not s or s.state ~= "active" or not s.piece then return false, "卖货客已离开" end
+    local tr = s.piece.treat
+    if type(tr) == "table" and tr.known and tr.level == "处理" then
+        local low = max(20, floor((s.apparentPrice or s.piece.apparentPrice or 400) * 0.15 / 10) * 10)
+        s.ask = min(s.ask, low)
+        s.haggled = true
+        s.quote = "行家眼里不揉沙，按原料价折算……"
+        Store.MarkDirty()
+        return true, s.ask, "处理破绽压价"
+    elseif type(tr) == "table" and tr.known and tr.level == "优化" then
+        s.ask = max(40, floor(s.ask * 0.95 / 10) * 10)
+        s.haggled = true
+        s.quote = "常规注油行业都认，给你再让五厘。"
+        Store.MarkDirty()
+        return true, s.ask, "优化让利"
+    end
+    if s.haggled then return false, "卖家已到最低价" end
+    s.ask = max(40, floor(s.ask * 0.90 / 10) * 10)
+    s.haggled = true
+    s.quote = "看您诚心要，再让一成！"
+    Store.MarkDirty()
+    return true, s.ask, "诚心让价"
+end
+
+function M.BuyLabTool(toolKey)
+    local cfg = Config.LAB_TOOLS and Config.LAB_TOOLS[toolKey]
+    if not cfg then return false, "未知仪器" end
+    Store.state.lab = Store.state.lab or { tools = { loupe = 1, uv = 0, spec = 0 }, liabilities = {} }
+    Store.state.lab.tools = Store.state.lab.tools or { loupe = 1, uv = 0, spec = 0 }
+    if (Store.state.lab.tools[toolKey] or 0) >= 1 then
+        return true, "已配备"
+    end
+    if not M.SpendMoney(cfg.price, "购置鉴宝仪器：" .. cfg.name) then
+        return false, string.format("%s需 %d 金", cfg.name, cfg.price)
+    end
+    Store.state.lab.tools[toolKey] = 1
+    Store.MarkDirty()
+    Store.Flush()
+    return true, cfg.name .. "已入台"
+end
+
+function M.LabSendFee(piece)
+    local a = (piece and (piece.apparentPrice or piece.price)) or 600
+    return max(80, min(300, floor(a * 0.03 / 10) * 10))
+end
+
+function M.SendToLab(piece)
+    if not piece then return false, "无检件" end
+    Store.state.lab = Store.state.lab or { tools = { loupe = 1, uv = 0, spec = 0 }, sentToday = 0, sentDay = 0, liabilities = {} }
+    local lab = Store.state.lab
+    local day = Store.state.day or 1
+    if (lab.sentDay or 0) ~= day then
+        lab.sentDay = day
+        lab.sentToday = 0
+    end
+    if (lab.sentToday or 0) >= 2 then
+        return false, "外检站今日已满 2 件"
+    end
+    local fee = M.LabSendFee(piece)
+    if not M.SpendMoney(fee, "权威检测站送检") then
+        return false, string.format("送检费需 %d 金", fee)
+    end
+    lab.sentToday = (lab.sentToday or 0) + 1
+    if type(piece.treat) == "table" then
+        piece.treat.found = piece.treat.found or {}
+        piece.treat.found.spec = true
+        piece.treat.known = true
+    end
+    M.RefreshPieceAppraisal(piece)
+    Store.MarkDirty()
+    Store.Flush()
+    return true, fee
+end
+
 function M.AdvanceDay()
     Store.state.day = (Store.state.day or 1) + 1
     Store.state.tripsToday = 0
     Store.state.buyers = {}
     Store.state.buyersDay = 0
+    Store.state.sellers = {}
+    Store.state.sellersDay = 0
     Store.state.pubAuction = nil
+
+    -- 结算到期未曝光处理货的售后退货赔付
+    local returns = {}
+    local lab = Store.state.lab
+    if lab and type(lab.liabilities) == "table" and #lab.liabilities > 0 then
+        local keep = {}
+        for _, liab in ipairs(lab.liabilities) do
+            if (liab.dueDay or 99999) <= Store.state.day then
+                local refund = floor(liab.price or 0)
+                if refund > 0 then
+                    Store.state.money = max(0, (Store.state.money or 0) - refund)
+                    Store.PushLedger("out", refund, Store.state.money, "售假退赔：" .. (liab.pieceName or ""))
+                end
+                M.AddFame(-25, "售后退货重罚：" .. (liab.pieceName or ""))
+                returns[#returns + 1] = { pieceName = liab.pieceName, refund = refund, client = liab.client }
+            else
+                keep[#keep + 1] = liab
+            end
+        end
+        lab.liabilities = keep
+    end
 
     -- 承包矿口每日自动送入原始产地毛料至工坊仓库
     local delivered = 0
@@ -1795,12 +2200,13 @@ function M.AdvanceDay()
     M.GenerateDailyMarket(Store.state.day)
     local expired = M.EnsureOrders(Store.state.day)
     M.EnsureBuyers(Store.state.day)
+    M.EnsureSellers(Store.state.day)
     if M.IsCatalogDay(Store.state.day) then
         M.EnsureAuction(Store.state.day)
     end
     Store.MarkDirty()
     Store.Flush()
-    return Store.state.day, delivered, expired
+    return Store.state.day, delivered, expired, returns
 end
 
 return M

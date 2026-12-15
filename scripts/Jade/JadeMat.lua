@@ -387,6 +387,7 @@ function M.CreatePiece(parent, rough, opts)
     else
         mat:SetShaderParameter("u_crack", Variant(Vector4(0, 1, 0, 99)))
     end
+    mat:SetShaderParameter("u_lab", Variant(Vector4(0, 0, 0, 0)))
 
     self.mm = mm
     self.steps = steps
@@ -472,6 +473,12 @@ function JadePiece:SetLight(v)
     self.mat:SetShaderParameter("u_params", Variant(Vector4(self.mm, 1.15, self.light, self.blank)))
 end
 
+function JadePiece:SetLab(uvOn, pulse, treatMode, loupeZoom)
+    if self.mat then
+        self.mat:SetShaderParameter("u_lab", Variant(Vector4(uvOn or 0.0, pulse or 0.0, treatMode or 0.0, loupeZoom or 0.0)))
+    end
+end
+
 function JadePiece:Update(cameraNode)
     cameraNode = cameraNode or Gfx.cameraNode
     if not cameraNode then return end
@@ -519,6 +526,7 @@ function M.BoulderMaterial(rough)
     else
         mat:SetShaderParameter("u_crack", Variant(Vector4(0, 1, 0, 99)))
     end
+    mat:SetShaderParameter("u_lab", Variant(Vector4(0, 0, 0, 0)))
     mat:SetShaderParameter("u_env_log", Variant(Vector2(-14.0, 24.0)))
     return mat
 end

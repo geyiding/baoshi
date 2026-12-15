@@ -24,6 +24,8 @@ uniform vec4 u_edge_col = vec4(1.0, 0.886, 0.69, 1.0);
 uniform vec4 u_glow = vec4(0.0, 0.0, 0.0, 0.0);
 // x = mode (0=none, 1=star, 2=catseye, 3=trapiche, 4=fluorescence), y = strength, z = tintShift, w = boost
 uniform vec4 u_phenom = vec4(0.0, 0.0, 0.0, 0.0);
+// x = uvOn, y = uvPulse, z = treatMode (0=none, 1=lead_glass, 2=oil), w = loupeZoom
+uniform vec4 u_lab = vec4(0.0, 0.0, 0.0, 0.0);
 
 varying vec3 v_pos;
 varying vec3 v_n;
@@ -292,6 +294,21 @@ void fragment() {
         }
     }
     col *= u_params.w;
+
+    if (u_lab.z > 0.5) {
+        vec3 fnLab = vnoise3(P * 11.0 + 2.3);
+        float fissure = pow(max(0.0, 1.0 - abs(fnLab.x - 0.5) * 4.2), 2.4);
+        if (u_lab.w > 0.01 && u_lab.z < 1.5) {
+            float viewShift = clamp(dot(Vd, normalize(fnLab - 0.5)) * 0.5 + 0.5, 0.0, 1.0);
+            vec3 flashCol = mix(vec3(0.18, 0.52, 1.0), vec3(1.0, 0.44, 0.12), smoothstep(0.25, 0.75, viewShift));
+            col += flashCol * fissure * u_lab.w * 0.95;
+        }
+        if (u_lab.x > 0.01 && u_lab.z < 1.5) {
+            col += mix(vec3(0.35, 0.56, 0.95), vec3(0.95, 0.48, 0.24), fnLab.y) * fissure * u_lab.x * (0.48 + 0.25 * u_lab.y);
+        } else if (u_lab.x > 0.01 && u_lab.z >= 1.5) {
+            col += vec3(0.45, 0.85, 0.30) * fissure * u_lab.x * (0.30 + 0.18 * u_lab.y);
+        }
+    }
 
     float edgeStr = u_params2.z;
     if (edgeStr > 0.001) {

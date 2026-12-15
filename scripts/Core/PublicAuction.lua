@@ -184,6 +184,7 @@ function M.EnsureSession(day)
         end
         maxLampSec = 6.0
     end
+    local extraApp = (Store.state and Store.state.curios and min(2, max(0, floor(tonumber(Store.state.curios.water_crystal) or 0)))) or 0
     Store.state.pubAuction = {
         version = 3,
         day = day,
@@ -191,7 +192,7 @@ function M.EnsureSession(day)
         perLotLamp = perLotLamp,
         maxLampSec = maxLampSec,
         lampSecLeft = maxLampSec,
-        appraisalsLeft = 2,
+        appraisalsLeft = 2 + extraApp,
         lastSoldMul = 1.0,
         lots = lots,
     }

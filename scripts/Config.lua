@@ -78,6 +78,12 @@ M.ABILITY_LEVELS = {
     backpack = 2,
 }
 
+M.LAB_TOOLS = {
+    loupe = { id = "loupe", name = "十倍镜", price = 0 },
+    uv    = { id = "uv",    name = "紫外灯", price = 2800 },
+    spec  = { id = "spec",  name = "光谱仪", price = 8800 },
+}
+
 M.REDEEM_CODES = {
     BAOJIANG2026 = { money = 500, label = "开张贺礼 +500金" },
     BAOSHIDASHI = { money = 800, label = "匠心赠礼 +800金" },
@@ -175,7 +181,9 @@ end
 
 function M.SaleMultiplier(st)
     local lv = math.floor(M.UpgradeLevel(st, "setting"))
-    return SALE_MULT[lv + 1] or 1.55
+    local base = SALE_MULT[lv + 1] or 1.55
+    local amber = (st and st.curios and math.min(3, math.max(0, math.floor(tonumber(st.curios.amber_fossil) or 0)))) or 0
+    return base + amber * 0.05
 end
 
 function M.CabinetCapacity(st)

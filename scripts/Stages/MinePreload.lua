@@ -100,17 +100,18 @@ local function createJob(floorNum, rareBonus, districtId)
     end
 
     local nodules = {}
-    for i = 1, 5 do
+    for i = 1, 6 do
         local r = 0.36 + math.random() * 0.11
         local pos
-        if floorNum == 1 and i == 1 then
-            pos = tryPlace(-0.55, 0.55, -0.2, 0.8, r, 0.02, 0.04, 0.35)
+        if i == 1 then
+            pos = tryPlace(-0.55, 0.55, -0.2, 0.8, r, 0.02, 0.04, 0.34)
         else
-            pos = tryPlace(-1.25, 1.25, -2.0, 2.0, r, 0.22, 0.56, 0.34)
+            pos = tryPlace(-1.25, 1.25, -2.0, 2.0, r, 0.22, 0.56, 0.32)
         end
         if pos then
             local rs = ((baseSeed * 31 + floorNum * 1301 + i * 7919) % 99991) + 1
-            local rough = MineData.MakeFloorRough(rs, floorNum, rareBonus, { districtId = dId })
+            local tierMin = (i == 6) and 1 or 0
+            local rough = MineData.MakeFloorRough(rs, 2, rareBonus, { districtId = dId, minTier = tierMin })
             local nr = Pack.NoduleRadius(rough)
             local meta = MineData.ClassifyRough(rough)
             nodules[#nodules + 1] = {
@@ -118,7 +119,7 @@ local function createJob(floorNum, rareBonus, districtId)
                 r = nr,
                 rough = rough,
                 meta = meta,
-                starterPeek = (floorNum == 1 and i == 1),
+                starterPeek = (i == 1),
                 exp = 0,
                 found = false,
                 taken = false,
@@ -139,8 +140,8 @@ local function createJob(floorNum, rareBonus, districtId)
             built = MineFx.BuildBlastCrystal(floorRoot, pos, seedVal)
         elseif kind == "geode" then
             built = MineFx.BuildGeodeCluster(floorRoot, pos, extra.glowRgb, seedVal)
-        elseif kind == "crack" then
-            built = MineFx.BuildDescentCrack(floorRoot, pos)
+        elseif kind == "artifact" then
+            built = MineFx.BuildExtraFindMesh(floorRoot, pos, extra.findDef, seedVal)
         end
         if not built then return end
         if built.node then built.node:SetDeepEnabled(false) end
@@ -155,6 +156,7 @@ local function createJob(floorNum, rareBonus, districtId)
             seepMat = built.seepMat,
             glowRgb = built.glowRgb,
             goldAmt = extra and extra.goldAmt or 0,
+            findDef = extra and extra.findDef or nil,
             exp = 0,
             found = false,
             taken = false,
@@ -162,23 +164,26 @@ local function createJob(floorNum, rareBonus, districtId)
     end
 
     addSpecial("supply", 0.30, tryPlace(-1.2, 1.2, -1.6, 1.8, 0.30, 0.22, 0.42, 0.24, true), {})
-    local goldCount = (floorNum >= 4 and math.random() < 0.5) and 2 or 1
+    local goldCount = math.random() < 0.45 and 2 or 1
     for gi = 1, goldCount do
         local gAmt = math.random(st.goldMin, st.goldMax)
         addSpecial("gold", 0.28, tryPlace(-1.25, 1.25, -1.9, 1.9, 0.28, 0.24, 0.46, 0.24, gi == 1), { goldAmt = gAmt })
     end
-    if floorNum == 3 or math.random() < st.geodeChance then
+    if math.random() < max(0.55, st.geodeChance or 0.58) then
         local gPos = tryPlace(-1.05, 1.05, -1.3, 1.5, 0.44, 0.28, 0.54, 0.26, true)
         if gPos then
-            local gSample = MineData.MakeFloorRough(baseSeed + floorNum * 991, floorNum + 1, rareBonus, { minTier = 2, districtId = dId })
+            local gSample = MineData.MakeFloorRough(baseSeed + 991, 2, rareBonus, { minTier = 2, districtId = dId })
             addSpecial("geode", 0.44, gPos, { glowRgb = MineData.RoughGlowRgb(gSample) })
         end
     end
-    if math.random() < 0.45 then
+    if math.random() < 0.55 then
         addSpecial("blast", 0.30, tryPlace(-1.15, 1.15, -1.5, 1.5, 0.30, 0.22, 0.40, 0.24, false), {})
     end
-    local cX = (math.random() < 0.5 and -1 or 1) * (0.45 + math.random() * 0.65)
-    addSpecial("crack", 0.36, tryPlace(cX - 0.35, cX + 0.35, -2.0, -0.7, 0.36, 0.20, 0.36, 0.22, true), {})
+    local artCount = math.random() < 0.45 and 2 or 1
+    for ai = 1, artCount do
+        local fDef = MineData.RollExtraFind(dId)
+        addSpecial("artifact", 0.30, tryPlace(-1.2, 1.2, -1.7, 1.7, 0.30, 0.22, 0.42, 0.24, ai == 1), { findDef = fDef })
+    end
     floorRoot:SetDeepEnabled(false)
 
     local veinSources = {}
@@ -288,12 +293,9 @@ local function queueFloor(floorNum)
     queue[#queue + 1] = floorNum
 end
 
-function M.EnsureAhead(fromFloor)
-    local f0 = max(1, floor(tonumber(fromFloor) or 1))
-    for f = f0, max(4, f0 + 2) do
-        if not cache[f] then
-            queueFloor(f)
-        end
+function M.EnsureAhead(_)
+    if not cache[1] then
+        queueFloor(1)
     end
 end
 
@@ -369,7 +371,6 @@ function M.TakeFloor(floorNum, targetParent, rareBonus, districtId)
         job.floorRoot.scale = Vector3(1, 1, 1)
         job.floorRoot:SetDeepEnabled(true)
     end
-    M.EnsureAhead(floorNum + 1)
     return job
 end
 

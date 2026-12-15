@@ -363,6 +363,29 @@ function M.BuildBlastCrystal(parent, pos, seed)
     return { node = grp, halo = halo, haloMat = haloMat, glowRgb = { 1.0, 0.44, 0.18 } }
 end
 
+-- 3b. 矿壁额外古件奇物（DIY古金/珍珠配件 + 镇店古玩奇物）
+function M.BuildExtraFindMesh(parent, pos, findDef, seed)
+    local grp = parent:CreateChild("SpecArtifact")
+    grp.position = pos
+    local rgb = (findDef and findDef.glow) or { 1.0, 0.82, 0.34 }
+    if findDef and findDef.cat == "curio" then
+        local cMat = Gfx.MatPBR(rgb, 0.10, 0.08)
+        cMat:SetShaderParameter("MatEmissiveColor", Variant(Color(rgb[1] * 0.24, rgb[2] * 0.24, rgb[3] * 0.24)))
+        buildFacetedLump(grp, "CurioCore", 0.25, cMat, (seed or 17) + 3, 1.05, 1.18, 0.84)
+        for k = 1, 3 do
+            local ang = (k / 3) * PI * 2
+            local dir = Vector3(cos(ang) * 0.5, sin(ang) * 0.5, -0.82).normalized
+            addCrystalTip(grp, dir, dir * 0.08, 0.06, 0.14, 0.24, cMat, { 0, k * 41, 0 })
+        end
+    else
+        local mMat = Gfx.MatMetal(rgb, 0.14, { envI = 2.2 })
+        buildFacetedLump(grp, "AccessoryCore", 0.23, mMat, (seed or 17) + 9, 1.12, 0.92, 0.72)
+    end
+    local halo, haloMat = makeHaloSphere(grp, 0.31, rgb)
+    local seep, seepMat = M.BuildSeepGlow(grp, Vector3(0, 0, 0), 0.32, rgb)
+    return { node = grp, halo = halo, haloMat = haloMat, seep = seep, seepMat = seepMat, glowRgb = rgb }
+end
+
 -- 4. 隐藏晶洞（玄武岩壳 + 低自发光高精 PBR 六方晶簇，保留明暗折面质感）
 function M.BuildGeodeCluster(parent, pos, rgb, seed)
     local grp = parent:CreateChild("SpecGeode")

@@ -24,9 +24,28 @@ local S = nil
 ---@type table|nil
 local page, inspectPanel, shelfBar, shelfLbl, modeBar, cabTabBtn, chrTabBtn, chrBar, chrPageLbl, chrPrevBtn, chrNextBtn
 ---@type table|nil
-local certTitleLbl, certSubLbl, certQuoteLbl, certSellBtn, certDeliverBtn, certVipBtn, certShowcaseBtn
+local certTitleLbl, certSubLbl, certQuoteLbl, certSellBtn, certDeliverBtn, certVipBtn, certShowcaseBtn, certLabBtn, lightBtn
 ---@type table[]
 local certFactLabels = {}
+
+local LIGHT_MODES = {
+    { label = "暖光", bg = { 0.043, 0.035, 0.031 }, keyCol = { 1.0, 0.95, 0.86 }, keyMul = 1.65, rimMul = 0.90, pieceLight = 1.00 },
+    { label = "冷光", bg = { 0.028, 0.036, 0.048 }, keyCol = { 0.86, 0.94, 1.00 }, keyMul = 1.80, rimMul = 1.05, pieceLight = 1.08 },
+    { label = "暗室", bg = { 0.010, 0.010, 0.014 }, keyCol = { 1.0, 0.88, 0.68 }, keyMul = 1.00, rimMul = 1.25, pieceLight = 0.82 },
+}
+
+local function applyInspectLight()
+    if not S then return end
+    local lm = LIGHT_MODES[S.lightIdx or 1] or LIGHT_MODES[1]
+    Gfx.SetBgColor(lm.bg[1], lm.bg[2], lm.bg[3])
+    if Gfx.keyLight then
+        Gfx.keyLight.color = Color(lm.keyCol[1], lm.keyCol[2], lm.keyCol[3])
+        Gfx.keyLight.brightness = lm.keyMul
+    end
+    if Gfx.rimLight then Gfx.rimLight.brightness = lm.rimMul end
+    if S.inspectHandle and S.inspectHandle.SetLight then S.inspectHandle:SetLight(lm.pieceLight) end
+    if lightBtn then lightBtn:SetText(lm.label) end
+end
 
 local function normalizePieceSlots()
     local ps = Store.state.pieces or {}
@@ -100,6 +119,8 @@ end
 local function setHome2DBackground()
     Gfx.Set3DActive(false)
     Gfx.SetBgColor(0.024, 0.016, 0.014)
+    if Gfx.keyLight then Gfx.keyLight.color = Color(1.0, 1.0, 1.0); Gfx.keyLight.brightness = 1.65 end
+    if Gfx.rimLight then Gfx.rimLight.brightness = 0.90 end
 end
 
 local function closeInspect()
@@ -109,6 +130,7 @@ local function closeInspect()
     S.inspectTurn = nil
     S.inspectPiece = nil
     S.matchOrderIdx = nil
+    if lightBtn then lightBtn:SetVisible(false) end
     if inspectPanel then inspectPanel:SetVisible(false) end
     if modeBar then modeBar:SetVisible(true) end
     setHome2DBackground()
@@ -136,6 +158,9 @@ local function openInspect(piece)
     -- 取消自转：正面静止进入，玩家可自由拖转细赏
     S.inspectTurn = Bench.Turn.new(itemNode, { mode = "turntable", yaw = 0, pitch = -12, auto = 0.0, minP = -95, maxP = 95 })
     S.inspectHandle = Piece.Build(itemNode, piece, { bounces = 5, steps = 20 })
+    S.lightIdx = 1
+    if lightBtn then lightBtn:SetVisible(true) end
+    applyInspectLight()
 
     certTitleLbl:SetText(info.title .. (info.unique and " · 孤品" or ""))
     certSubLbl:SetText(string.format("%s · 估价 %d 金", info.gradeName, info.price))
@@ -175,6 +200,7 @@ local function openInspect(piece)
         certDeliverBtn:SetVisible(false)
         S.matchOrderIdx = nil
     end
+    if certLabBtn then certLabBtn:SetVisible(not piece.master) end
     inspectPanel:SetVisible(true)
 end
 
@@ -321,10 +347,32 @@ function M.Build()
     }
 
     local putBackBtn = Kit.Btn {
-        text = "放回", variant = "secondary", flexGrow = 0.8, flexBasis = 0, height = 42, paddingHorizontal = 4, fontSize = 12,
+        text = "放回", variant = "secondary", flexGrow = 0.72, flexBasis = 0, height = 42, paddingHorizontal = 2, fontSize = 11.5,
         onClick = function()
             Audio.Play("click")
             closeInspect()
+        end,
+    }
+
+    certLabBtn = Kit.Btn {
+        text = "鉴伪", variant = "secondary", flexGrow = 0.72, flexBasis = 0, height = 42, paddingHorizontal = 2, fontSize = 11.5,
+        onClick = function()
+            if not S or not S.inspectPiece then return end
+            local p = S.inspectPiece
+            closeInspect()
+            App.Goto("lab", { piece = p, fromCabinet = true })
+        end,
+    }
+
+    lightBtn = Kit.Btn {
+        text = "暖光", variant = "secondary",
+        position = "absolute", right = 14, top = 56, width = 62, height = 32, paddingHorizontal = 4, fontSize = 12,
+        visible = false, zIndex = 46,
+        onClick = function()
+            if not S or not S.inspectPiece then return end
+            S.lightIdx = ((S.lightIdx or 1) % #LIGHT_MODES) + 1
+            Audio.Play("click", 0.65)
+            applyInspectLight()
         end,
     }
 
@@ -338,7 +386,7 @@ function M.Build()
             certSubLbl,
             UI.Panel { width = "100%", flexDirection = "row", paddingVertical = 4, children = factCols },
             certQuoteLbl,
-            UI.Panel { width = "100%", flexDirection = "row", gap = 6, marginTop = 4, children = { putBackBtn, certShowcaseBtn, certVipBtn, certSellBtn, certDeliverBtn } },
+            UI.Panel { width = "100%", flexDirection = "row", gap = 5, marginTop = 4, children = { putBackBtn, certLabBtn, certShowcaseBtn, certVipBtn, certSellBtn, certDeliverBtn } },
         },
     }
 
@@ -512,6 +560,7 @@ function M.Build()
             shelfBar,
             chrBar,
             inspectPanel,
+            lightBtn,
         },
     }
     M.page = page
@@ -544,6 +593,9 @@ function M.Update(dt)
 end
 
 function M.Exit()
+    if Gfx.keyLight then Gfx.keyLight.color = Color(1.0, 1.0, 1.0); Gfx.keyLight.brightness = 1.65 end
+    if Gfx.rimLight then Gfx.rimLight.brightness = 0.90 end
+    if lightBtn then lightBtn:SetVisible(false) end
     if inspectPanel then inspectPanel:SetVisible(false) end
     if chrBar then chrBar:SetVisible(false) end
     if S then

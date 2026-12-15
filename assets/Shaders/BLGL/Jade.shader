@@ -25,6 +25,8 @@ uniform vec3 u_hue = vec3(0.06, 0.55, 0.2);
 uniform vec3 u_hue_deep = vec3(0.015, 0.36, 0.09);
 uniform vec3 u_body = vec3(0.85, 0.88, 0.82);
 uniform vec4 u_crack = vec4(0.0, 1.0, 0.0, 99.0);
+// x = uvOn, y = uvPulse, z = treatMode (0=none, 1=b_jade, 2=oil), w = loupeZoom
+uniform vec4 u_lab = vec4(0.0, 0.0, 0.0, 0.0);
 
 varying vec3 v_pos;
 varying vec3 v_n;
@@ -265,6 +267,25 @@ void fragment() {
     vec3 col = refl * F + (1.0 - F) * L;
     col = mix(col, Ls * u_body * 0.75 + col * 0.35, (1.0 - pol) * 0.5);
     col *= u_params.z;
+
+    if (u_lab.z > 0.5) {
+        if (u_lab.w > 0.01 && u_lab.z < 1.5) {
+            float e1 = abs(jfbm(v_pos * 18.0 + 3.1, 2, uint(u_j2.z + 41.0)));
+            float etch = pow(max(0.0, 1.0 - e1 * 4.2), 3.0) * clamp(u_lab.w, 0.0, 1.0);
+            col = mix(col, vec3(0.08, 0.10, 0.09), clamp(etch * 0.78, 0.0, 0.85));
+            col += vec3(0.32, 0.36, 0.34) * etch * 0.25;
+        }
+        if (u_lab.x > 0.01 && u_lab.z < 1.5) {
+            vec3 prLab = (u_to_rough * vec4(v_pos, 1.0)).xyz;
+            float nLab = abs(jfbm(prLab * 6.5 + 1.7, 3, uint(u_j2.z + 29.0)));
+            float web = pow(max(0.0, 1.0 - nLab * 3.0), 2.2);
+            float rimGlow = pow(1.0 - cosi, 2.0) * 0.45 + 0.55;
+            col += vec3(0.28, 0.64, 1.0) * (web * 1.15 + 0.14 * rimGlow) * u_lab.x * (0.72 + 0.35 * u_lab.y);
+        } else if (u_lab.x > 0.01 && u_lab.z >= 1.5) {
+            float oilWeb = pow(max(0.0, 1.0 - abs(jfbm(v_pos * 12.0, 2, uint(u_j2.z + 19.0))) * 4.5), 2.0);
+            col += vec3(0.45, 0.82, 0.32) * oilWeb * u_lab.x * 0.28;
+        }
+    }
 
     if (u_params2.z > 0.5) {
         vec3 disp = neutral_tonemap(col);

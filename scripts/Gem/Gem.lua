@@ -93,6 +93,12 @@ function Gem:SetPhenom(phenom, cutKey, isRough)
     self.gm.mat:SetShaderParameter("u_phenom", Variant(Vector4(mode, str, 0.0, 0.0)))
 end
 
+function Gem:SetLab(uvOn, pulse, treatMode, loupeZoom)
+    if self.gm and self.gm.mat then
+        self.gm.mat:SetShaderParameter("u_lab", Variant(Vector4(uvOn or 0.0, pulse or 0.0, treatMode or 0.0, loupeZoom or 0.0)))
+    end
+end
+
 function Gem:SetClarity(clarity, seed, scale)
     seed = seed or 1
     scale = scale or 1.0

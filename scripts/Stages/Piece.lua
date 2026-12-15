@@ -183,20 +183,23 @@ function M.Build(parent, data, opts)
     local h = { node = holder }
 
     if data.kind == "multi" then
-        -- 网球手链：斜立展示（链面朝相机），一圈配石全部压好珠
-        local lay = Multi.TennisLayout()
+        -- 多石手串 / 颈链 / 网球手链：斜立展示，一圈配石全部压好珠
+        local styleKey = data.product or "tennis"
+        local lay = Multi.StyleLayout(styleKey)
         local seats, nRec = MultiData.DecodeSeats(data.seats)
         local br = holder:CreateChild("Bracelet")
-        local k = Config.MM * 0.55
+        local k = Config.MM * (styleKey == "beads" and 0.60 or (styleKey == "choker" and 0.56 or 0.55))
         br.scale = Vector3(k, k, k)
         br.rotation = Quaternion(-62, 0, 0)
         br.position = Vector3(0, 0.12, 0)
         local pave = Multi.CreatePave(br, {
-            kind = "tennis",
+            kind = lay.kind,
             R = lay.R,
+            ovalZ = lay.ovalZ,
             n = lay.n,
             seatR = lay.seatR,
             metal = data.metal or "gold",
+            accessory = data.accessory,
             seats = MultiData.RemapSeats(seats, nRec, lay.n),
             envI = opts.envI,
             cabinet = opts.cabinet,
@@ -256,13 +259,15 @@ function M.Build(parent, data, opts)
         local planes = Cuts.NormalizeCut(cutDef.make()).planes
         local mount = data.mount or data.kind or "ring"
         if mount == "gem" then mount = "ring" end
-        local smm = (mount == "pendant") and 1.35 or 1.85
-        if mount == "ring" or mount == "pendant" then
+        local smm = (mount == "ring") and 1.85 or 1.35
+        if mount == "ring" or mount == "pendant" or mount == "earrings" or mount == "brooch" then
             local haloLay = (type(data.halo) == "table") and Multi.HaloLayout(planes, smm, data.halo.double == true) or nil
             local jw = Jewelry.Create(holder, {
                 haloOuter = haloLay and haloLay.outer or nil,
                 kind = mount,
                 metal = data.metal or "gold",
+                craft = data.craft or "plain",
+                accessory = data.accessory,
                 planes = planes,
                 gemScaleMM = smm,
                 prongs = data.prongs or 4,
@@ -347,6 +352,13 @@ function M.Build(parent, data, opts)
         end
     end
 
+    function h:SetLab(uvOn, pulse, treatMode, loupeZoom)
+        if self.gem and self.gem.SetLab then self.gem:SetLab(uvOn, pulse, treatMode, loupeZoom) end
+        ---@type any
+        local jp = self.jp
+        if jp and jp.SetLab then jp:SetLab(uvOn, pulse, treatMode, loupeZoom) end
+    end
+
     function h:Destroy()
         if self.gem then self.gem:Destroy(); self.gem = nil end
         if self.pave then self.pave:Destroy(); self.pave = nil end
@@ -380,20 +392,22 @@ function M.CertInfo(data, outcome)
         local g = Judge.GRADES[data.grade or (outcome and outcome.grade) or 2] or Judge.GRADES[2]
         local mDef = Species.METALS[data.metal or "gold"] or Species.METALS.gold
         local stoneWord = ev.nSpecies > 1 and "彩宝" or (MultiData.SHORT[ev.dom or "diamond"] or "")
+        local styleDef = MultiData.StyleDef(data.product)
+        local accDef = MultiData.AccessoryDef(data.accessory)
         return {
-            title = data.name or "网球手链",
+            title = data.name or styleDef.name,
             seal = g.seal,
             gradeName = g.name,
             unique = false,
             originName = data.originName,
             costPaid = data.costPaid,
             price = floor(data.price or (outcome and outcome.value) or 0),
-            quote = string.format("%s颗%s一线相连，%s，%s。", cnCount(n), stoneWord, data.word or ev.word, data.craftWord or "细镶"),
+            quote = string.format("%s颗%s%s相映，%s，%s。", cnCount(n), stoneWord, accDef and ("配" .. accDef.short) or "相连", data.word or ev.word, data.craftWord or "细镶"),
             facts = {
                 { "配石", mf },
                 { "配色", data.word or ev.word },
                 { "镶工", data.craftWord or MultiData.CraftWord(data.craft or 0.8) },
-                { "金料", mDef.name },
+                { "金料", accDef and (mDef.name .. "·" .. accDef.short) or mDef.name },
             },
         }
     end
@@ -411,6 +425,7 @@ function M.CertInfo(data, outcome)
             shape = data.shape or 1.0,
             product = data.product or "buckle",
             metal = (data.product == "cabochon") and "gold" or nil,
+            treat = data.treat,
         })
         local g = Judge.GRADES[data.grade or out.grade] or Judge.GRADES[2]
         local w = out.words or {}
@@ -467,6 +482,7 @@ function M.CertInfo(data, outcome)
             cut = data.cut or "round",
             kind = data.mount or "ring",
             metal = data.metal or "gold",
+            treat = data.treat,
         })
         local g = Judge.GRADES[data.grade or out.grade] or Judge.GRADES[2]
         local w = out.words or {}

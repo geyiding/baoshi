@@ -166,7 +166,12 @@ local function freshState()
         melee = {},
         showcasePieceId = nil,
         minerGuideDay = 0,
-        stats = { mined = 0, cut = 0, jadeCut = 0, carved = 0, paved = 0, sold = 0, unique = 0, deepestFloor = 1, geodes = 0 },
+        accessories = {},
+        curios = {},
+        sellers = {},
+        sellersDay = 0,
+        lab = { tools = { loupe = 1, uv = 0, spec = 0 }, sentToday = 0, sentDay = 0, caughtToday = 0, caughtDay = 0, liabilities = {} },
+        stats = { mined = 0, cut = 0, jadeCut = 0, carved = 0, paved = 0, sold = 0, unique = 0, deepestFloor = 1, geodes = 0, fakesCaught = 0, fakesSold = 0 },
     }
     seedMasterPieces(st)
     return st
@@ -257,6 +262,37 @@ local function normalizeState(d)
     st.melee = MultiData.Normalize(d.melee)
     st.showcasePieceId = type(d.showcasePieceId) == "string" and d.showcasePieceId or nil
     st.minerGuideDay = math.max(0, math.floor(tonumber(d.minerGuideDay) or 0))
+    st.accessories = {}
+    if type(d.accessories) == "table" then
+        for k, v in pairs(d.accessories) do
+            local cnt = math.max(0, math.floor(tonumber(v) or 0))
+            if type(k) == "string" and cnt > 0 then st.accessories[k] = cnt end
+        end
+    end
+    st.curios = {}
+    if type(d.curios) == "table" then
+        for k, v in pairs(d.curios) do
+            local cnt = math.max(0, math.floor(tonumber(v) or 0))
+            if type(k) == "string" and cnt > 0 then st.curios[k] = cnt end
+        end
+    end
+    st.sellers = type(d.sellers) == "table" and d.sellers or {}
+    st.sellersDay = math.max(0, math.floor(tonumber(d.sellersDay) or 0))
+    if type(d.lab) == "table" then
+        local lt = type(d.lab.tools) == "table" and d.lab.tools or {}
+        st.lab = {
+            tools = {
+                loupe = math.max(1, math.floor(tonumber(lt.loupe) or 1)),
+                uv    = math.max(0, math.floor(tonumber(lt.uv) or 0)),
+                spec  = math.max(0, math.floor(tonumber(lt.spec) or 0)),
+            },
+            sentToday = math.max(0, math.floor(tonumber(d.lab.sentToday) or 0)),
+            sentDay   = math.max(0, math.floor(tonumber(d.lab.sentDay) or 0)),
+            caughtToday = math.max(0, math.floor(tonumber(d.lab.caughtToday) or 0)),
+            caughtDay   = math.max(0, math.floor(tonumber(d.lab.caughtDay) or 0)),
+            liabilities = type(d.lab.liabilities) == "table" and d.lab.liabilities or {},
+        }
+    end
     if type(d.stats) == "table" then
         local defStats = st.stats
         st.stats = {}
@@ -399,6 +435,11 @@ local function packCloudData()
         melee = st.melee,
         showcasePieceId = st.showcasePieceId,
         minerGuideDay = st.minerGuideDay,
+        accessories = st.accessories,
+        curios = st.curios,
+        sellers = st.sellers,
+        sellersDay = st.sellersDay,
+        lab = st.lab,
         buyers = st.buyers,
         buyersDay = st.buyersDay,
         market = st.market,
@@ -554,6 +595,11 @@ function M.FetchCloud(cb)
                             melee = cProg and cProg.melee,
                             showcasePieceId = cProg and cProg.showcasePieceId,
                             minerGuideDay = cProg and cProg.minerGuideDay,
+                            accessories = cProg and cProg.accessories,
+                            curios = cProg and cProg.curios,
+                            sellers = cProg and cProg.sellers,
+                            sellersDay = cProg and cProg.sellersDay,
+                            lab = cProg and cProg.lab,
                             buyers = cProg and cProg.buyers,
                             buyersDay = cProg and cProg.buyersDay,
                             market = cProg and cProg.market,
@@ -701,6 +747,24 @@ function M.AddWarehouseRough(r)
     table.insert(M.state.warehouse, 1, r)
     M.MarkDirty()
     return r
+end
+
+function M.AddAccessory(id, delta)
+    if not M.state or type(id) ~= "string" then return 0 end
+    M.state.accessories = M.state.accessories or {}
+    local nxt = math.max(0, math.floor((M.state.accessories[id] or 0) + (delta or 1)))
+    M.state.accessories[id] = nxt > 0 and nxt or nil
+    M.MarkDirty()
+    return nxt
+end
+
+function M.AddCurio(id, delta)
+    if not M.state or type(id) ~= "string" then return 0 end
+    M.state.curios = M.state.curios or {}
+    local nxt = math.max(0, math.floor((M.state.curios[id] or 0) + (delta or 1)))
+    M.state.curios[id] = nxt > 0 and nxt or nil
+    M.MarkDirty()
+    return nxt
 end
 
 function M.ShopName()
