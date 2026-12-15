@@ -655,11 +655,11 @@ function M.Build()
             if not S or not S.drag or S.phase ~= "select" then return end
             local dx, dy = x - S.drag.x, y - S.drag.y
             S.drag.x, S.drag.y = x, y
-            if S.turn then S.turn:Drag(dx, dy) end
+            if S.turn then S.turn:Move(dx, dy) end
         end,
         onUp = function()
             if S then S.drag = nil end
-            if S and S.turn then S.turn:Stop() end
+            if S and S.turn then S.turn:End() end
         end,
     }
 
