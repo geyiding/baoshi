@@ -183,7 +183,7 @@ function M.Btn(props)
         pressedScale = props.pressedScale or 0.97,
         borderWidth = 0,
         borderColor = props.borderColor or C.line2,
-        disabledTextColor = { 132, 134, 128, 220 },
+        disabledTextColor = props.disabledTextColor or { 132, 134, 128, 220 },
         textColor = props.textColor or tc,
         disabled = props.disabled,
         visible = props.visible,
@@ -300,7 +300,7 @@ function M.Topbar(opts)
         rightItems[#rightItems + 1] = gearBtn
     end
 
-    return UI.SafeAreaView {
+    local bar = UI.SafeAreaView {
         edges = "top",
         nativeMenuInset = false,
         width = "100%",
@@ -331,6 +331,8 @@ function M.Topbar(opts)
             },
         },
     }
+    bar.backBtn = leftBtn
+    return bar
 end
 
 -- ---------------------------------------------------------------------------

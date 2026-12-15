@@ -7,6 +7,7 @@ local PieceIcon2D = require("Gui/PieceIcon2D")
 local CertData = require("Data/CertData")
 local Judge = require("Core/Judge")
 local Audio = require("Core/Audio")
+local Store = require("Core/Store")
 
 local M = {}
 local C = Theme.C
@@ -14,6 +15,8 @@ local C = Theme.C
 local floor, max, min, sqrt = math.floor, math.max, math.min, math.sqrt
 
 local mask, modalCard, zoomMask
+local confirmMask, confirmTitleLbl, confirmItemLbl, confirmFeeLbl, confirmBalLbl, confirmOkBtn
+local confirmCb = nil
 local actionCertBtn, actionZoomBtn, actionLabBtn, actionCloseBtn
 local certHitArea = nil
 
@@ -430,6 +433,101 @@ function M.EnsureBuilt()
         children = { zoomCard },
     }
 
+    confirmTitleLbl = UI.Label {
+        text = "确认出证缴费",
+        fontSize = 16,
+        fontFamily = "serif",
+        fontWeight = "bold",
+        fontColor = C.gold,
+        alignSelf = "center",
+        whiteSpace = "nowrap",
+    }
+    confirmItemLbl = UI.Label {
+        text = "藏品 · 常规鉴证",
+        fontSize = 13,
+        fontFamily = "serif",
+        fontWeight = "bold",
+        fontColor = C.paper,
+        alignSelf = "center",
+        whiteSpace = "nowrap",
+    }
+    confirmFeeLbl = UI.Label {
+        text = "鉴证费：0 金",
+        fontSize = 14,
+        fontFamily = "serif",
+        fontWeight = "bold",
+        fontColor = C.gold,
+        alignSelf = "center",
+        whiteSpace = "nowrap",
+    }
+    confirmBalLbl = UI.Label {
+        text = "余额：0 → 0 金",
+        fontSize = 11.5,
+        fontColor = C.text2,
+        alignSelf = "center",
+        whiteSpace = "nowrap",
+    }
+    confirmOkBtn = Kit.Btn {
+        text = "确认缴费",
+        variant = "gold",
+        flexGrow = 1,
+        flexBasis = 0,
+        height = 42,
+        fontSize = 13,
+        onClick = function()
+            local cb = confirmCb
+            M.CloseConfirm()
+            if cb then cb() end
+        end,
+    }
+    local confirmCancelBtn = Kit.Btn {
+        text = "取消",
+        variant = "secondary",
+        flexGrow = 1,
+        flexBasis = 0,
+        height = 42,
+        fontSize = 13,
+        onClick = function() M.CloseConfirm() end,
+    }
+    local confirmCard = Kit.SkinPanel {
+        skin = "modal",
+        width = "88%",
+        maxWidth = 360,
+        padding = 18,
+        gap = 10,
+        pointerEvents = "auto",
+        onClick = function() end,
+        children = {
+            confirmTitleLbl,
+            confirmItemLbl,
+            confirmFeeLbl,
+            confirmBalLbl,
+            UI.Panel {
+                width = "100%",
+                flexDirection = "row",
+                gap = 8,
+                marginTop = 4,
+                children = { confirmCancelBtn, confirmOkBtn },
+            },
+        },
+    }
+    confirmMask = UI.Panel {
+        id = "certConfirmMask",
+        position = "absolute",
+        left = 0,
+        top = 0,
+        width = "100%",
+        height = "100%",
+        backgroundColor = { 0, 0, 0, 196 },
+        justifyContent = "center",
+        alignItems = "center",
+        visible = false,
+        zIndex = 95,
+        pointerEvents = "auto",
+        onClick = function() M.CloseConfirm() end,
+        children = { confirmCard },
+    }
+
     return UI.Panel {
         id = "pieceDetailOverlayRoot",
         position = "absolute",
@@ -439,7 +537,7 @@ function M.EnsureBuilt()
         height = "100%",
         pointerEvents = "box-none",
         zIndex = 80,
-        children = { mask, zoomMask },
+        children = { mask, zoomMask, confirmMask },
     }
 end
 
@@ -455,9 +553,40 @@ end
 
 function M.Close()
     if zoomMask then zoomMask:SetVisible(false) end
+    if confirmMask then confirmMask:SetVisible(false) end
+    confirmCb = nil
     if mask then mask:SetVisible(false) end
     curPiece = nil
     curOpts = {}
+end
+
+function M.OpenCertConfirm(piece, tier, onConfirm)
+    if not piece then return end
+    if not mask then M.EnsureBuilt() end
+    local req = (tier == "origin") and "origin" or "std"
+    local isUpgrade = (req == "origin" and type(piece.cert) == "table" and piece.cert.authentic == true and piece.cert.tier == "std")
+    local tierName = isUpgrade and "升产地大证" or ((CertData.TIERS[req] and CertData.TIERS[req].name) or "常规鉴证")
+    local fee = CertData.Fee(piece, req)
+    local bal = floor((Store.state and Store.state.money) or 0)
+    local after = bal - fee
+    confirmTitleLbl:SetText("确认出证缴费")
+    confirmItemLbl:SetText(string.format("%s · %s", piece.name or "藏品", tierName))
+    confirmFeeLbl:SetText(string.format("鉴证费：%d 金", fee))
+    confirmFeeLbl:SetStyle({ fontColor = after >= 0 and C.gold or C.warn })
+    confirmBalLbl:SetText(after >= 0 and string.format("余额：%d → %d 金", bal, after) or string.format("余额不足（现有 %d 金）", bal))
+    confirmBalLbl:SetStyle({ fontColor = after >= 0 and C.text2 or C.warn })
+    confirmOkBtn:SetDisabled(after < 0)
+    confirmCb = onConfirm
+    if confirmMask then confirmMask:SetVisible(true) end
+end
+
+function M.CloseConfirm()
+    if confirmMask then confirmMask:SetVisible(false) end
+    confirmCb = nil
+end
+
+function M.IsConfirmOpen()
+    return confirmMask ~= nil and confirmMask:IsVisible() == true
 end
 
 function M.OpenZoom(piece)

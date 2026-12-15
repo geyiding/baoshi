@@ -32,6 +32,11 @@ function M.BuildBoulderField(rough)
     f:Fill(function(x, y, z)
         return depthFn(x, y, z) * 4.0, 0, 0
     end)
+    local origD = {}
+    for idx = 1, #f.d do
+        origD[idx] = f.d[idx]
+    end
+    f.origD = origD
     if type(rough.preWindows) == "table" then
         for i, w in ipairs(rough.preWindows) do
             f:Carve(w.x or 0, w.y or 0, w.z or -0.8, w.r or 0.24, 0.92, ((rough.seed or 7) + i * 17) % 97)

@@ -133,7 +133,7 @@ function M.StepDots(vg, cx, y, total, cur)
         elseif done then
             nvgFillColor(vg, Theme.Nvg(C.gold, 150))
         else
-            nvgFillColor(vg, nvgRGBA(235, 225, 207, 45))
+            nvgFillColor(vg, nvgRGBA(235, 225, 207, 108))
         end
         nvgFill(vg)
     end

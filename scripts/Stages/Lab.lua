@@ -290,7 +290,32 @@ function M.Build()
                 PieceDetailModal.Open(S.piece, {})
                 return
             end
-            local ok, res, cert = Economy.SendToLab(S.piece, S.fromCabinet == true)
+            if S.fromCabinet then
+                local target = S.piece
+                PieceDetailModal.OpenCertConfirm(target, "std", function()
+                    if not S or S.piece ~= target then return end
+                    local ok, res, cert = Economy.SendToLab(target, true)
+                    if not ok then
+                        Kit.ShowToast(tostring(res), true)
+                        return
+                    end
+                    S.tool = "spec"
+                    S.specProg = 1.0
+                    S.specDone = true
+                    local tr = S.piece.treat
+                    S.verdict = (type(tr) == "table" and TREAT_MSG[tr.kind] and TREAT_MSG[tr.kind].final) or "权威外检：天然正品"
+                    Audio.Play("sparkle")
+                    Kit.RefreshChrome()
+                    applyEnvironment()
+                    refreshButtons()
+                    if cert then
+                        Kit.ShowToast(cert.authentic and string.format("出证！-%d金", res) or string.format("检出处理货！-%d金", res), not cert.authentic)
+                        PieceDetailModal.Open(S.piece, {})
+                    end
+                end)
+                return
+            end
+            local ok, res, cert = Economy.SendToLab(S.piece, false)
             if not ok then
                 Kit.ShowToast(tostring(res), true)
                 return

@@ -496,7 +496,7 @@ function M.Build()
             resMask:SetVisible(false)
             if not lot or not lot.rough then return end
             if lot.rough.kind == "jade" then
-                App.Goto("jadecut", { rough = lot.rough, fromAuction = true })
+                App.Goto("jadecut", { rough = lot.rough, fromAuction = true, publicMode = true })
             else
                 App.Goto("strip", { rough = lot.rough })
             end

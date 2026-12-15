@@ -132,10 +132,13 @@ local function openWarehouseBench()
             if r.preStripped then
                 App.Goto("plan", { rough = r })
             elseif r.kind == "jade" then
-                App.Goto("jadecut", { rough = r })
+                App.Goto("jadecut", { rough = r, publicMode = false })
             else
                 App.Goto("strip", { rough = r })
             end
+        end,
+        onPublicCut = function(r)
+            if r then App.Goto("jadecut", { rough = r, fromWorkshop = true, publicMode = true }) end
         end,
         onChanged = refreshOpenBtn,
     })
@@ -223,12 +226,13 @@ function M.Build()
                 local cost = floor(r.ask or 0)
                 if not Economy.SpendMoney(cost, "料盘购石") then Kit.ShowToast("金币不足", true); return end
                 r.bought = true
+                r.costPaid = cost
                 Store.MarkDirty()
                 Store.Flush()
                 Audio.Play("coin")
                 Kit.RefreshChrome()
                 stallMask:SetVisible(false)
-                App.Goto("jadecut", { rough = r })
+                App.Goto("jadecut", { rough = r, publicMode = false })
             end,
         }
         local card = Kit.SkinPanel {

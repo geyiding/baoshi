@@ -49,6 +49,7 @@ local function buildModalBox(title, children, maxW)
         padding = 20,
         gap = 12,
         pointerEvents = "auto",
+        onClick = function() end,
         children = {
             UI.Label {
                 text = title,
@@ -218,6 +219,7 @@ function M.Build(opts)
         visible = false,
         zIndex = 60,
         pointerEvents = "auto",
+        onClick = function() settingsMask:SetVisible(false) end,
         children = {
             buildModalBox("设置与存档", {
                 soundToggle,

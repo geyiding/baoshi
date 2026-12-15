@@ -229,14 +229,22 @@ function Field:Carve(lx, ly, lz, radius, strength, seed, protectFn)
                 local f = (r + nz - dist) / denom
                 if f > 0 then
                     local px = self.ox + i * self.cell
-                    if not (protectFn and protectFn(px, py, pz)) then
-                        local id = 1 + i + self.nx * (j + self.ny * k)
-                        local before = d[id]
-                        local after = min(before, before - min(1.0, f) * strength * 1.6)
-                        if before > 0 then
-                            removed = removed + min(before, before - after)
+                    local id = 1 + i + self.nx * (j + self.ny * k)
+                    local before = d[id]
+                    if before > -0.8 then
+                        local prot = protectFn and protectFn(px, py, pz, id)
+                        if prot ~= true then
+                            local after = min(before, before - min(1.0, f) * strength * 1.6)
+                            if type(prot) == "number" and after < prot then
+                                after = prot
+                            end
+                            if after < before then
+                                if before > 0 then
+                                    removed = removed + min(before, before - after)
+                                end
+                                d[id] = after
+                            end
                         end
-                        d[id] = after
                     end
                 end
             end
@@ -598,6 +606,7 @@ function Field:Clone()
     f.ao = self.ao
     f.R0 = self.R0
     f.depthFn = self.depthFn
+    f.origD = self.origD
     local sd, sm, sw = self.d, self.m, self.wet
     local fd, fm, fw = f.d, f.m, f.wet
     for i = 1, #sd do

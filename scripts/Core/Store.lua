@@ -71,69 +71,6 @@ function M.IsCloudAvailable()
     return n ~= nil and n > 0
 end
 
-local function seedMasterPieces(st)
-    st.pieces = {
-        {
-            id = "m1",
-            kind = "gem",
-            slot = 1,
-            master = true,
-            species = "sapphire",
-            cut = "round",
-            sat = 1.02,
-            clarity = 0.08,
-            cloud = 0.0,
-            seed = 101,
-            carat = 1.42,
-            score = 0.78,
-            grade = 2,
-            price = 2200,
-            mount = "ring",
-            metal = "gold",
-            prongs = 4,
-            name = "蓝宝石金戒",
-        },
-        {
-            id = "m2",
-            kind = "gem",
-            slot = 2,
-            master = true,
-            species = "amethyst",
-            cut = "oval",
-            sat = 0.96,
-            clarity = 0.12,
-            cloud = 0.0,
-            seed = 207,
-            carat = 2.15,
-            score = 0.76,
-            grade = 2,
-            price = 680,
-            mount = "pendant",
-            metal = "silver",
-            prongs = 4,
-            name = "紫水晶银坠",
-        },
-        {
-            id = "m3",
-            kind = "jade",
-            slot = 3,
-            master = true,
-            product = "buckle",
-            hue = "green",
-            zhong = 0.80,
-            green = 0.86,
-            cotton = 0.05,
-            cracked = false,
-            polish = 0.96,
-            seed = 319,
-            J = { scale = 1.6, thr = 0.22, vein = 0.78, warp = 0.45, cotton = 0.05, seed = 319 },
-            grade = 3,
-            price = 5200,
-            name = "冰种阳绿平安扣",
-        },
-    }
-end
-
 local function freshState()
     local st = {
         v = VERSION,
@@ -183,7 +120,6 @@ local function freshState()
         lab = { tools = { loupe = 1, uv = 0, spec = 0 }, sentToday = 0, sentDay = 0, caughtToday = 0, caughtDay = 0, liabilities = {} },
         stats = { mined = 0, cut = 0, jadeCut = 0, carved = 0, paved = 0, forged = 0, sold = 0, unique = 0, deepestFloor = 1, geodes = 0, fakesCaught = 0, fakesSold = 0 },
     }
-    seedMasterPieces(st)
     return st
 end
 
@@ -248,7 +184,15 @@ local function normalizeState(d)
         end
         st.haul = {}
     end
-    st.pieces = (type(d.pieces) == "table" and #d.pieces > 0) and d.pieces or st.pieces
+    if type(d.pieces) == "table" and #d.pieces > 0 then
+        local clean = {}
+        for _, p in ipairs(d.pieces) do
+            if type(p) == "table" and not p.master then
+                clean[#clean + 1] = p
+            end
+        end
+        st.pieces = clean
+    end
     st.upgrades = type(d.upgrades) == "table" and d.upgrades or {}
     local dm = type(d.mastery) == "table" and d.mastery or {}
     st.mastery = {
@@ -359,7 +303,15 @@ local function normalizeState(d)
             end
         end
     end
-    st.showcasePieceId = type(d.showcasePieceId) == "string" and d.showcasePieceId or nil
+    st.showcasePieceId = nil
+    if type(d.showcasePieceId) == "string" then
+        for _, p in ipairs(st.pieces) do
+            if p.id == d.showcasePieceId then
+                st.showcasePieceId = d.showcasePieceId
+                break
+            end
+        end
+    end
     st.minerGuideDay = math.max(0, math.floor(tonumber(d.minerGuideDay) or 0))
     st.accessories = {}
     if type(d.accessories) == "table" then

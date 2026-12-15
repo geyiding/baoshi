@@ -15,6 +15,16 @@ uniform vec3 u_mang_axis = vec3(0.28, 0.94, 0.19);
 uniform vec3 u_rind = vec3(0.5, 0.42, 0.3);
 uniform vec4 u_crack = vec4(0.0, 1.0, 0.0, 99.0);
 uniform vec2 u_env_log = vec2(-14.0, 24.0);
+uniform vec4 u_key_dir = vec4(-0.4, 0.82, -0.45, 0.65);
+uniform vec3 u_key_col = vec3(1.0, 0.95, 0.88);
+uniform vec4 u_rim_dir = vec4(0.65, 0.35, 0.65, 0.25);
+uniform vec3 u_rim_col = vec3(0.55, 0.65, 0.85);
+// xyz = overhead hemisphere ambient, w = stageMix (0 = studio, 1 = aligned 2D stage)
+uniform vec4 u_amb_sky = vec4(0.62, 0.58, 0.50, 0.0);
+// xyz = upward ground bounce color (e.g. green felt)
+uniform vec4 u_amb_gnd = vec4(0.16, 0.27, 0.23, 0.0);
+// x = world tableY, y = AO fade height, z = AO strength, w = enabled (0/1)
+uniform vec4 u_ground = vec4(0.0, 0.42, 0.0, 0.0);
 
 varying vec3 v_rp;
 varying vec4 v_col;
@@ -81,8 +91,18 @@ vec2 jadeAt(vec3 p) {
     return vec2(green, cotton);
 }
 
-float rockH(vec3 p) {
-    return jfbm(p * 1.2, 3, 91u) * 0.5 + 0.5;
+float rindHeight(vec3 p, float fineLod) {
+    vec3 warp = vec3(
+        jn(p * 2.6 + vec3(3.1, 0.0, 1.7), 61u),
+        jn(p * 2.6 + vec3(7.4, 5.2, 0.0), 67u),
+        jn(p * 2.6 + vec3(0.0, 2.9, 8.3), 71u)
+    ) * 0.16;
+    vec3 pw = p + warp;
+    float ridge1 = 1.0 - abs(jfbm(pw * 3.4, 3, 91u));
+    float ridge2 = 1.0 - abs(jn(pw * 9.5, 109u));
+    float sand = jn(p * 28.0, 131u) * 0.5 + 0.5;
+    float grit = (jn(p * 52.0, 149u) * 0.5 + 0.5) * fineLod;
+    return ridge1 * 0.48 + ridge2 * 0.24 + sand * 0.18 + grit * 0.10;
 }
 
 vec3 jadeSurf(vec3 p, out float cot) {
@@ -126,7 +146,15 @@ float aces_inv_ch(float z) {
 }
 
 void fragment() {
-    float inner = smoothstep(0.35, 0.65, v_col.a);
+    float fw = clamp(length(fwidth(v_rp)), 0.004, 0.12);
+    float fineLod = 1.0 - smoothstep(0.018, 0.068, fw);
+    float h0 = rindHeight(v_rp, fineLod);
+
+    float winRaw = v_col.a + (h0 - 0.55) * 0.14;
+    float inner = smoothstep(0.34, 0.62, winRaw);
+    float frostCollar = smoothstep(0.24, 0.40, winRaw) * (1.0 - smoothstep(0.42, 0.60, winRaw));
+    float wetHalo = smoothstep(0.06, 0.28, winRaw) * (1.0 - smoothstep(0.32, 0.52, winRaw));
+
     float zz = u_j2.y;
     float cot;
     vec3 jc = jadeSurf(v_rp, cot);
@@ -136,9 +164,15 @@ void fragment() {
     jc = mix(jc, vec3(0.95), crackLine * 0.9);
     vec3 jDiff = mix(pow(jc, vec3(1.6)), jc, 1.0 - zz) * mix(0.9, 0.3, zz);
 
-    float rn = rockH(v_rp * 7.0);
-    float grain = jn(v_rp * 70.0, 3u) * 0.5 + 0.5;
-    vec3 rind = u_rind * (0.5 + 0.62 * rn) * (0.8 + 0.4 * grain);
+    float mBroad = jfbm(v_rp * 1.9 + vec3(h0 * 0.35), 3, 73u) * 0.5 + 0.5;
+    float mPatch = 1.0 - abs(jn(v_rp * 5.8 + vec3(h0 * 0.25), 83u));
+    float mSand = jn(v_rp * 30.0, 3u) * 0.5 + 0.5;
+    float mGrit = mix(0.5, jn(v_rp * 56.0, 29u) * 0.5 + 0.5, fineLod);
+    vec3 rind = u_rind * (0.48 + 0.58 * mBroad) * (0.80 + 0.30 * mPatch) * (0.84 + 0.30 * mSand) * (0.90 + 0.20 * mGrit);
+    float trough = 1.0 - smoothstep(0.36, 0.72, h0);
+    vec3 warmDust = u_rind * vec3(1.18, 1.04, 0.86) + vec3(0.005, 0.004, 0.0025);
+    rind = mix(rind, warmDust, trough * 0.38);
+
     float g0 = jadeAt(v_rp * 0.97).x;
     float clump = smoothstep(0.05, 0.45, jn(v_rp * 5.0, 41u));
     float dots = smoothstep(0.42, 0.62, jn(v_rp * 36.0, 57u));
@@ -146,37 +180,75 @@ void fragment() {
     rind = mix(rind, vec3(0.12, 0.26, 0.1), speck * 0.85);
     float band = (1.0 - smoothstep(0.05, 0.14, abs(dot(normalize(v_rp + vec3(1e-5)), normalize(u_mang_axis)) + 0.06 * jn(v_rp * 4.0, 9u)))) * u_flags.y;
     rind = mix(rind, rind * vec3(0.66, 0.64, 0.58), band * 0.9);
+    rind *= 1.0 - wetHalo * 0.24;
 
     vec3 albedo = mix(rind * v_col.rgb, jDiff, inner);
+    vec3 frostCol = mix(u_rind * 1.35 + vec3(0.06, 0.07, 0.06), u_body * 0.58, 0.40);
+    albedo = mix(albedo, frostCol * (0.68 + 0.32 * v_col.r), frostCollar * 0.22);
 
-    vec3 N = normalize(NORMAL);
-    vec3 V = normalize(CAMERA_POSITION_WORLD - VERTEX);
-    float Hh = (rockH(v_rp * 14.0) * 0.03 + jn(v_rp * 40.0, 3u) * 0.002) * (1.0 - inner);
-    vec3 dpdx = dFdx(VERTEX);
-    vec3 dpdy = dFdy(VERTEX);
-    vec3 r1 = cross(dpdy, N);
-    vec3 r2 = cross(N, dpdx);
-    float det = dot(dpdx, r1);
-    if (abs(det) > 1e-8) {
-        vec3 grad = sign(det) * (dFdx(Hh) * r1 + dFdy(Hh) * r2);
-        N = normalize(abs(det) * N - grad);
+    vec3 nObj = normalize(v_n_obj);
+    if (inner < 0.98) {
+        float eps = 0.014;
+        float hx = rindHeight(v_rp + vec3(eps, 0.0, 0.0), fineLod);
+        float hy = rindHeight(v_rp + vec3(0.0, eps, 0.0), fineLod);
+        float hz = rindHeight(v_rp + vec3(0.0, 0.0, eps), fineLod);
+        vec3 gObj = vec3(hx - h0, hy - h0, hz - h0) / eps;
+        vec3 gTan = gObj - nObj * dot(gObj, nObj);
+        float bumpStr = 0.14 * (1.0 - inner) * (1.0 - 0.35 * band);
+        nObj = normalize(nObj - gTan * bumpStr);
     }
+    vec3 N = normalize(MODEL_NORMAL_MATRIX * nObj);
+    vec3 V = normalize(CAMERA_POSITION_WORLD - VERTEX);
 
-    float rough = mix(0.9 - 0.12 * band, 0.16, inner);
-    vec3 keyDir = normalize(vec3(-0.4, 0.82, -0.45));
-    vec3 rimDir = normalize(vec3(0.65, 0.35, 0.65));
+    float stageMix = clamp(u_amb_sky.w, 0.0, 1.0);
+    float rough = mix(0.90 - 0.12 * band - 0.24 * wetHalo, mix(0.16, 0.22, stageMix), inner);
+    vec3 keyDir = normalize(u_key_dir.xyz);
+    vec3 rimDir = normalize(u_rim_dir.xyz);
     float ndl = max(dot(N, keyDir), 0.0);
     float ndlRim = max(dot(N, rimDir), 0.0);
     vec3 H = normalize(keyDir + V);
-    float specPow = mix(8.0, 96.0, 1.0 - rough);
-    float spec = pow(max(dot(N, H), 0.0), specPow) * mix(0.04, 0.35, inner);
+    float specPow = mix(10.0, 76.0, 1.0 - rough);
+    float spec = pow(max(dot(N, H), 0.0), specPow) * mix(0.035 + 0.05 * wetHalo, mix(0.35, 0.26, stageMix), inner);
+    vec3 specCol = mix(vec3(1.0), u_key_col, stageMix * 0.75);
 
     vec3 irrad = sample_env_strip(N, 7.0) * 0.45;
-    vec3 refl = sample_env_strip(reflect(-V, N), mix(6.0, 1.2, inner)) * mix(0.05, 0.45, inner);
-    vec3 lit = albedo * (irrad + vec3(1.0, 0.95, 0.88) * ndl * 0.65 + vec3(0.55, 0.65, 0.85) * ndlRim * 0.25) + refl + vec3(spec);
+    vec3 hemi = mix(u_amb_gnd.rgb, u_amb_sky.rgb, N.y * 0.5 + 0.5) * 0.60;
+    irrad = mix(irrad, hemi, stageMix * mix(0.86, 0.48, inner));
+
+    vec3 refl = sample_env_strip(reflect(-V, N), mix(6.0, 1.4, inner)) * mix(0.04, 0.42, inner);
+    vec3 softRefl = (refl / (vec3(1.0) + refl * 0.42)) * vec3(1.00, 0.96, 0.86) * mix(0.24, 0.68, inner);
+    refl = mix(refl, softRefl, stageMix);
+
+    vec3 lit = albedo * (irrad + u_key_col * ndl * u_key_dir.w + u_rim_col * ndlRim * u_rim_dir.w) + refl + specCol * spec;
+
+    // Tight value-proportional warm lantern rim & subtle painterly contour grounding
+    float ndv = max(dot(N, V), 0.0);
+    float rindLuma = dot(u_rind, vec3(0.299, 0.587, 0.114));
+    float fresTop = pow(1.0 - ndv, 4.2) * (0.20 + 0.80 * smoothstep(-0.1, 0.75, N.y));
+    lit += u_rim_col * fresTop * mix(0.024 + 0.032 * rindLuma, 0.15, inner) * stageMix;
+    float edgeInk = pow(1.0 - ndv, 2.4) * (1.0 - smoothstep(0.15, 0.75, N.y)) * (1.0 - inner) * stageMix;
+    lit *= mix(1.0, 0.74, edgeInk);
+
+    // Match painted courtyard shadow floor before contact AO
+    lit = mix(lit, max(lit, vec3(0.006, 0.008, 0.007) * (1.0 - inner)), stageMix);
+
+    // World-space table-contact AO & subtle green-felt underside bounce
+    if (u_ground.w > 0.5) {
+        float hAbove = max(0.0, VERTEX.y - u_ground.x);
+        float aoH = max(0.05, u_ground.y);
+        float gAo = mix(1.0 - u_ground.z, 1.0, smoothstep(0.0, aoH, hAbove));
+        float downMask = smoothstep(0.25, -0.85, N.y);
+        lit *= mix(1.0, gAo, 0.55 + 0.45 * downMask);
+        float bounceBand = (1.0 - smoothstep(0.0, aoH * 1.4, hAbove)) * downMask * (1.0 - inner);
+        lit += albedo * u_amb_gnd.rgb * bounceBand * 0.32;
+    }
+
+    // Dim ambient cleanly while holding the inspection torch
+    float torchAmt = clamp(u_torch.w, 0.0, 1.0);
+    lit *= mix(1.0, 0.22, torchAmt);
 
     // 水头自发光
-    lit += jc * inner * zz * zz * 0.14;
+    lit += jc * inner * zz * zz * 0.18;
 
     // 强光手电打灯（含真实隔裂阻光断影）
     if (u_torch.w > 0.0) {

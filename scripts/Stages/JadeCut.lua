@@ -3,6 +3,8 @@ local UI = require("urhox-libs/UI")
 local Theme = require("Gui/Theme")
 local Draw = require("Gui/Draw")
 local Kit = require("Gui/Kit")
+local NumberFont = require("Gui/NumberFont")
+local WordArt = require("Gui/WordArt")
 local Store = require("Core/Store")
 local Config = require("Config")
 local Audio = require("Core/Audio")
@@ -18,21 +20,35 @@ local Poly = require("Gem/Poly")
 local JadeField = require("Core/JadeField")
 local Economy = require("Core/Economy")
 local Bench = require("Stages/Bench")
+local PublicCut = require("Stages/PublicCut")
 local App = require("App")
 
 local M = {}
 local C = Theme.C
 local V = Poly.V3
 
-local min, max, floor, sin, cos, sqrt, PI =
-    math.min, math.max, math.floor, math.sin, math.cos, math.sqrt, math.pi
+local min, max, floor, abs, sin, cos, sqrt, PI =
+    math.min, math.max, math.floor, math.abs, math.sin, math.cos, math.sqrt, math.pi
 
 ---@type table|nil
 local S = nil
 ---@type table|nil
-local page, nextBtn, altBtn, undoBtn
+local page, topbar, nextBtn, altBtn, undoBtn, brushRow, brushSlider
 ---@type table<string, table>
 local toolBtns = {}
+
+local DEFAULT_BRUSH_T = 0.44
+local BRUSH_R_MIN, BRUSH_R_MAX = 0.11, 0.36
+local BRUSH_STR_MIN, BRUSH_STR_MAX = 0.82, 1.02
+local BRUSH_DEPTH_MIN, BRUSH_DEPTH_MAX = 0.58, 0.78
+local BRUSH_DUST_MIN, BRUSH_DUST_MAX = 2, 7
+local SLIDER_W, SLIDER_H, SLIDER_PAD_X = 268, 40, 44
+local RUB_HOLD_INTERVAL = 0.055
+local POP_COOLDOWN = 0.28
+local POP_MIN_DELTA = 20
+local POP_DUR = 1.45
+local POP_DUR_MYTHIC = 2.05
+local POP_DUR_DROP_BIG = 1.65
 
 local function makeSawDisc(parent)
     local n = parent:CreateChild("SawBlade")
@@ -61,34 +77,133 @@ local function makeSawDisc(parent)
     return n
 end
 
+local function isOfferBlocked()
+    return S ~= nil and S.pub ~= nil and S.pub.activeOffer ~= nil
+end
+
+local function isInputBlocked()
+    return isOfferBlocked() or (S ~= nil and S.viewSwitching == true)
+end
+
+local function returnDest()
+    if not S then return "workshop" end
+    if S.fromAuction then return "public_auction" end
+    if S.fromMarket then return "market_hub" end
+    return "workshop"
+end
+
+local function returnLabel()
+    if not S then return "工坊" end
+    return S.publicMode and (S.fromAuction and "公盘" or (S.fromMarket and "坊市" or "工坊")) or "工坊"
+end
+
+local function toolHint(id)
+    if id == "torch" then return "按住石面打灯看水头" end
+    if id == "saw" then return "划过原石一刀切开" end
+    return "按住直接擦窗 · 拖空白旋转"
+end
+
+local function overviewHint()
+    return "点选工具或原石 · 进入3D解石"
+end
+
+local setTorch
+local applyPublicView
+local switchPublicView
+
+local function getBrush()
+    local t = max(0, min(1, (S and S.brushT) or DEFAULT_BRUSH_T))
+    return {
+        t = t,
+        radius = BRUSH_R_MIN + t * (BRUSH_R_MAX - BRUSH_R_MIN),
+        strength = BRUSH_STR_MIN + t * (BRUSH_STR_MAX - BRUSH_STR_MIN),
+        maxDepth = BRUSH_DEPTH_MIN + t * (BRUSH_DEPTH_MAX - BRUSH_DEPTH_MIN),
+        dust = floor(BRUSH_DUST_MIN + t * (BRUSH_DUST_MAX - BRUSH_DUST_MIN) + 0.5),
+    }
+end
+
+local function makeRubProtectFn(field, maxDepth)
+    local origD = field and field.origD
+    if not origD then return nil end
+    local cap = maxDepth or 0.68
+    return function(_, _, _, id)
+        local od = id and origD[id]
+        if od == nil then return false end
+        return od - cap
+    end
+end
+
+local function isBrushBarVisible()
+    if not S or S.sliced then return false end
+    if S.tool ~= "window" then return false end
+    if S.publicMode and S.viewMode ~= "closeup" then return false end
+    return true
+end
+
+local function clearBrushState()
+    if not S then return end
+    S.rubbing = false
+    S.brushDragging = false
+    S.rubScreenX = nil
+    S.rubScreenY = nil
+    S.rubLastX = nil
+    S.rubLastY = nil
+    S.rubLastLp = nil
+    S.rubLastWp = nil
+    S.rubHoldTimer = 0
+    Audio.Loop("rub", 0)
+end
+
+local function calcBrushScreenRadius(worldPos, radius3D, w, h)
+    local sc = (S and S.spin) and S.spin.scale.x or 1.0
+    local fallback = max(12, min(72, radius3D * sc * 78))
+    if not Gfx.cameraNode or not Gfx.camera or not worldPos or not w or w <= 0 then
+        return fallback
+    end
+    local x0, y0 = Kit.WorldToCanvas(worldPos, w, h)
+    local x1, y1 = Kit.WorldToCanvas(worldPos + Gfx.cameraNode.worldRight * (radius3D * sc), w, h)
+    if not x0 or not x1 then return fallback end
+    local r = sqrt((x1 - x0) * (x1 - x0) + (y1 - y0) * (y1 - y0))
+    return max(10, min(115, r))
+end
+
 local function refreshToolButtons()
     if not S then return end
+    local blocked = isInputBlocked()
+    local showToolActive = (not S.publicMode) or (S.viewMode == "closeup")
     for k, btn in pairs(toolBtns) do
-        btn:SetStyle({ borderColor = S.tool == k and C.gold or C.line2 })
+        btn:SetActive(showToolActive and S.tool == k, "jade")
         btn:SetVisible(not S.sliced)
     end
     toolBtns.torch:SetText("打灯")
-    toolBtns.torch:SetDisabled(S.sliced)
-    toolBtns.window:SetDisabled(S.sliced)
-    toolBtns.saw:SetDisabled(S.sliced)
+    toolBtns.torch:SetDisabled(S.sliced or blocked)
+    toolBtns.window:SetDisabled(S.sliced or blocked)
+    toolBtns.saw:SetDisabled(S.sliced or blocked)
+    if brushRow then
+        local vis = isBrushBarVisible()
+        brushRow:SetVisible(vis)
+        if not vis then
+            S.brushDragging = false
+        end
+    end
 
     if S.sliced then
         local costRef = max(600, S.rough.costPaid or S.rough.ask or 1200)
         local hasPartner = S.rough.partner ~= nil
-        local showAlt = hasPartner or S.fromAuction or (S.bestVal or 0) >= costRef * 2.0
+        local showAlt = hasPartner or S.fromAuction or S.publicMode or (S.bestVal or 0) >= costRef * 2.0
         if altBtn then
             altBtn:SetVisible(showAlt)
-            altBtn:SetText(hasPartner and "合股分红" or "现场卖料")
-            altBtn:SetDisabled(S.cutting or S.soldOut)
+            altBtn:SetText(hasPartner and "合股分红" or (S.publicMode and "当场出手" or "现场卖料"))
+            altBtn:SetDisabled(S.cutting or S.soldOut or blocked)
         end
         nextBtn:SetVisible(true)
         nextBtn:SetText(hasPartner and "买断取料" or "去取料")
-        nextBtn:SetDisabled(S.cutting or S.soldOut)
+        nextBtn:SetDisabled(S.cutting or S.soldOut or blocked)
     elseif S.windowOffer then
         if altBtn then
             altBtn:SetVisible(true)
             altBtn:SetText("卖半明料")
-            altBtn:SetDisabled(S.cutting)
+            altBtn:SetDisabled(S.cutting or blocked)
         end
         nextBtn:SetVisible(false)
     else
@@ -98,13 +213,13 @@ local function refreshToolButtons()
         nextBtn:SetDisabled(true)
     end
     if undoBtn then
-        local canUndo = S.sliced and not S.cutting and not S.soldOut and Config.HasAbility(Store.state, "saw") and not S.undoUsed and S.undoField ~= nil
+        local canUndo = S.sliced and not S.cutting and not S.soldOut and not blocked and Config.HasAbility(Store.state, "saw") and not S.undoUsed and S.undoField ~= nil
         undoBtn:SetVisible(canUndo)
     end
 end
 
 local function undoLastCut()
-    if not S or not S.sliced or S.cutting or S.soldOut or S.undoUsed or not S.undoField then return end
+    if not S or not S.sliced or S.cutting or S.soldOut or isInputBlocked() or S.undoUsed or not S.undoField then return end
     Audio.Play("whoosh", 0.7)
     if S.halfANode then S.halfANode:Remove(); S.halfANode = nil end
     if S.halfBNode then S.halfBNode:Remove(); S.halfBNode = nil end
@@ -124,6 +239,10 @@ local function undoLastCut()
         S.turn:SetQuaternion(S.undoSpinQ)
     end
     Boulder.AttachBoulder(S.field, S.spin, S.boulderMat)
+    S.rubProtectFn = makeRubProtectFn(S.field, getBrush().maxDepth)
+    if S.publicMode then
+        S.hullPts = PublicCut.SampleFieldHull(S.field)
+    end
     S.hintMain = "已回刀复原 · 可重新划线一刀切"
     Kit.ShowToast("油青玉锯回刀 · 仅此一次机会")
     refreshToolButtons()
@@ -159,9 +278,163 @@ local function buildWindowOffer(winG)
     refreshToolButtons()
 end
 
+local function triggerPublicOffer(offer)
+    if not S or not S.pub or not offer then return end
+    clearBrushState()
+    S.torching = false
+    S.turning = false
+    S.down = nil
+    S.cutLine = nil
+    setTorch(false)
+    Audio.Play("sparkle", 0.9)
+    PublicCut.ShowOffer(S.pub, S.rough, offer)
+    refreshToolButtons()
+end
+
+local function clearPricePops()
+    if not S then return end
+    S.pricePops = {}
+    S.popPending = nil
+    S.popCooldown = 0
+    S.jackpotFlash = 0
+end
+
+local TIER_RANK = { good = 1, drop = 1, drop_big = 2, mythic = 3 }
+
+local function spawnPricePop(delta, reason, lp, artKey, tier)
+    if not S or not S.publicMode or not lp then return end
+    delta = floor((delta or 0) + 0.5)
+    if abs(delta) < POP_MIN_DELTA then return end
+    tier = tier or (delta > 0 and "good" or "drop")
+    local lpCopy = Vector3(lp.x, lp.y, lp.z)
+    local dur = (tier == "mythic" and POP_DUR_MYTHIC)
+        or (tier == "drop_big" and POP_DUR_DROP_BIG)
+        or POP_DUR
+    local newHalfTop = (tier == "mythic" and 46)
+        or (tier == "drop_big" and 30)
+        or 18
+
+    S.pricePops = S.pricePops or {}
+    for i = #S.pricePops, 1, -1 do
+        local p = S.pricePops[i]
+        if (p.age or 0) < 0.85 and ((p.lp and (p.lp - lpCopy):Length() < 0.72) or i >= #S.pricePops - 1) then
+            local pHalfBot = (p.tier == "mythic" and 44)
+                or (p.tier == "drop_big" and 34)
+                or 18
+            p.extraRise = (p.extraRise or 0) + pHalfBot + newHalfTop + 8
+        end
+    end
+    S.pricePops[#S.pricePops + 1] = {
+        delta = delta,
+        reason = reason or "",
+        artKey = artKey,
+        tier = tier,
+        lp = lpCopy,
+        age = 0,
+        dur = dur,
+        extraRise = 0,
+    }
+    while #S.pricePops > 6 do
+        table.remove(S.pricePops, 1)
+    end
+
+    if tier == "mythic" then
+        S.jackpotFlash = 0.36
+        S.jackpotColor = (artKey == "dahongpao" or artKey == "shizihong") and { 255, 118, 86 }
+            or ((artKey == "diwanglan") and { 110, 178, 255 })
+            or ((artKey == "ziluolan") and { 212, 146, 255 })
+            or { 255, 224, 132 }
+        if S.sparks and S.spin then
+            S.sparks:Emit(S.spin:LocalToWorld(lpCopy), 18, { speed = 2.6, up = 0.9, life = 0.65 })
+        end
+        Audio.Play("reveal", 0.92)
+        Audio.Play("sparkle", 0.78)
+    elseif tier == "drop_big" then
+        Audio.Play("crack", 0.72)
+    elseif delta >= 150 then
+        Audio.Play("coin", 0.36)
+    end
+end
+
+local function flushPricePop()
+    if not S or not S.popPending then return end
+    local p = S.popPending
+    S.popPending = nil
+    if abs(p.delta or 0) >= POP_MIN_DELTA then
+        spawnPricePop(p.delta, p.reason, p.lp, p.artKey, p.tier)
+    end
+end
+
+local function queuePricePop(ev, lp)
+    if not S or not S.publicMode or not ev or not ev.delta or ev.delta == 0 or not lp then return end
+    local evTier = ev.tier or (ev.delta > 0 and "good" or "drop")
+    local pend = S.popPending
+    if pend and ((pend.delta > 0 and ev.delta < 0) or (pend.delta < 0 and ev.delta > 0)) then
+        flushPricePop()
+        pend = nil
+    end
+    if ev.urgent then
+        local totalDelta = ev.delta
+        if pend and ((pend.delta > 0 and ev.delta > 0) or (pend.delta < 0 and ev.delta < 0)) then
+            totalDelta = totalDelta + pend.delta
+            S.popPending = nil
+        else
+            flushPricePop()
+        end
+        spawnPricePop(totalDelta, ev.reason, lp, ev.artKey, evTier)
+        S.popCooldown = POP_COOLDOWN
+        return
+    end
+    if (S.popCooldown or 0) <= 0 and not pend and abs(ev.delta) >= POP_MIN_DELTA then
+        spawnPricePop(ev.delta, ev.reason, lp, ev.artKey, evTier)
+        S.popCooldown = POP_COOLDOWN
+        return
+    end
+    if not pend then
+        S.popPending = {
+            delta = ev.delta,
+            reason = ev.reason,
+            artKey = ev.artKey,
+            tier = evTier,
+            lp = Vector3(lp.x, lp.y, lp.z),
+            maxAbs = abs(ev.delta),
+            rank = TIER_RANK[evTier] or 1,
+        }
+    else
+        pend.delta = pend.delta + ev.delta
+        pend.lp = Vector3(lp.x, lp.y, lp.z)
+        local r = TIER_RANK[evTier] or 1
+        if r > (pend.rank or 1) or (r == (pend.rank or 1) and abs(ev.delta) >= (pend.maxAbs or 0)) then
+            pend.reason = ev.reason
+            pend.artKey = ev.artKey
+            pend.tier = evTier
+            pend.rank = r
+            pend.maxAbs = abs(ev.delta)
+        end
+    end
+end
+
 local function sampleWindowCarve(lp)
     if not S or S.sliced or not lp then return end
-    local gr = JadeField.JadeAt(lp.x, lp.y, lp.z, S.rough.J)
+    local gr, cot = JadeField.JadeAt(lp.x, lp.y, lp.z, S.rough.J)
+    if S.publicMode and S.pub then
+        local nearCrack = false
+        local ck = S.rough.crack
+        if type(ck) == "table" and type(ck.n) == "table" then
+            local cn = ck.n
+            local dist = abs(lp.x * (cn[1] or 0) + lp.y * (cn[2] or 1) + lp.z * (cn[3] or 0) - (ck.d or 0))
+            nearCrack = dist < 0.24
+        end
+        local offer, priceEv = PublicCut.OnSample(S.pub, S.rough, lp, gr, cot, nearCrack)
+        if priceEv then
+            queuePricePop(priceEv, lp)
+        end
+        if offer then
+            flushPricePop()
+            triggerPublicOffer(offer)
+        end
+        return
+    end
     S.windowCarves = (S.windowCarves or 0) + 1
     S.windowGreenSum = (S.windowGreenSum or 0) + gr
     S.windowGreenMax = max(S.windowGreenMax or 0, gr)
@@ -171,6 +444,48 @@ local function sampleWindowCarve(lp)
         local winG = max(S.windowGreenMax * 0.65, avgG)
         buildWindowOffer(winG)
     end
+end
+
+local function rubStampAt(hit, strengthScale, emitDust)
+    if not S or S.sliced or not S.field or not hit then return 0 end
+    local br = getBrush()
+    local lp = hit.localPos
+    local strength = br.strength * (strengthScale or 1.0)
+    local rem = S.field:Carve(lp.x, lp.y, lp.z, br.radius, strength, S.carveSeed, S.rubProtectFn)
+    S.carveSeed = (S.carveSeed or 1) + 1
+    S.rubLastLp = lp
+    S.rubLastWp = hit.worldPos
+    if rem > 0 then
+        S.field:RebuildDirty(10)
+        sampleWindowCarve(lp)
+        if not S then return rem end
+        if S.sliced then
+            clearBrushState()
+            return rem
+        end
+        if emitDust ~= false and S.dust and math.random() < 0.55 then
+            S.dust:Emit(hit.worldPos, br.dust, { speed = 0.85, up = 0.22, life = 0.78 })
+        end
+    end
+    return rem
+end
+
+local function setBrushSize(tVal, showPreview)
+    if not S then return end
+    local t = max(0, min(1, tonumber(tVal) or DEFAULT_BRUSH_T))
+    if S.brushT == nil or abs(t - S.brushT) > 1e-4 or not S.rubProtectFn then
+        S.brushT = t
+        S.rubProtectFn = S.field and makeRubProtectFn(S.field, getBrush().maxDepth) or nil
+    end
+    if showPreview ~= false then
+        S.brushPreviewTimer = 0.85
+    end
+end
+
+local function setBrushSizeFromX(x, w)
+    local usable = max(1, (w or SLIDER_W) - SLIDER_PAD_X * 2)
+    local t = max(0, min(1, (x - SLIDER_PAD_X) / usable))
+    setBrushSize(t, true)
 end
 
 local function finishQuickSale(grossGold, soldVia)
@@ -210,20 +525,145 @@ local function finishQuickSale(grossGold, soldVia)
     Audio.Play("stamp")
     Kit.RefreshChrome()
     Kit.ShowToast(string.format("%s +%d金", isCo and "合股分红" or soldVia, netGold))
-    App.Goto(S.fromAuction and "public_auction" or "workshop", {})
+    App.Goto(returnDest(), {})
 end
 
-local function setTorch(on, lp)
+setTorch = function(on, lp)
     if not S then return end
     if on and lp then
         S.boulderMat:SetShaderParameter("u_torch", Variant(Vector4(lp.x, lp.y, lp.z, 1.0)))
         if Gfx.keyLight then Gfx.keyLight.brightness = 0.16 end
         if Gfx.rimLight then Gfx.rimLight.brightness = 0.08 end
+        if S.backdrop and (not S.publicMode or S.viewMode == "overview") then
+            PublicCut.SetBackdropDim(S.backdrop, 0.30)
+        end
     else
         S.boulderMat:SetShaderParameter("u_torch", Variant(Vector4(0, 0, 0, 0)))
         if Gfx.keyLight then Gfx.keyLight.brightness = 1.65 end
         if Gfx.rimLight then Gfx.rimLight.brightness = 0.90 end
+        if S.backdrop then PublicCut.SetBackdropDim(S.backdrop, 1.0) end
     end
+end
+
+applyPublicView = function(mode, afterTool)
+    if not S or not S.publicMode then return end
+    mode = (mode == "closeup") and "closeup" or "overview"
+    S.viewMode = mode
+    if afterTool then S.tool = afterTool end
+    setTorch(false)
+
+    if mode == "closeup" then
+        if S.bench then S.bench:SetFloorVisible(true) end
+        if S.backdrop and S.backdrop.node then S.backdrop.node:SetEnabled(false) end
+        if S.pubShadows then
+            if S.pubShadows.aoNode then S.pubShadows.aoNode:SetEnabled(false) end
+            if S.pubShadows.castNode then S.pubShadows.castNode:SetEnabled(false) end
+        end
+        Gfx.SetBgColor(0.028, 0.035, 0.039)
+        if Gfx.zone then
+            Gfx.zone.ambientColor = Color(0.08, 0.07, 0.065)
+            Gfx.zone.fogStart = 5.5
+            Gfx.zone.fogEnd = 13.5
+        end
+        if Gfx.cameraNode and Gfx.camera then
+            Gfx.cameraNode.position = Vector3(0, 1.0, -5.6)
+            Gfx.cameraNode:LookAt(Vector3(0, -0.05, 0))
+            Gfx.camera.fov = 38.0
+        end
+        local sc = S.closeupSc or 1.0
+        S.spin.scale = Vector3(sc, sc, sc)
+        S.spin.position = Vector3(0, -0.06, 0)
+        PublicCut.ConfigureStudioMat(S.boulderMat)
+        if S.sparks then S.sparks.size = 0.14 end
+        if S.dust then
+            S.dust.size = 0.24
+            S.dust.color = Gfx.Col({ 0.75, 0.74, 0.70 })
+        end
+        if topbar and topbar.backBtn then topbar.backBtn:SetText("回桌台") end
+        if not S.sliced then S.hintMain = toolHint(S.tool) end
+    else
+        if S.bench then S.bench:SetFloorVisible(false) end
+        if S.backdrop and S.backdrop.node then S.backdrop.node:SetEnabled(true) end
+        if S.pubShadows then
+            S.pubShadows.lastTableY = nil
+            if S.pubShadows.aoNode then S.pubShadows.aoNode:SetEnabled(true) end
+            if S.pubShadows.castNode then S.pubShadows.castNode:SetEnabled(true) end
+        end
+        Gfx.SetBgColor(0.04, 0.035, 0.03)
+        if Gfx.zone then
+            Gfx.zone.ambientColor = Color(0.08, 0.07, 0.065)
+            Gfx.zone.fogStart = 60.0
+            Gfx.zone.fogEnd = 120.0
+        end
+        if Gfx.cameraNode and Gfx.camera then
+            Gfx.cameraNode.position = Vector3(0, 2.46, -6.77)
+            Gfx.cameraNode:LookAt(Vector3(0, 0.0, 0))
+            Gfx.camera.fov = 38.0
+        end
+        if S.backdrop then PublicCut.SyncBackdropPose(S.backdrop) end
+        local sc = S.overviewSc or 0.46
+        S.spin.scale = Vector3(sc, sc, sc)
+        if S.field then
+            S.hullPts = PublicCut.SampleFieldHull(S.field)
+        end
+        local tableY = S.backdrop and PublicCut.TableWorldY(S.backdrop) or -0.61
+        PublicCut.ConfigureBoulderMat(S.boulderMat, tableY)
+        if S.pubShadows then
+            PublicCut.SyncBoulderOnTable(S.backdrop, S.spin, S.hullPts, S.pubShadows, S.boulderMat, false, false, 0, true)
+        end
+        if S.sparks then S.sparks.size = 0.09 end
+        if S.dust then
+            S.dust.size = 0.14
+            S.dust.color = Gfx.Col({ 0.72, 0.68, 0.60 })
+        end
+        if topbar and topbar.backBtn then topbar.backBtn:SetText(returnLabel()) end
+        if not S.sliced then S.hintMain = overviewHint() end
+    end
+    refreshToolButtons()
+end
+
+switchPublicView = function(targetMode, instant, afterTool)
+    if not S or not S.publicMode then return end
+    targetMode = (targetMode == "closeup") and "closeup" or "overview"
+    if S.viewMode == targetMode and not S.viewSwitching then
+        if afterTool and not S.sliced then
+            S.tool = afterTool
+            S.hintMain = (targetMode == "closeup") and toolHint(afterTool) or overviewHint()
+            refreshToolButtons()
+        end
+        return
+    end
+    Task.Cancel("jadecut_view")
+    clearBrushState()
+    clearPricePops()
+    S.torching = false
+    S.turning = false
+    S.cutLine = nil
+    S.down = nil
+    setTorch(false)
+    if instant then
+        S.viewFade = 0
+        S.viewSwitching = false
+        applyPublicView(targetMode, afterTool)
+        return
+    end
+    S.viewSwitching = true
+    refreshToolButtons()
+    Task.Run("jadecut_view", function()
+        Task.Tween(0.08, function(k)
+            if S then S.viewFade = k end
+        end)
+        if not S then return end
+        applyPublicView(targetMode, afterTool)
+        Task.Tween(0.10, function(k)
+            if S then S.viewFade = 1.0 - k end
+        end)
+        if S then
+            S.viewFade = 0
+            S.viewSwitching = false
+            refreshToolButtons()
+        end
+    end)
 end
 
 local function raycastPlaneCenter(x, y, w, h)
@@ -274,7 +714,8 @@ local function performSawCut(x0, y0, x1, y1, w, h)
     S.cutting = true
     S.cutLine = nil
     S.windowOffer = nil
-    S.rubbing = false
+    clearBrushState()
+    clearPricePops()
     S.torching = false
     S.turning = false
     S.down = nil
@@ -283,7 +724,6 @@ local function performSawCut(x0, y0, x1, y1, w, h)
         S.undoField = S.field:Clone()
         S.undoSpinQ = Quaternion(S.spin.rotation)
     end
-    Audio.Loop("rub", 0)
     setTorch(false)
     S.turn:End()
     S.turn.auto = 0
@@ -335,6 +775,9 @@ local function performSawCut(x0, y0, x1, y1, w, h)
         S.halfB = fieldB
         S.halfANode = Boulder.AttachBoulder(fieldA, S.spin, S.boulderMat)
         S.halfBNode = Boulder.AttachBoulder(fieldB, S.spin, S.boulderMat)
+        if S.publicMode then
+            S.hullPts = PublicCut.SampleFieldHull(fieldB)
+        end
 
         -- 把 halfB 的切面（外法线为 -n）缓缓撬开并转向相机
         ---@type Quaternion
@@ -342,7 +785,8 @@ local function performSawCut(x0, y0, x1, y1, w, h)
         ---@type Vector3
         local worldOut = qCur * (-n)
         local alignQ = Quaternion()
-        alignQ:FromRotationTo(worldOut, Vector3(0, 0, -1))
+        local camBack = -Gfx.cameraNode.worldDirection
+        alignQ:FromRotationTo(worldOut, camBack)
         ---@type Quaternion
         local targetSpinQ = alignQ * qCur
 
@@ -383,14 +827,25 @@ local function performSawCut(x0, y0, x1, y1, w, h)
         S.sliced = true
         S.cutting = false
         S.hintMain = string.format("%s · 最高可取 %d 金", verdict, floor(bestVal + 0.5))
+        if S.publicMode and S.pub then
+            local postOffer = PublicCut.OnSliced(S.pub, S.rough, bestVal)
+            if postOffer then triggerPublicOffer(postOffer) end
+        end
         refreshToolButtons()
     end)
 end
 
 function M.Build()
-    local topbar = Kit.Topbar {
+    topbar = Kit.Topbar {
         backText = "工坊",
-        onBack = function() App.Goto("workshop", {}) end,
+        onBack = function()
+            if isInputBlocked() or (S and S.cutting) then return end
+            if S and S.publicMode and S.viewMode == "closeup" then
+                switchPublicView("overview", false)
+            else
+                App.Goto(returnDest(), {})
+            end
+        end,
     }
 
     local function toolBtn(id, label, onTap)
@@ -398,39 +853,193 @@ function M.Build()
             text = label,
             variant = "secondary",
             flexGrow = 1,
+            flexBasis = 0,
+            flexShrink = 1,
             height = 44,
             fontSize = 13,
             paddingHorizontal = 4,
             onClick = function()
-                if not S or S.sliced or S.cutting then return end
-                S.tool = id
-                if onTap then onTap() end
-                refreshToolButtons()
+                if not S or S.sliced or S.cutting or isInputBlocked() then return end
+                if S.publicMode and S.viewMode == "overview" then
+                    switchPublicView("closeup", false, id)
+                else
+                    S.tool = id
+                    if onTap then onTap() end
+                    refreshToolButtons()
+                end
             end,
         }
         toolBtns[id] = b
         return b
     end
 
-    local bWin = toolBtn("window", "擦窗", function() S.hintMain = "在石皮上摩擦开窗" end)
-    local bTorch = toolBtn("torch", "打灯", function() S.hintMain = "按住石面打灯看水头" end)
-    local bSaw = toolBtn("saw", "切石", function() S.hintMain = "划过原石一刀切开" end)
+    local bWin = toolBtn("window", "擦窗", function()
+        S.hintMain = toolHint("window")
+    end)
+    local bTorch = toolBtn("torch", "打灯", function() S.hintMain = toolHint("torch") end)
+    local bSaw = toolBtn("saw", "切石", function() S.hintMain = toolHint("saw") end)
+
+    brushSlider = Kit.Canvas {
+        id = "brushSliderBar",
+        position = "relative",
+        width = SLIDER_W,
+        height = SLIDER_H,
+        pointerEvents = "auto",
+        onDraw = function(vg, _, _, w, h)
+            if not S then return end
+            local disabled = S.sliced or S.cutting or isInputBlocked()
+            local aMul = disabled and 0.48 or 1.0
+            local t = max(0, min(1, S.brushT or DEFAULT_BRUSH_T))
+            local cy = h * 0.5
+
+            Draw.RoundRect(vg, 2, 5, w - 4, h - 6, 8, nvgRGBA(0, 0, 0, floor(96 * aMul)))
+            Draw.NineSlice(vg, "Textures/UI/btn_ink.png", 0, 3, w, h - 6, { dstX = 12, dstY = 10, srcX = 28, srcY = 26 }, 0.96 * aMul)
+
+            -- 左右端点尺寸圆环图标（小环 -> 大环，无需文字）
+            nvgBeginPath(vg)
+            nvgCircle(vg, 22, cy, 4.0)
+            nvgFillColor(vg, nvgRGBA(14, 20, 18, floor(190 * aMul)))
+            nvgFill(vg)
+            nvgStrokeColor(vg, Theme.Nvg(C.gold, floor(210 * aMul)))
+            nvgStrokeWidth(vg, 1.5)
+            nvgStroke(vg)
+
+            nvgBeginPath(vg)
+            nvgCircle(vg, w - 22, cy, 8.2)
+            nvgFillColor(vg, nvgRGBA(14, 20, 18, floor(190 * aMul)))
+            nvgFill(vg)
+            nvgStrokeColor(vg, Theme.Nvg(C.gold, floor(225 * aMul)))
+            nvgStrokeWidth(vg, 1.6)
+            nvgStroke(vg)
+
+            -- 刻度线 + 凹槽轨道 + 翡翠流金渐变填充
+            local tx = SLIDER_PAD_X
+            local tw = max(1, w - SLIDER_PAD_X * 2)
+            for i = 0, 4 do
+                local px = tx + (i / 4) * tw
+                local tickA = floor((i == 2 and 125 or 78) * aMul)
+                nvgBeginPath(vg)
+                nvgMoveTo(vg, px, cy - 9.0)
+                nvgLineTo(vg, px, cy - 5.5)
+                nvgMoveTo(vg, px, cy + 5.5)
+                nvgLineTo(vg, px, cy + 9.0)
+                nvgStrokeColor(vg, nvgRGBA(223, 193, 134, tickA))
+                nvgStrokeWidth(vg, 1.0)
+                nvgStroke(vg)
+            end
+
+            Draw.RoundRect(vg, tx, cy - 3, tw, 6, 3, nvgRGBA(10, 14, 13, floor(242 * aMul)), nvgRGBA(223, 193, 134, floor(98 * aMul)), 1.0)
+            local fw = t * tw
+            if fw > 1.5 then
+                nvgBeginPath(vg)
+                nvgRoundedRect(vg, tx + 0.5, cy - 2.5, max(5, fw - 1), 5, 2.5)
+                if nvgLinearGradient then
+                    nvgFillPaint(vg, nvgLinearGradient(vg, tx, cy, tx + tw, cy,
+                        nvgRGBA(46, 158, 106, floor(245 * aMul)),
+                        nvgRGBA(223, 193, 134, floor(250 * aMul))))
+                else
+                    nvgFillColor(vg, nvgRGBA(66, 196, 138, floor(240 * aMul)))
+                end
+                nvgFill(vg)
+            end
+
+            -- 黄铜镶玉滑钮
+            local kx = tx + t * tw
+            if S.brushDragging and not disabled then
+                nvgBeginPath(vg)
+                nvgCircle(vg, kx, cy, 14.5)
+                nvgFillColor(vg, nvgRGBA(223, 193, 134, 72))
+                nvgFill(vg)
+            end
+            nvgBeginPath(vg)
+            nvgCircle(vg, kx, cy + 1.5, 10.2)
+            nvgFillColor(vg, nvgRGBA(0, 0, 0, floor(158 * aMul)))
+            nvgFill(vg)
+
+            nvgBeginPath(vg)
+            nvgCircle(vg, kx, cy, 9.2)
+            if nvgLinearGradient then
+                nvgFillPaint(vg, nvgLinearGradient(vg, kx, cy - 9.2, kx, cy + 9.2,
+                    nvgRGBA(244, 224, 170, floor(255 * aMul)),
+                    nvgRGBA(176, 138, 72, floor(255 * aMul))))
+            else
+                nvgFillColor(vg, Theme.Nvg(C.gold, floor(255 * aMul)))
+            end
+            nvgFill(vg)
+            nvgStrokeColor(vg, nvgRGBA(24, 32, 29, floor(240 * aMul)))
+            nvgStrokeWidth(vg, 1.2)
+            nvgStroke(vg)
+
+            nvgBeginPath(vg)
+            nvgCircle(vg, kx, cy, 4.4)
+            if nvgLinearGradient then
+                nvgFillPaint(vg, nvgLinearGradient(vg, kx, cy - 4.4, kx, cy + 4.4,
+                    nvgRGBA(148, 246, 198, floor(255 * aMul)),
+                    nvgRGBA(38, 150, 98, floor(255 * aMul))))
+            else
+                nvgFillColor(vg, Theme.Nvg(C.jade, floor(255 * aMul)))
+            end
+            nvgFill(vg)
+
+            nvgBeginPath(vg)
+            nvgCircle(vg, kx - 1.5, cy - 1.5, 1.3)
+            nvgFillColor(vg, nvgRGBA(255, 252, 244, floor(220 * aMul)))
+            nvgFill(vg)
+        end,
+        onDown = function(x, _, w)
+            if not S or S.sliced or S.cutting or isInputBlocked() or not isBrushBarVisible() then return end
+            S.brushDragging = true
+            if S.turn then S.turn.auto = 0 end
+            setBrushSizeFromX(x, w)
+        end,
+        onMove = function(x, _, w)
+            if not S or not S.brushDragging or isInputBlocked() or not isBrushBarVisible() then return end
+            setBrushSizeFromX(x, w)
+        end,
+        onUp = function()
+            if S and S.brushDragging then
+                S.brushDragging = false
+                S.brushPreviewTimer = 0.55
+                Audio.Play("click", 0.35)
+            end
+        end,
+    }
+    brushSlider.props.onPointerCancel = function()
+        if S then S.brushDragging = false end
+    end
+
+    brushRow = UI.Panel {
+        id = "brushSizeRow",
+        position = "absolute",
+        left = 0,
+        right = 0,
+        bottom = 73,
+        height = SLIDER_H,
+        flexDirection = "row",
+        justifyContent = "center",
+        alignItems = "center",
+        visible = false,
+        pointerEvents = "box-none",
+        children = { brushSlider },
+    }
 
     altBtn = Kit.Btn {
         text = "卖半明料",
         variant = "gold",
-        width = 86,
+        flexGrow = 1,
+        flexBasis = 0,
+        flexShrink = 1,
         height = 44,
         paddingHorizontal = 4,
         fontSize = 12,
         visible = false,
         onClick = function()
-            if not S or S.cutting or S.soldOut then return end
+            if not S or S.cutting or S.soldOut or isInputBlocked() then return end
             if not S.sliced and S.windowOffer then
                 finishQuickSale(S.windowOffer.offer, "转手半明料")
             elseif S.sliced then
                 local v = floor((S.bestVal or 1000) * 0.85)
-                finishQuickSale(v, S.rough.partner and "合股分红" or "公盘抢收")
+                finishQuickSale(v, S.rough.partner and "合股分红" or (S.publicMode and "当场出手" or "公盘抢收"))
             end
         end,
     }
@@ -451,12 +1060,14 @@ function M.Build()
         variant = "primary",
         flexGrow = 1,
         flexBasis = 0,
+        flexShrink = 1,
         height = 44,
         paddingHorizontal = 4,
         fontSize = 13,
+        disabledTextColor = { 196, 186, 170, 224 },
         disabled = true,
         onClick = function()
-            if not S or not S.sliced or S.soldOut then return end
+            if not S or not S.sliced or S.soldOut or isInputBlocked() then return end
             if S.rough.partner then
                 local buyout = S.buyoutCost or floor((S.bestVal or 1000) * 0.36)
                 if not Economy.SpendMoney(buyout, "买断合股毛料") then
@@ -485,11 +1096,23 @@ function M.Build()
     local canvas = Kit.Canvas {
         onDraw = function(vg, _, _, w, h)
             if not S then return end
+            if S.publicMode and S.pub then
+                PublicCut.DrawHud(vg, w, h, S.pub, S.rough, S.viewMode == "closeup")
+            end
             Draw.StepDots(vg, w * 0.5, 62, 3, 1)
             local rind = JadeData.RINDS[S.rough.rind] or JadeData.RINDS.huangsha
             local sName = JadeData.StoneName(S.rough.stone)
             local clue = S.rough.songhua and "带色花" or (S.rough.mang and "见皮脉" or "皮紧无明示")
-            Draw.TextFit(vg, w * 0.5, 84, string.format("%s开石 · %s (%s)", sName, rind.name, clue), w - 40, 13, C.text2, "c", "m", "serif", "bold", 0.5)
+            local hdrText = S.publicMode
+                and string.format("公开解石 · %s (%s)", sName, rind.name)
+                or string.format("%s开石 · %s (%s)", sName, rind.name, clue)
+            local hdrY = S.publicMode and 80 or 84
+            if S.publicMode then
+                Draw.TextFit(vg, w * 0.5, hdrY + 1.2, hdrText, w - 40, 13, { 6, 5, 4, 215 }, "c", "m", "serif", "bold", 0.5)
+                Draw.TextFit(vg, w * 0.5, hdrY, hdrText, w - 40, 13, C.paper, "c", "m", "serif", "bold", 0.5)
+            else
+                Draw.TextFit(vg, w * 0.5, hdrY, hdrText, w - 40, 13, C.text2, "c", "m", "serif", "bold", 0.5)
+            end
 
             if S.sliced then
                 local zw = JadeData.ZhongWord(S.rough.zhong, S.rough.stone)
@@ -498,13 +1121,14 @@ function M.Build()
                     if v.e and v.e.green then cg = v.e.green; break end
                 end
                 local cw = JadeData.ColorWord(S.rough.hue, cg, S.rough.stone)
-                Draw.PlaqueBox(vg, 26, h - 196, w - 52, 56, 10)
-                Draw.TextFit(vg, w * 0.5, h - 178, string.format("%s · %s · %s", S.verdict or "", zw, cw), w - 72, 15, C.gold, "c", "m", "serif", "bold", 0.8)
+                local plY = S.publicMode and (h - 148) or (h - 196)
+                Draw.PlaqueBox(vg, 26, plY, w - 52, 56, 10)
+                Draw.TextFit(vg, w * 0.5, plY + 18, string.format("%s · %s · %s", S.verdict or "", zw, cw), w - 72, 15, C.gold, "c", "m", "serif", "bold", 0.8)
                 local subStr = S.rough.partner
                     and string.format("成品预估 %d金 · 买断伙伴需 %d金", floor((S.bestVal or 0) + 0.5), floor(S.buyoutCost or 0))
                     or string.format("成品预估最高 %d 金", floor((S.bestVal or 0) + 0.5))
-                Draw.TextFit(vg, w * 0.5, h - 154, subStr, w - 72, 12, C.paper, "c", "m", "sans", "bold")
-            elseif S.windowOffer then
+                Draw.TextFit(vg, w * 0.5, plY + 42, subStr, w - 72, 12, C.paper, "c", "m", "sans", "normal")
+            elseif S.windowOffer and not S.publicMode then
                 local wo = S.windowOffer
                 Draw.PaperCard(vg, 22, h - 208, w - 44, 58, 10)
                 Draw.TextFit(vg, 38, h - 190, "擦窗见料 · " .. wo.desc, w - 76, 12.5, { 48, 32, 20, 255 }, "l", "m", "serif", "bold")
@@ -512,8 +1136,53 @@ function M.Build()
                     and string.format("%s半明料出价 %d金(五五分成)", wo.buyer, wo.offer)
                     or string.format("%s出价 %d金 · 可转手或再切一刀", wo.buyer, wo.offer)
                 Draw.TextFit(vg, 38, h - 166, actTip, w - 76, 12, { 156, 34, 42, 255 }, "l", "m", "serif", "bold")
+            elseif S.publicMode then
+                if S.hintMain and S.hintMain ~= "" then
+                    local hintY = isBrushBarVisible() and (h - 126) or (h - 88)
+                    Draw.TextFit(vg, w * 0.5, hintY + 1.2, S.hintMain, w - 32, 13.5, { 6, 5, 4, 220 }, "c", "m", "serif", "normal", 0.6)
+                    Draw.TextFit(vg, w * 0.5, hintY, S.hintMain, w - 32, 13.5, C.paper, "c", "m", "serif", "normal", 0.6)
+                end
             else
                 Draw.Hint(vg, w * 0.5, h - 150, S.hintMain, nil, false, 1.0)
+            end
+
+            -- 擦窗砂轮圆环（按住擦窗中实时跟随；切换大小时居中短暂示意）
+            if S.rubbing and S.rubLastWp and not S.sliced then
+                local rx, ry = Kit.WorldToCanvas(S.rubLastWp, w, h)
+                if rx and ry then
+                    local rPx = calcBrushScreenRadius(S.rubLastWp, getBrush().radius, w, h)
+                    nvgBeginPath(vg)
+                    nvgCircle(vg, rx, ry, rPx)
+                    nvgFillColor(vg, nvgRGBA(246, 224, 158, 26))
+                    nvgFill(vg)
+                    nvgStrokeColor(vg, nvgRGBA(12, 10, 8, 170))
+                    nvgStrokeWidth(vg, 3.6)
+                    nvgStroke(vg)
+                    nvgBeginPath(vg)
+                    nvgCircle(vg, rx, ry, rPx)
+                    nvgStrokeColor(vg, Theme.Nvg(C.gold, 225))
+                    nvgStrokeWidth(vg, 1.8)
+                    nvgStroke(vg)
+                end
+            elseif (S.brushPreviewTimer or 0) > 0 and isBrushBarVisible() and S.spin then
+                local alphaK = min(1.0, (S.brushPreviewTimer or 0) / 0.25)
+                local centerWp = S.spin.worldPosition
+                local rx, ry = Kit.WorldToCanvas(centerWp, w, h)
+                if rx and ry then
+                    local rPx = calcBrushScreenRadius(centerWp, getBrush().radius, w, h)
+                    nvgBeginPath(vg)
+                    nvgCircle(vg, rx, ry, rPx)
+                    nvgFillColor(vg, nvgRGBA(246, 224, 158, floor(24 * alphaK)))
+                    nvgFill(vg)
+                    nvgStrokeColor(vg, nvgRGBA(12, 10, 8, floor(165 * alphaK)))
+                    nvgStrokeWidth(vg, 3.4)
+                    nvgStroke(vg)
+                    nvgBeginPath(vg)
+                    nvgCircle(vg, rx, ry, rPx)
+                    nvgStrokeColor(vg, Theme.Nvg(C.gold, floor(220 * alphaK)))
+                    nvgStrokeWidth(vg, 1.8)
+                    nvgStroke(vg)
+                end
             end
 
             -- 切石划线预览
@@ -532,10 +1201,216 @@ function M.Build()
                 nvgFillColor(vg, Theme.Nvg(C.gold, 240))
                 nvgFill(vg)
             end
+
+            -- 公开解石至臻表现屏闪金晕 + 擦窗落点分级艺术字与技能艺术数字飘字
+            if S.publicMode and (S.jackpotFlash or 0) > 0.005 and nvgRadialGradient then
+                local fc = S.jackpotColor or { 255, 224, 132 }
+                local fk = min(1.0, (S.jackpotFlash or 0) / 0.36)
+                local glow = nvgRadialGradient(vg, w * 0.5, h * 0.48, min(w, h) * 0.24, max(w, h) * 0.68,
+                    nvgRGBA(fc[1], fc[2], fc[3], 0),
+                    nvgRGBA(fc[1], fc[2], fc[3], floor(82 * fk)))
+                nvgBeginPath(vg)
+                nvgRect(vg, 0, 0, w, h)
+                nvgFillPaint(vg, glow)
+                nvgFill(vg)
+            end
+
+            if S.publicMode and S.pricePops and #S.pricePops > 0 then
+                for pass = 1, 2 do
+                    for _, pop in ipairs(S.pricePops) do
+                        local isMythic = (pop.tier == "mythic")
+                        if (pass == 1 and not isMythic) or (pass == 2 and isMythic) then
+                            local dur = pop.dur or POP_DUR
+                            local u = min(1, max(0, (pop.age or 0) / dur))
+                            local fadeIn = isMythic and 0.06 or 0.08
+                            local fadeOutStart = isMythic and 0.74 or 0.68
+                            local alpha = (u < fadeIn) and (u / fadeIn)
+                                or ((u > fadeOutStart) and (1 - (u - fadeOutStart) / (1 - fadeOutStart)) or 1.0)
+                            if alpha > 0.02 then
+                                local px, py
+                                if S.spin and pop.lp then
+                                    local wp = S.spin:LocalToWorld(pop.lp)
+                                    px, py = Kit.WorldToCanvas(wp, w, h)
+                                end
+                                if not (px and py) then
+                                    px = pop.lastX or (w * 0.5)
+                                    py = pop.lastY or (h * 0.45)
+                                else
+                                    pop.lastX = px
+                                    pop.lastY = py
+                                end
+
+                                local isUp = (pop.delta or 0) > 0
+                                local isDropBig = (pop.tier == "drop_big")
+                                local age = pop.age or 0
+                                local rise = (isMythic and 28 or 44) * (1 - (1 - u) * (1 - u)) + (pop.extraRise or 0)
+
+                                if isMythic then
+                                    local sc
+                                    if u < 0.08 then
+                                        sc = 2.15 - 1.25 * (u / 0.08)
+                                    elseif u < 0.16 then
+                                        sc = 0.90 + 0.18 * ((u - 0.08) / 0.08)
+                                    elseif u < 0.24 then
+                                        sc = 1.08 - 0.08 * ((u - 0.16) / 0.08)
+                                    else
+                                        sc = 1.00
+                                    end
+                                    local sx = max(132, min(w - 132, px))
+                                    local sy = max(212, min(h - 186, py - 34 - rise))
+                                    local fc = (pop.artKey == "dahongpao" or pop.artKey == "shizihong") and { 255, 118, 86 }
+                                        or ((pop.artKey == "diwanglan") and { 110, 178, 255 })
+                                        or ((pop.artKey == "ziluolan") and { 212, 146, 255 })
+                                        or { 255, 224, 132 }
+
+                                    nvgSave(vg)
+                                    nvgTranslate(vg, sx, sy)
+                                    nvgScale(vg, sc, sc)
+
+                                    if nvgRadialGradient then
+                                        local aura = nvgRadialGradient(vg, 0, 2, 18, 128,
+                                            nvgRGBA(14, 10, 8, floor(172 * alpha)),
+                                            nvgRGBA(fc[1], fc[2], fc[3], 0))
+                                        nvgBeginPath(vg)
+                                        nvgCircle(vg, 0, 2, 128)
+                                        nvgFillPaint(vg, aura)
+                                        nvgFill(vg)
+                                    end
+                                    if u < 0.36 then
+                                        local ru = u / 0.36
+                                        local rWave = 28 + ru * 92
+                                        nvgBeginPath(vg)
+                                        nvgCircle(vg, 0, 0, rWave)
+                                        nvgStrokeColor(vg, nvgRGBA(fc[1], fc[2], fc[3], floor(165 * (1 - ru) * alpha)))
+                                        nvgStrokeWidth(vg, 3.2 * (1 - ru * 0.6))
+                                        nvgStroke(vg)
+                                    end
+                                    for ri = 0, 11 do
+                                        local a = ri * (PI / 6) + age * 0.45
+                                        nvgBeginPath(vg)
+                                        nvgMoveTo(vg, cos(a) * 26, sin(a) * 26)
+                                        nvgLineTo(vg, cos(a) * 96, sin(a) * 96)
+                                        nvgStrokeColor(vg, nvgRGBA(fc[1], fc[2], fc[3], floor(28 * alpha)))
+                                        nvgStrokeWidth(vg, (ri % 2 == 0) and 2.8 or 1.4)
+                                        nvgStroke(vg)
+                                    end
+
+                                    if not WordArt.Draw(vg, pop.artKey, 0, -20, 240, 74, alpha) then
+                                        Draw.Text(vg, 0, -20, pop.reason or "", 28, C.gold, "c", "m", "serif", "bold", 0, floor(255 * alpha))
+                                    end
+                                    local numStr = NumberFont.Format(pop.delta, { sign = true, prefix = "[icon]", suffix = "!" })
+                                    NumberFont.Draw(vg, "crit", numStr, 0, 28, 32, { align = "center", valign = "middle", alpha = alpha })
+                                    nvgRestore(vg)
+                                elseif isDropBig then
+                                    local shake = sin(age * 46) * 3.5 * max(0, 1 - age * 3.2)
+                                    local sc = (u < 0.12) and (1.28 - 0.28 * (u / 0.12)) or 1.0
+                                    local sx = max(106, min(w - 106, px)) + shake
+                                    local sy = max(188, min(h - 166, py - 26 - rise))
+                                    local numStr = NumberFont.Format(pop.delta, { sign = true })
+                                    local useTint = (type(nvgImagePatternTinted) == "function")
+                                    local numStyle = useTint and "normal" or "poison"
+                                    local numTint = useTint and { 255, 118, 108 } or nil
+                                    local nw = NumberFont.Measure(numStyle, numStr, 26)
+                                    local jw = WordArt.Measure(vg, "jin", 24, 18)
+                                    local jGap = (jw > 0) and 2 or 0
+                                    local botW = nw + jGap + jw
+
+                                    nvgSave(vg)
+                                    nvgTranslate(vg, sx, sy)
+                                    nvgScale(vg, sc, sc)
+                                    if nvgRadialGradient then
+                                        local halo = nvgRadialGradient(vg, 0, 2, 12, 92,
+                                            nvgRGBA(18, 8, 8, floor(168 * alpha)),
+                                            nvgRGBA(140, 28, 24, 0))
+                                        nvgBeginPath(vg)
+                                        nvgCircle(vg, 0, 2, 92)
+                                        nvgFillPaint(vg, halo)
+                                        nvgFill(vg)
+                                    end
+                                    if not WordArt.Draw(vg, pop.artKey, 0, -13, 178, 48, alpha) then
+                                        Draw.Text(vg, 0, -13, pop.reason or "", 20, { 255, 124, 112, 255 }, "c", "m", "serif", "bold", 0, floor(255 * alpha))
+                                    end
+                                    NumberFont.Draw(vg, numStyle, numStr, -botW * 0.5, 20, 26, { align = "left", valign = "middle", alpha = alpha, tint = numTint })
+                                    if jw > 0 then
+                                        local jinTint = useTint and nvgRGBA(255, 126, 114, floor(255 * alpha)) or nil
+                                        WordArt.Draw(vg, "jin", -botW * 0.5 + nw + jGap + jw * 0.5, 20, 24, 18, alpha, jinTint)
+                                    end
+                                    nvgRestore(vg)
+                                else
+                                    local shake = (not isUp) and (sin(age * 40) * 2.2 * max(0, 1 - age * 4.0)) or 0
+                                    local sc = (u < 0.12) and (1.16 - 0.16 * (u / 0.12)) or 1.0
+                                    local artMaxH = isUp and 36 or 34
+                                    local aw = WordArt.Measure(vg, pop.artKey, 128, artMaxH)
+                                    if aw <= 0 then
+                                        aw = Draw.MeasureWidth(vg, pop.reason or "", 14, "serif", "bold")
+                                    end
+                                    local numStr = NumberFont.Format(pop.delta, { sign = true })
+                                    local useTint = (not isUp) and (type(nvgImagePatternTinted) == "function")
+                                    local numStyle = isUp and "heal" or (useTint and "normal" or "poison")
+                                    local numTint = useTint and { 255, 122, 112 } or nil
+                                    local numH = isUp and 24 or 22
+                                    local nw = NumberFont.Measure(numStyle, numStr, numH)
+                                    local jinH = isUp and 20 or 18
+                                    local jw = WordArt.Measure(vg, "jin", 24, jinH)
+                                    local gap = 5
+                                    local jGap = (jw > 0) and 1 or 0
+                                    local totalW = aw + gap + nw + jGap + jw
+
+                                    local sx = max(totalW * 0.5 + 14, min(w - totalW * 0.5 - 14, px)) + shake
+                                    local sy = max(168, min(h - 142, py - 28 - rise))
+
+                                    nvgSave(vg)
+                                    nvgTranslate(vg, sx, sy)
+                                    nvgScale(vg, sc, sc)
+                                    if nvgRadialGradient then
+                                        nvgSave(vg)
+                                        nvgScale(vg, max(1.2, (totalW + 44) / 72), 0.72)
+                                        local aura = nvgRadialGradient(vg, 0, 0, 8, 38,
+                                            nvgRGBA(10, 14, 12, floor(142 * alpha)),
+                                            nvgRGBA(10, 14, 12, 0))
+                                        nvgBeginPath(vg)
+                                        nvgCircle(vg, 0, 0, 38)
+                                        nvgFillPaint(vg, aura)
+                                        nvgFill(vg)
+                                        nvgRestore(vg)
+                                    end
+
+                                    local leftX = -totalW * 0.5
+                                    if not WordArt.Draw(vg, pop.artKey, leftX + aw * 0.5, 0, 128, artMaxH, alpha) then
+                                        Draw.Text(vg, leftX + aw * 0.5, 0, pop.reason or "", 14, C.paper, "c", "m", "serif", "bold", 0, floor(255 * alpha))
+                                    end
+                                    NumberFont.Draw(vg, numStyle, numStr, leftX + aw + gap, 0, numH, { align = "left", valign = "middle", alpha = alpha, tint = numTint })
+                                    if jw > 0 then
+                                        local jinTint = useTint and nvgRGBA(255, 130, 118, floor(255 * alpha)) or nil
+                                        WordArt.Draw(vg, "jin", leftX + aw + gap + nw + jGap + jw * 0.5, 0, 24, jinH, alpha, jinTint)
+                                    end
+                                    nvgRestore(vg)
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+
+            if S.viewFade and S.viewFade > 0.005 then
+                nvgBeginPath(vg)
+                nvgRect(vg, 0, 0, w, h)
+                nvgFillColor(vg, nvgRGBA(8, 10, 9, floor(255 * min(1.0, S.viewFade))))
+                nvgFill(vg)
+            end
         end,
         onDown = function(x, y, w, h)
-            if not S or S.cutting then return end
+            if not S or S.cutting or isInputBlocked() then return end
             S.down = { x = x, y = y, lastX = x, lastY = y }
+            if S.publicMode and S.viewMode == "overview" then
+                local ray = Kit.ScreenToRay(x, y, w, h)
+                local targetField = S.sliced and S.halfB or S.field
+                local hit = ray and targetField and targetField:Raycast(ray, 20) or nil
+                S.down.hitBoulder = (hit ~= nil)
+                S.turning = true
+                S.turn:Start()
+                return
+            end
             if not S.sliced and S.tool == "saw" then
                 S.cutLine = { x0 = x, y0 = y, x1 = x, y1 = y }
                 return
@@ -557,13 +1432,19 @@ function M.Build()
                 local hit = ray and S.field and S.field:Raycast(ray, 20) or nil
                 if hit then
                     S.rubbing = true
+                    S.rubCanvasW = w
+                    S.rubCanvasH = h
+                    S.rubScreenX = x
+                    S.rubScreenY = y
+                    S.rubLastX = x
+                    S.rubLastY = y
+                    S.rubHoldTimer = 0
+                    S.brushPreviewTimer = 0
                     S.turn.auto = 0
-                    local lp = hit.localPos
-                    local rem = S.field:Carve(lp.x, lp.y, lp.z, 0.18, 0.85, S.carveSeed)
-                    S.carveSeed = S.carveSeed + 1
-                    S.field:RebuildDirty(10)
-                    if rem > 0 then sampleWindowCarve(lp) end
-                    Audio.Loop("rub", 0.42)
+                    rubStampAt(hit, 1.0, true)
+                    if S and S.rubbing then
+                        Audio.Loop("rub", 0.42)
+                    end
                     return
                 end
             end
@@ -571,7 +1452,7 @@ function M.Build()
             S.turn:Start()
         end,
         onMove = function(x, y, w, h)
-            if not S or not S.down or S.cutting then return end
+            if not S or not S.down or S.cutting or isInputBlocked() then return end
             if S.cutLine then
                 S.cutLine.x1 = x
                 S.cutLine.y1 = y
@@ -584,19 +1465,31 @@ function M.Build()
                 return
             end
             if S.rubbing and S.field then
-                local ray = Kit.ScreenToRay(x, y, w, h)
-                local hit = ray and S.field:Raycast(ray, 20) or nil
-                if hit then
-                    local lp = hit.localPos
-                    local rem = S.field:Carve(lp.x, lp.y, lp.z, 0.18, 0.72, S.carveSeed)
-                    if rem > 0 then
-                        S.carveSeed = S.carveSeed + 1
-                        S.field:RebuildDirty(10)
-                        sampleWindowCarve(lp)
-                        if S.dust and math.random() < 0.4 then
-                            S.dust:Emit(hit.worldPos, 3, { speed = 0.8, up = 0.2, life = 0.8 })
-                        end
+                S.rubCanvasW = w
+                S.rubCanvasH = h
+                S.rubScreenX = x
+                S.rubScreenY = y
+                local lx = S.rubLastX or x
+                local ly = S.rubLastY or y
+                local dx, dy = x - lx, y - ly
+                local dist = sqrt(dx * dx + dy * dy)
+                local stepPx = max(8, min(20, getBrush().radius * 44))
+                local steps = max(1, min(8, floor(dist / stepPx + 0.5)))
+                for i = 1, steps do
+                    if not S or not S.rubbing or not S.field then break end
+                    local t = i / steps
+                    local ray = Kit.ScreenToRay(lx + dx * t, ly + dy * t, w, h)
+                    local hit = ray and S.field:Raycast(ray, 20) or nil
+                    if hit then
+                        rubStampAt(hit, 0.72, i == steps)
+                    else
+                        S.rubLastLp = nil
+                        S.rubLastWp = nil
                     end
+                end
+                if S and S.rubbing then
+                    S.rubLastX = x
+                    S.rubLastY = y
                 end
                 return
             end
@@ -607,7 +1500,8 @@ function M.Build()
             end
         end,
         onUp = function(x, y, w, h)
-            if not S then return end
+            if not S or isInputBlocked() then return end
+            local wasDown = S.down
             if S.cutLine then
                 local dx, dy = x - S.cutLine.x0, y - S.cutLine.y0
                 local cl = S.cutLine
@@ -623,14 +1517,29 @@ function M.Build()
                 S.torching = false
             end
             if S.rubbing then
-                Audio.Loop("rub", 0)
-                S.rubbing = false
+                flushPricePop()
+                clearBrushState()
             end
             if S.turning then
                 S.turn:End()
                 S.turning = false
             end
             S.down = nil
+            if S.publicMode and S.viewMode == "overview" and wasDown and wasDown.hitBoulder and not S.cutting then
+                local dx, dy = x - wasDown.x, y - wasDown.y
+                if sqrt(dx * dx + dy * dy) < 12 then
+                    switchPublicView("closeup", false, S.sliced and nil or (S.tool or "window"))
+                end
+            end
+        end,
+    }
+
+    local offerMask = PublicCut.EnsureModal {
+        onDeal = function(price, via)
+            finishQuickSale(price, via)
+        end,
+        onClosed = function()
+            refreshToolButtons()
         end,
     }
 
@@ -643,6 +1552,7 @@ function M.Build()
         children = {
             canvas,
             topbar,
+            brushRow,
             UI.Panel {
                 position = "absolute",
                 left = 12,
@@ -653,6 +1563,7 @@ function M.Build()
                 pointerEvents = "box-none",
                 children = { bWin, bTorch, bSaw, undoBtn, altBtn, nextBtn },
             },
+            offerMask,
         },
     }
     M.page = page
@@ -668,19 +1579,49 @@ function M.Enter(data)
         rough.mang = true
     end
 
-    local root = Gfx.scene:CreateChild("JadeCutStage")
-    Bench.Setup(root, { bg = { 0.028, 0.035, 0.039 }, cam = { 0, 1.0, -5.6 }, look = { 0, -0.05, 0 }, fov = 38, floor = "wood", floorY = -1.32 })
+    Task.Cancel("jadecut_view")
+    PublicCut.HideModal()
+    local publicMode = data.publicMode == true
+    local fromAuction = data.fromAuction == true
+    local fromMarket = data.fromMarket == true
+    local fromWorkshop = data.fromWorkshop == true
 
+    local root = Gfx.scene:CreateChild("JadeCutStage")
     local spin = root:CreateChild("BoulderSpin")
-    spin.position = Vector3(0, 0.05, 0)
     local field = Boulder.BuildBoulderField(rough)
     local bMat = JadeMat.BoulderMaterial(rough)
+
+    local bench = nil
+    local backdrop = nil
+    local pub = nil
+    local hullPts = nil
+    local pubShadows = nil
+    local overviewSc = 0.46
+    local closeupSc = 1.0
+    if publicMode then
+        bench = Bench.Setup(root, { bg = { 0.028, 0.035, 0.039 }, cam = { 0, 1.0, -5.6 }, look = { 0, -0.05, 0 }, fov = 38, floor = "wood", floorY = -1.32 })
+        if Gfx.cameraNode and Gfx.camera then
+            Gfx.cameraNode.position = Vector3(0, 2.46, -6.77)
+            Gfx.cameraNode:LookAt(Vector3(0, 0.0, 0))
+            Gfx.camera.fov = 38.0
+        end
+        backdrop = PublicCut.AttachBackdrop(root, Gfx.cameraNode, Gfx.camera)
+        local r0 = field.R0 or 0.95
+        overviewSc = min(0.48, 0.46 / max(0.4, r0))
+        closeupSc = min(1.0, 1.00 / max(0.5, r0))
+        hullPts = PublicCut.SampleFieldHull(field)
+        pubShadows = PublicCut.AttachTableShadow(root)
+        pub = PublicCut.CreateSession(rough)
+    else
+        bench = Bench.Setup(root, { bg = { 0.028, 0.035, 0.039 }, cam = { 0, 1.0, -5.6 }, look = { 0, -0.05, 0 }, fov = 38, floor = "wood", floorY = -1.32 })
+        spin.position = Vector3(0, 0.05, 0)
+    end
     Boulder.AttachBoulder(field, spin, bMat)
 
     local turn = Bench.Turn.new(spin, { mode = "trackball", yaw = 22, pitch = -14, auto = 0 })
     local sawNode = makeSawDisc(root)
-    local sparks = Fx.Puffs.new(root, { max = 48, size = 0.14, color = { 1.0, 0.78, 0.44 }, additive = true, opacity = 0.95, drag = 2.0, gravity = 3.0 })
-    local dust = Fx.Puffs.new(root, { max = 48, size = 0.24, color = { 0.75, 0.74, 0.70 }, opacity = 0.38, drag = 1.6, gravity = 0.4 })
+    local sparks = Fx.Puffs.new(root, { max = 48, size = publicMode and 0.09 or 0.14, color = { 1.0, 0.78, 0.44 }, additive = true, opacity = 0.95, drag = 2.0, gravity = 3.0 })
+    local dust = Fx.Puffs.new(root, { max = 48, size = publicMode and 0.14 or 0.24, color = publicMode and { 0.72, 0.68, 0.60 } or { 0.75, 0.74, 0.70 }, opacity = 0.38, drag = 1.6, gravity = 0.4 })
 
     S = {
         root = root,
@@ -688,11 +1629,22 @@ function M.Enter(data)
         rough = rough,
         field = field,
         boulderMat = bMat,
+        bench = bench,
         turn = turn,
         sawNode = sawNode,
         sparks = sparks,
         dust = dust,
         tool = "window",
+        brushT = max(0, min(1, tonumber(data.qaBrushT) or DEFAULT_BRUSH_T)),
+        brushDragging = false,
+        rubProtectFn = nil,
+        brushPreviewTimer = data.qaBrushPreview and 0.75 or 0,
+        rubHoldTimer = 0,
+        pricePops = {},
+        popPending = nil,
+        popCooldown = 0,
+        jackpotFlash = 0,
+        jackpotColor = nil,
         torchLeft = 3,
         carveSeed = 1,
         windowCarves = 0,
@@ -700,16 +1652,44 @@ function M.Enter(data)
         windowGreenMax = 0,
         windowOpened = false,
         windowOffer = nil,
-        fromAuction = data.fromAuction == true,
+        publicMode = publicMode,
+        viewMode = "overview",
+        viewFade = 0,
+        viewSwitching = false,
+        overviewSc = overviewSc,
+        closeupSc = closeupSc,
+        backdrop = backdrop,
+        pub = pub,
+        hullPts = hullPts,
+        pubShadows = pubShadows,
+        fromAuction = fromAuction,
+        fromMarket = fromMarket,
+        fromWorkshop = fromWorkshop,
         soldOut = false,
         sliced = false,
         cutting = false,
         undoUsed = false,
         undoField = nil,
         undoSpinQ = nil,
-        hintMain = "在石皮上摩擦开窗，或切石见真章",
+        hintMain = publicMode and overviewHint() or toolHint("window"),
     }
-    if data.qaWindowOffer then
+    S.rubProtectFn = makeRubProtectFn(S.field, getBrush().maxDepth)
+    if publicMode then
+        local initMode = (data.qaPublicCloseup == true) and "closeup" or "overview"
+        applyPublicView(initMode, data.qaPublicTool)
+    elseif topbar and topbar.backBtn then
+        topbar.backBtn:SetText(returnLabel())
+    end
+    if publicMode and pub and data.qaRevealPct then
+        PublicCut.SeedQaReveal(pub, rough, tonumber(data.qaRevealPct) or 0.35)
+    end
+    if publicMode and pub and data.qaPublicOffer then
+        if not data.qaRevealPct then
+            PublicCut.SeedQaReveal(pub, rough, 0.55)
+        end
+        local o = PublicCut.BuildOffer(pub, rough, max(1, min(3, floor(tonumber(data.qaPublicOffer) or 2))))
+        if o then triggerPublicOffer(o) end
+    elseif (not publicMode) and data.qaWindowOffer then
         buildWindowOffer(tonumber(data.qaWindowOffer) or 0.72)
     end
     refreshToolButtons()
@@ -718,14 +1698,67 @@ end
 
 function M.Update(dt)
     if not S then return end
+    if S.publicMode and S.viewMode == "overview" and S.backdrop then
+        PublicCut.UpdateBackdrop(S.backdrop)
+    end
+    if S.pub then PublicCut.Tick(S.pub, dt) end
+    if S.brushDragging and (isInputBlocked() or not isBrushBarVisible()) then
+        S.brushDragging = false
+    end
+    if S.brushDragging then
+        S.brushPreviewTimer = max(S.brushPreviewTimer or 0, 0.75)
+    elseif S.brushPreviewTimer and S.brushPreviewTimer > 0 then
+        S.brushPreviewTimer = max(0, S.brushPreviewTimer - dt)
+    end
+    if (S.popCooldown or 0) > 0 then
+        S.popCooldown = max(0, S.popCooldown - dt)
+        if S.popCooldown <= 0 and S.popPending then
+            flushPricePop()
+        end
+    end
+    if (S.jackpotFlash or 0) > 0 then
+        S.jackpotFlash = max(0, S.jackpotFlash - dt)
+    end
+    if S.pricePops then
+        for i = #S.pricePops, 1, -1 do
+            local pop = S.pricePops[i]
+            pop.age = (pop.age or 0) + dt
+            if pop.age >= (pop.dur or POP_DUR) then
+                table.remove(S.pricePops, i)
+            end
+        end
+    end
+    if S.rubbing and S.field and S.rubScreenX and S.rubScreenY and not S.sliced and not isInputBlocked() then
+        S.rubHoldTimer = (S.rubHoldTimer or 0) + dt
+        if S.rubHoldTimer >= RUB_HOLD_INTERVAL then
+            S.rubHoldTimer = S.rubHoldTimer - RUB_HOLD_INTERVAL
+            if S.rubHoldTimer > RUB_HOLD_INTERVAL then S.rubHoldTimer = 0 end
+            local cw = S.rubCanvasW or graphics:GetWidth()
+            local ch = S.rubCanvasH or graphics:GetHeight()
+            local ray = Kit.ScreenToRay(S.rubScreenX, S.rubScreenY, cw, ch)
+            local hit = ray and S.field:Raycast(ray, 20) or nil
+            if hit then
+                rubStampAt(hit, 0.65, true)
+            else
+                S.rubLastLp = nil
+                S.rubLastWp = nil
+            end
+        end
+    end
     if S.turn and not S.cutting then S.turn:Update(dt) end
+    if S.publicMode and S.viewMode == "overview" and S.pubShadows then
+        PublicCut.SyncBoulderOnTable(S.backdrop, S.spin, S.hullPts, S.pubShadows, S.boulderMat, S.turning or S.cutting, S.torching, dt, false)
+    end
     if S.sparks then S.sparks:Update(dt) end
     if S.dust then S.dust:Update(dt) end
 end
 
 function M.Exit()
+    Task.Cancel("jadecut_view")
+    PublicCut.HideModal()
     Audio.Loop("saw", 0)
-    Audio.Loop("rub", 0)
+    clearBrushState()
+    clearPricePops()
     setTorch(false)
     if S then
         if S.field then S.field:Destroy() end
@@ -737,6 +1770,24 @@ function M.Exit()
         if S.root then S.root:Remove() end
     end
     S = nil
+end
+
+function M._GetStateForQa()
+    return S
+end
+
+function M._GetQa()
+    return {
+        S = S,
+        PublicCut = PublicCut,
+        topbar = topbar,
+        SetPublicView = switchPublicView,
+        SetBrushSize = setBrushSize,
+        RubStamp = rubStampAt,
+        BrushSlider = brushSlider,
+        FlushPricePop = flushPricePop,
+        SpawnPricePop = spawnPricePop,
+    }
 end
 
 return M

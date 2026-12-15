@@ -5,6 +5,7 @@ local Draw = require("Gui/Draw")
 local Kit = require("Gui/Kit")
 local PieceIcon2D = require("Gui/PieceIcon2D")
 local PieceDetailModal = require("Gui/PieceDetailModal")
+local Warehouse = require("Gui/Warehouse")
 local CertData = require("Data/CertData")
 local Store = require("Core/Store")
 local Economy = require("Core/Economy")
@@ -31,6 +32,39 @@ local STALLS = {
         icon = "Textures/Rough/jade_2x2.png",
         badge = function() return Economy.IsAuctionDay() and "热拍" or nil end,
         onOpen = function() App.Goto("public_auction", {}) end,
+    },
+    {
+        id = "public_cut",
+        title = "公开解石",
+        sub = "当场擦窗 · 行家抢收",
+        icon = "Textures/Rough/jade_2x2.png",
+        badge = function()
+            local cnt = 0
+            for _, r in ipairs(Store.state.warehouse or {}) do
+                if type(r) == "table" and r.kind == "jade" and not r.preStripped then cnt = cnt + 1 end
+            end
+            return cnt > 0 and (tostring(cnt) .. "待解") or nil
+        end,
+        onOpen = function()
+            Store.DepositHaulToWarehouse()
+            local cnt = 0
+            for _, r in ipairs(Store.state.warehouse or {}) do
+                if type(r) == "table" and r.kind == "jade" and not r.preStripped then cnt = cnt + 1 end
+            end
+            if cnt == 0 then
+                Kit.ShowToast("暂无玉石毛料，可下矿或去早市购料", true)
+                return
+            end
+            Warehouse.Open({
+                filterKind = "jade",
+                titleText = "选料公开解石",
+                primaryLabel = "去公开解石",
+                onOpenStone = function(r)
+                    if r then App.Goto("jadecut", { rough = r, fromMarket = true, publicMode = true }) end
+                end,
+                onChanged = refreshAll,
+            })
+        end,
     },
     {
         id = "refinery",
@@ -504,11 +538,12 @@ function M.Build()
                     return
                 end
                 r.bought = true
+                r.costPaid = cost
                 Store.MarkDirty()
                 Store.Flush()
                 Audio.Play("coin")
                 Kit.RefreshChrome()
-                App.Goto("jadecut", { rough = r })
+                App.Goto("jadecut", { rough = r, fromMarket = true, publicMode = true })
             end,
         }
         row.title, row.sub, row.btn = t, sub, b
@@ -633,16 +668,19 @@ function M.Build()
         }
         local function issueTier(tier)
             if not row.piece then return end
-            local ok, res, fee = Economy.IssueCertificate(row.piece, tier)
-            if not ok then
-                Kit.ShowToast(tostring(res), true)
-                return
-            end
-            Audio.Play("stamp")
-            Audio.Play("sparkle")
-            refreshAll()
-            Kit.ShowToast(res.authentic and string.format("出证！-%d金", fee) or "检出非天然处理", not res.authentic)
-            PieceDetailModal.Open(row.piece, {})
+            local target = row.piece
+            PieceDetailModal.OpenCertConfirm(target, tier, function()
+                local ok, res, fee = Economy.IssueCertificate(target, tier)
+                if not ok then
+                    Kit.ShowToast(tostring(res), true)
+                    return
+                end
+                Audio.Play("stamp")
+                Audio.Play("sparkle")
+                refreshAll()
+                Kit.ShowToast(res.authentic and string.format("出证！-%d金", fee) or string.format("检出处理货！-%d金", fee), not res.authentic)
+                PieceDetailModal.Open(target, {})
+            end)
         end
         local bStd = Kit.Btn {
             text = "常规", variant = "jade", width = 54, height = 36, paddingHorizontal = 2, fontSize = 11.5,
@@ -788,6 +826,7 @@ function M.Update(_)
 end
 
 function M.Exit()
+    PieceDetailModal.CloseConfirm()
     S = nil
 end
 

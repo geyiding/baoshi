@@ -330,30 +330,29 @@ function M.ImageToTexture(img, tex, srgb, nearest)
 end
 
 local shadowTex = nil
-function M.MakeContactShadow(parent, radius, opacity)
+function M.MakeContactShadow(parent, radius, opacity, color)
     opacity = opacity or 0.6
     if not shadowTex then
         local N = 128
         local img = M.NewImage(N, N)
-        local c = Color(0, 0, 0, 0)
+        local c = Color(1, 1, 1, 0)
         for y = 0, N - 1 do
             local dy = (y + 0.5) / N * 2 - 1
             for x = 0, N - 1 do
                 local dx = (x + 0.5) / N * 2 - 1
                 local r = min(1, sqrt(dx * dx + dy * dy))
-                local a
-                if r < 0.35 then
-                    a = 0.9 - (r / 0.35) * 0.35
-                elseif r < 0.7 then
-                    a = 0.55 - ((r - 0.35) / 0.35) * 0.40
-                else
-                    a = 0.15 * max(0, 1 - (r - 0.7) / 0.3)
-                end
-                c.a = a * opacity
+                local t = min(1.0, r / 0.96)
+                local s = t * t * (3.0 - 2.0 * t)
+                local a = (1.0 - s) ^ 1.35
+                c.r, c.g, c.b, c.a = 1.0, 1.0, 1.0, a
                 img:SetPixel(x, y, c)
             end
         end
         shadowTex = M.ImageToTexture(img, nil, false, false)
+        if shadowTex and shadowTex.SetAddressMode and _G.COORD_U and _G.COORD_V and _G.ADDRESS_CLAMP then
+            shadowTex:SetAddressMode(COORD_U, ADDRESS_CLAMP)
+            shadowTex:SetAddressMode(COORD_V, ADDRESS_CLAMP)
+        end
     end
     local n = parent:CreateChild("ContactShadow")
     n.scale = Vector3(radius * 2, 1, radius * 2)
@@ -374,8 +373,14 @@ function M.MakeContactShadow(parent, radius, opacity)
         cg:DefineTexCoord(Vector2(p[4], p[5]))
     end
     cg:Commit()
-    cg:SetMaterial(M.MatUnlitTex(shadowTex, true))
-    return n
+    local mat = M.MatUnlitTex(shadowTex, true)
+    local cr, cgCol, cb = 0.0, 0.0, 0.0
+    if type(color) == "table" then
+        cr, cgCol, cb = color[1] or 0.0, color[2] or 0.0, color[3] or 0.0
+    end
+    mat:SetShaderParameter("MatDiffColor", Variant(Color(cr, cgCol, cb, opacity)))
+    cg:SetMaterial(mat)
+    return n, mat
 end
 
 --- 提取节点旋转的三个世界轴（供着色器转置或直乘）

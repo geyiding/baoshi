@@ -15,7 +15,7 @@ local floor, max, min, ceil, sqrt = math.floor, math.max, math.min, math.ceil, m
 
 local overlay = nil
 local titleLbl, capLbl, detailLbl, clueLbl, pageLbl
-local prevBtn, nextBtn, dropBtn, openBtn
+local prevBtn, nextBtn, dropBtn, openBtn, pubBtn
 
 local state = {
     open = false,
@@ -23,9 +23,26 @@ local state = {
     selIdx = 1,
     bgDown = nil,
     gridRect = nil,
+    filterKind = nil,
+    titleText = nil,
+    primaryLabel = nil,
     onOpenStone = nil,
+    onPublicCut = nil,
     onChanged = nil,
 }
+
+local function visibleEntries()
+    local raw = Store.state.warehouse or {}
+    local out = {}
+    for i, it in ipairs(raw) do
+        if type(it) == "table" then
+            if not state.filterKind or (it.kind == state.filterKind and not it.preStripped) then
+                out[#out + 1] = { realIdx = i, item = it }
+            end
+        end
+    end
+    return out
+end
 
 local function notifyChanged()
     if state.onChanged then pcall(state.onChanged) end
@@ -49,8 +66,8 @@ end
 
 local function refreshUI()
     if not overlay then return end
-    local list = Store.state.warehouse or {}
-    local n = #list
+    local entries = visibleEntries()
+    local n = #entries
     local cap = Store.WarehouseCap()
     local totalPages = max(1, ceil(n / 9))
     state.page = max(1, min(totalPages, state.page or 1))
@@ -60,14 +77,20 @@ local function refreshUI()
         state.selIdx = max(1, min(n, state.selIdx or 1))
     end
 
-    titleLbl:SetText("原石仓库")
-    capLbl:SetText(string.format("%d/%d", floor(n), floor(cap)))
-    capLbl:SetStyle({ fontColor = (n >= cap) and C.danger or C.jade })
+    titleLbl:SetText(state.titleText or "原石仓库")
+    if state.filterKind then
+        capLbl:SetText(string.format("%d 块", floor(n)))
+        capLbl:SetStyle({ fontColor = C.jade })
+    else
+        capLbl:SetText(string.format("%d/%d", floor(n), floor(cap)))
+        capLbl:SetStyle({ fontColor = (n >= cap) and C.danger or C.jade })
+    end
     pageLbl:SetText(string.format("%d / %d", floor(state.page), floor(totalPages)))
     prevBtn:SetDisabled(state.page <= 1)
     nextBtn:SetDisabled(state.page >= totalPages)
 
-    local sel = (state.selIdx >= 1 and list[state.selIdx]) or nil
+    local selEntry = (state.selIdx >= 1 and entries[state.selIdx]) or nil
+    local sel = selEntry and selEntry.item or nil
     detailLbl:SetText(itemLabel(sel))
     if clueLbl then
         if not sel then
@@ -80,9 +103,19 @@ local function refreshUI()
             clueLbl:SetStyle({ fontColor = (sel.kind == "ore") and C.gold or C.text2 })
         end
     end
+    local showPub = sel ~= nil and sel.kind == "jade" and not sel.preStripped and state.onPublicCut ~= nil
     dropBtn:SetDisabled(sel == nil)
     openBtn:SetDisabled(sel == nil)
-    openBtn:SetText((sel and sel.kind == "ore") and "去提纯" or ((sel and sel.preStripped) and "设计切工" or "开石加工"))
+    if pubBtn then pubBtn:SetVisible(showPub) end
+    if showPub then
+        dropBtn:SetStyle({ flexGrow = 0.65 })
+        openBtn:SetStyle({ flexGrow = 0.85 })
+        openBtn:SetText("私切")
+    else
+        dropBtn:SetStyle({ flexGrow = 0.75 })
+        openBtn:SetStyle({ flexGrow = 1.25 })
+        openBtn:SetText(state.primaryLabel or ((sel and sel.kind == "ore") and "去提纯" or ((sel and sel.preStripped) and "设计切工" or "开石加工")))
+    end
 end
 
 local function drawPreStrippedCrystal(vg, cx, cy, sz, it)
@@ -123,10 +156,10 @@ local function strokeSeg(vg, x1, y1, x2, y2, col, width)
 end
 
 local function dropSelected()
-    local list = Store.state.warehouse or {}
-    local sel = list[state.selIdx]
-    if not sel then return end
-    table.remove(list, state.selIdx)
+    local entries = visibleEntries()
+    local selEntry = entries[state.selIdx]
+    if not selEntry then return end
+    table.remove(Store.state.warehouse, selEntry.realIdx)
     Store.DepositHaulToWarehouse()
     Store.MarkDirty()
     Audio.Play("drop", 0.7)
@@ -134,17 +167,25 @@ local function dropSelected()
     notifyChanged()
 end
 
-local function openSelected()
-    local list = Store.state.warehouse or {}
-    local sel = list[state.selIdx]
-    if not sel then return end
-    table.remove(list, state.selIdx)
+local function takeSelected(cb)
+    local entries = visibleEntries()
+    local selEntry = entries[state.selIdx]
+    if not selEntry then return end
+    local item = selEntry.item
+    table.remove(Store.state.warehouse, selEntry.realIdx)
     Store.DepositHaulToWarehouse()
     Store.MarkDirty()
-    local cb = state.onOpenStone
     closeModal()
     notifyChanged()
-    if cb then cb(sel) end
+    if cb then cb(item) end
+end
+
+local function openSelected()
+    takeSelected(state.onOpenStone)
+end
+
+local function pubSelected()
+    takeSelected(state.onPublicCut)
 end
 
 function M.EnsureBuilt()
@@ -223,7 +264,7 @@ function M.EnsureBuilt()
         height = 32,
         fontSize = 12,
         onClick = function()
-            local totalPages = max(1, ceil(#(Store.state.warehouse or {}) / 9))
+            local totalPages = max(1, ceil(#visibleEntries() / 9))
             state.page = min(totalPages, (state.page or 1) + 1)
             state.selIdx = (state.page - 1) * 9 + 1
             refreshUI()
@@ -261,8 +302,20 @@ function M.EnsureBuilt()
         flexGrow = 1.25,
         flexBasis = 0,
         height = 36,
-        fontSize = 12.5,
+        fontSize = 12,
+        paddingHorizontal = 2,
         onClick = openSelected,
+    }
+    pubBtn = Kit.Btn {
+        text = "公切",
+        variant = "jade",
+        flexGrow = 0.85,
+        flexBasis = 0,
+        height = 36,
+        fontSize = 12,
+        paddingHorizontal = 2,
+        visible = false,
+        onClick = pubSelected,
     }
 
     local pageRow = UI.Panel {
@@ -300,8 +353,8 @@ function M.EnsureBuilt()
                 height = 36,
                 flexDirection = "row",
                 alignItems = "center",
-                gap = 8,
-                children = { dropBtn, openBtn },
+                gap = 6,
+                children = { dropBtn, openBtn, pubBtn },
             },
         },
     }
@@ -315,7 +368,7 @@ function M.EnsureBuilt()
         children = {
             Kit.Canvas {
                 onDraw = function(vg, _, _, w, h)
-                    local list = Store.state.warehouse or {}
+                    local entries = visibleEntries()
                     local dockH = 100
                     local gapY = 10
                     local gridBoxH = h - dockH - gapY
@@ -335,7 +388,7 @@ function M.EnsureBuilt()
 
                     for slot = 0, 8 do
                         local idx = startIdx + slot + 1
-                        local it = list[idx]
+                        local it = entries[idx] and entries[idx].item or nil
                         local gx = slot % 3
                         local gy = floor(slot / 3)
                         local cx = x0 + gx * cs
@@ -365,7 +418,7 @@ function M.EnsureBuilt()
 
                     -- 选中槽金边高亮
                     local selSlot = state.selIdx - startIdx - 1
-                    if state.selIdx >= 1 and list[state.selIdx] and selSlot >= 0 and selSlot < 9 then
+                    if state.selIdx >= 1 and entries[state.selIdx] and selSlot >= 0 and selSlot < 9 then
                         local sgx, sgy = selSlot % 3, floor(selSlot / 3)
                         Draw.RoundRect(vg, x0 + sgx * cs + 1, y0 + sgy * cs + 1, cs - 2, cs - 2, 2, nil, nvgRGBA(223, 193, 134, 245), 1.8)
                     end
@@ -374,7 +427,7 @@ function M.EnsureBuilt()
                     Draw.NineSlice(vg, "Textures/UI/card_jade_item.png", 0, dockY, w, dockH, { dstX = 12, dstY = 12, srcX = 24, srcY = 24 }, 0.99)
                     local sx, sy, sw, sh = 8, dockY + 8, 88, dockH - 16
                     Draw.RoundRect(vg, sx, sy, sw, sh, 8, nvgRGBA(14, 20, 18, 236), nvgRGBA(223, 193, 134, 120), 1.1)
-                    local sel = list[state.selIdx]
+                    local sel = entries[state.selIdx] and entries[state.selIdx].item or nil
                     if sel then
                         if sel.preStripped then
                             drawPreStrippedCrystal(vg, sx + sw * 0.5, sy + sh * 0.5, 62, sel)
@@ -391,8 +444,8 @@ function M.EnsureBuilt()
                     local gy = floor((y - gr.y0) / gr.cs)
                     if gx >= 0 and gx < 3 and gy >= 0 and gy < 3 then
                         local idx = ((state.page or 1) - 1) * 9 + gy * 3 + gx + 1
-                        local list = Store.state.warehouse or {}
-                        if list[idx] then
+                        local entries = visibleEntries()
+                        if entries[idx] then
                             state.selIdx = idx
                             Audio.Play("click", 0.55)
                             refreshUI()
@@ -451,7 +504,11 @@ function M.Open(opts)
     state.open = true
     state.page = 1
     state.selIdx = 1
+    state.filterKind = opts.filterKind
+    state.titleText = opts.titleText
+    state.primaryLabel = opts.primaryLabel
     state.onOpenStone = opts.onOpenStone
+    state.onPublicCut = opts.onPublicCut
     state.onChanged = opts.onChanged
     refreshUI()
     overlay:SetVisible(true)
