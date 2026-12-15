@@ -439,10 +439,10 @@ function M.Enter(data)
     end
 
     local root = Gfx.scene:CreateChild("RevealStage")
-    Bench.Setup(root, { cam = { 0, 1.65, -9.2 }, look = { 0, -0.45, 0 }, fov = 38, floor = "leather", floorY = -1.15 })
+    Bench.Setup(root, { cam = { 0, 1.55, -9.8 }, look = { 0, -0.32, 0 }, fov = 38, floor = "leather", floorY = -1.32 })
 
     local holder = root:CreateChild("RevealTurn")
-    holder.position = Vector3(0, 0.30, 0)
+    holder.position = Vector3(0, 0.02, 0)
     local handle = Piece.Build(holder, pieces[1], { bounces = 5, steps = 20 })
     handle:SetLight(0.05)
 

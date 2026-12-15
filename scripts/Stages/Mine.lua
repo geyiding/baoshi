@@ -14,6 +14,7 @@ local Field = require("Rock/Field")
 local Pack = require("Core/Pack")
 local Backpack = require("Gui/Backpack")
 local MineData = require("Data/MineData")
+local MetalData = require("Data/MetalData")
 local MineFx = require("Stages/MineFx")
 local MinePreload = require("Stages/MinePreload")
 local App = require("App")
@@ -102,11 +103,28 @@ local function refreshMineButtons()
         bagBtn:SetText(string.format("矿囊 %d/%d", floor(used), floor(total)))
     end
     if doneBtn then
-        doneBtn:SetDisabled(#haul == 0 and (S.artifactsFound or 0) == 0 and S.stamina > 0)
+        local hasAny = (#haul > 0)
+            or ((S.artifactsFound or 0) > 0)
+            or ((S.goldOreEarned or 0) > 0)
+            or ((S.silverOreEarned or 0) > 0)
+        doneBtn:SetDisabled((not hasAny) and S.stamina > 0)
     end
 end
 
--- 顺序入囊队列（含弧线飞入特效；正常入囊不刷屏 Toast，仅溢出或放弃时提示）
+local function triggerFullBagBanner(item)
+    if not S then return end
+    Audio.Play("drop", 0.65)
+    local sub = "点矿囊整理或收工"
+    if item then
+        Pack.InitRoughShape(item)
+        sub = string.format("%s·%d格，点矿囊腾位", Pack.DisplayLabel(item), floor(Pack.CellCount(item.shapeId)))
+    end
+    if S.overlay then
+        S.overlay:TriggerBanner("满", "矿囊已满", sub, { 0.94, 0.48, 0.36 }, false)
+    end
+end
+
+-- 顺序入囊队列（含弧线飞入特效；满囊时直接送仓或顶部横幅提示，不再跳转背包）
 local function enqueueRoughs(list, idx, onAllDone, srcPos)
     idx = idx or 1
     if not S or idx > #list then
@@ -134,27 +152,12 @@ local function enqueueRoughs(list, idx, onAllDone, srcPos)
         return
     end
 
-    Backpack.Open({
-        mode = "overflow",
-        pending = rough,
-        onPlaced = function()
-            if not S then return end
-            if srcPos and S.overlay then
-                S.overlay:SpawnBagFly(srcPos, rough, MineData.RoughGlowRgb(rough), 0)
-            end
-            S.recentItem = rough
-            S.recentItemT = 0.85
-            S.hauledThisTrip = (S.hauledThisTrip or 0) + 1
-            S.floorCollected = (S.floorCollected or 0) + 1
-            refreshMineButtons()
-            enqueueRoughs(list, idx + 1, onAllDone, srcPos)
-        end,
-        onReject = function()
-            Kit.ShowToast("矿囊已满，放弃该石")
-            enqueueRoughs(list, idx + 1, onAllDone, srcPos)
-        end,
-        onChanged = refreshMineButtons,
-    })
+    if Store.AddWarehouseRough(rough) then
+        Kit.ShowToast("矿囊已满，余料直入仓")
+    else
+        triggerFullBagBanner(rough)
+    end
+    enqueueRoughs(list, idx + 1, onAllDone, srcPos)
 end
 
 local function disposeMineItem(item)
@@ -204,30 +207,7 @@ local function collectNodule(nd)
         return
     end
 
-    Backpack.Open({
-        mode = "overflow",
-        pending = nd.rough,
-        onPlaced = function()
-            if not S then return end
-            nd.taken = true
-            disposeMineItem(nd)
-            local rgb = nd.meta and nd.meta.glowRgb or { 1.0, 0.80, 0.44 }
-            emitGemSparks(nd.pos, 16, rgb, { speed = 2.8, up = 0.6, life = 0.8 })
-            if S.lightFx then S.lightFx:MiniGlint(nd.pos, rgb, 0.75) end
-            if S.overlay then
-                S.overlay:SpawnBagFly(nd.pos, nd.rough, rgb, 0)
-            end
-            S.recentItem = nd.rough
-            S.recentItemT = 0.85
-            S.hauledThisTrip = (S.hauledThisTrip or 0) + 1
-            S.floorCollected = (S.floorCollected or 0) + 1
-            refreshMineButtons()
-        end,
-        onReject = function()
-            Kit.ShowToast("未收入，暂留岩壁")
-        end,
-        onChanged = refreshMineButtons,
-    })
+    triggerFullBagBanner(nd.rough)
 end
 
 local function refreshExposures(silent)
@@ -331,6 +311,53 @@ end
 
 local function collectSpecial(sp)
     if not S or sp.taken then return end
+    if sp.kind == "geode" then
+        local cols, rows = Config.BackpackGrid(Store.state)
+        local haul = Store.state.haul or {}
+        Pack.EnsurePacked(haul, cols, rows)
+        if Pack.UsedCells(haul) >= cols * rows and Store.WarehouseFree() <= 0 then
+            triggerFullBagBanner()
+            return
+        end
+    elseif sp.kind == "gold" or sp.kind == "silver" then
+        local ore = sp.oreItem or MetalData.MakeOreChunk(
+            (os.time() * 31 + S.floor * 197 + math.random(1, 997)) % 999983,
+            sp.kind,
+            (sp.pos.z >= 2.2) and 3 or ((sp.pos.z >= 1.2) and 2 or 1)
+        )
+        local cols, rows = Config.BackpackGrid(Store.state)
+        Store.state.haul = Store.state.haul or {}
+        Pack.EnsurePacked(Store.state.haul, cols, rows)
+        if not Pack.TryAdd(Store.state.haul, cols, rows, ore, Config.HasAbility(Store.state, "backpack")) then
+            triggerFullBagBanner(ore)
+            return
+        end
+        sp.taken = true
+        disposeMineItem(sp)
+        Audio.Play("coin", sp.kind == "gold" and 0.95 or 0.92)
+        emitGemSparks(sp.pos, 20, sp.glowRgb, { speed = 2.9, up = 0.8, life = 0.8 })
+        if S.lightFx then
+            local lc = (sp.kind == "gold") and { 1.0, 0.82, 0.32 } or { 0.82, 0.90, 1.0 }
+            S.lightFx:Burst(sp.pos, lc, false)
+        end
+        local col = (sp.kind == "gold") and C.gold or { 216, 232, 248, 255 }
+        if S.overlay then
+            S.overlay:SpawnBagFly(sp.pos, ore, sp.glowRgb, 0)
+            S.overlay:SpawnFloat(sp.pos, "+" .. Pack.DisplayLabel(ore), col, 1.0)
+        end
+        S.recentItem = ore
+        S.recentItemT = 0.85
+        S.hauledThisTrip = (S.hauledThisTrip or 0) + 1
+        S.floorCollected = (S.floorCollected or 0) + 1
+        if sp.kind == "gold" then
+            S.goldOreEarned = (S.goldOreEarned or 0) + 1
+        else
+            S.silverOreEarned = (S.silverOreEarned or 0) + 1
+        end
+        Store.MarkDirty()
+        refreshMineButtons()
+        return
+    end
     sp.taken = true
     disposeMineItem(sp)
 
@@ -343,16 +370,6 @@ local function collectSpecial(sp)
         S.overlay:SpawnFloat(sp.pos, "+8 体力", C.jade, 1.0)
         S.hintMain = ""
         S.hintWarn = false
-    elseif sp.kind == "gold" then
-        local amt = sp.goldAmt or 90
-        Economy.AddMoney(amt, "矿洞采金")
-        S.goldEarned = (S.goldEarned or 0) + amt
-        Store.MarkDirty()
-        Kit.RefreshChrome()
-        Audio.Play("coin", 0.95)
-        emitGemSparks(sp.pos, 20, sp.glowRgb, { speed = 2.9, up = 0.8, life = 0.8 })
-        if S.lightFx then S.lightFx:Burst(sp.pos, { 1.0, 0.82, 0.32 }, false) end
-        S.overlay:SpawnFloat(sp.pos, string.format("+%d 金", floor(amt)), C.gold, 1.05)
     elseif sp.kind == "blast" then
         Audio.Play("crumble", 0.95)
         Audio.Play("crack", 0.85)
@@ -420,18 +437,26 @@ local function collectSpecial(sp)
 end
 
 local function flushTripToWarehouse()
-    if not S then return end
+    if not S then return 0, 0, 0 end
     if (S.hauledThisTrip or 0) > 0 then
         Store.state.trips = (Store.state.trips or 0) + 1
         Store.state.stats.mined = (Store.state.stats.mined or 0) + S.hauledThisTrip
         S.hauledThisTrip = 0
     end
-    Store.DepositHaulToWarehouse()
+    local movedStones, overflow, movedOres = Store.DepositHaulToWarehouse()
     Store.Flush()
+    return movedStones, overflow, movedOres
 end
 
 local function finishToWorkshop()
-    flushTripToWarehouse()
+    local movedStones, overflow, movedOres = flushTripToWarehouse()
+    if (overflow or 0) > 0 then
+        Kit.ShowToast(string.format("仓库已满(%d)，余料留矿囊", Store.WarehouseCap()), true)
+    elseif (movedOres or 0) > 0 and (movedStones or 0) > 0 then
+        Kit.ShowToast(string.format("入仓%d石 · %d矿待提纯", movedStones, movedOres))
+    elseif (movedOres or 0) > 0 then
+        Kit.ShowToast(string.format("%d矿已收，去坊市提纯", movedOres))
+    end
     App.Goto("workshop", { modal = "warehouse" })
 end
 
@@ -676,9 +701,19 @@ function M.Build()
                 Draw.RoundRect(vg, bx + 1, 85, max(6, (bw - 2) * frac), 8, 4, Theme.Nvg(frac < 0.25 and C.danger or (S.stamina > S.maxStamina and C.jade or C.gold), 230))
             end
 
+            local oreParts = {}
+            if (S.goldOreEarned or 0) > 0 then
+                oreParts[#oreParts + 1] = string.format("金矿+%d", floor(S.goldOreEarned))
+            end
+            if (S.silverOreEarned or 0) > 0 then
+                oreParts[#oreParts + 1] = string.format("银矿+%d", floor(S.silverOreEarned))
+            end
             if S.goldEarned > 0 then
+                oreParts[#oreParts + 1] = string.format("金+%d", floor(S.goldEarned))
+            end
+            if #oreParts > 0 then
                 Draw.Text(vg, bx, 106, string.format("体力 %d/%d", floor(S.stamina), floor(S.maxStamina)), 11.5, C.text2, "l", "m", "sans", "bold")
-                Draw.Text(vg, bx + bw, 106, string.format("金 +%d", floor(S.goldEarned)), 11.5, C.gold, "r", "m", "sans", "bold")
+                Draw.Text(vg, bx + bw, 106, table.concat(oreParts, " "), 11, C.gold, "r", "m", "sans", "bold")
             else
                 Draw.Text(vg, w * 0.5, 106, string.format("体力 %d / %d", floor(S.stamina), floor(S.maxStamina)), 11.5, C.text2, "c", "m", "sans", "bold")
             end
@@ -850,9 +885,15 @@ function M.Enter(_)
     MinePreload.SetDistrict(districtId)
 
     Gfx.Set3DActive(true)
-    -- 每次下矿从空矿囊 0/16 出发，残留石料先收入工坊仓库
-    Store.DepositHaulToWarehouse()
-    Store.state.haul = {}
+    -- 残留石料先尽量收入工坊仓库；若仓库已满则保留溢出部分，不清丢玩家原石
+    local _, enterOverflow = Store.DepositHaulToWarehouse()
+    if (enterOverflow or 0) > 0 then
+        local cols, rows = Config.BackpackGrid(Store.state)
+        Pack.EnsurePacked(Store.state.haul, cols, rows)
+        Kit.ShowToast(string.format("仓库已满(%d)，余石留矿囊", Store.WarehouseCap()), true)
+    else
+        Store.state.haul = {}
+    end
 
     local rig = MinePreload.GetRig()
     if rig and rig.root then
@@ -881,6 +922,8 @@ function M.Enter(_)
         geodesOpened = 0,
         artifactsFound = 0,
         goldEarned = 0,
+        goldOreEarned = 0,
+        silverOreEarned = 0,
         maxDepthM = 0,
         depthZone = 1,
         camFocusZ = 0,
@@ -994,7 +1037,7 @@ function M.Update(dt)
             end
         end
         for _, sp in ipairs(S.specials) do
-            if not sp.taken and sp.found and (sp.kind == "gold" or sp.kind == "geode") then
+            if not sp.taken and sp.found and (sp.kind == "gold" or sp.kind == "silver" or sp.kind == "geode") then
                 cands[#cands + 1] = { pos = sp.pos, rgb = sp.glowRgb }
             end
         end

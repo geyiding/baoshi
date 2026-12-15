@@ -6,6 +6,7 @@ local Pack = require("Core/Pack")
 local JadeData = require("Data/JadeData")
 local CarveData = require("Data/CarveData")
 local MultiData = require("Data/MultiData")
+local MetalData = require("Data/MetalData")
 local Judge = require("Core/Judge")
 local Species = require("Data/Species")
 local Cuts = require("Data/Cuts")
@@ -148,6 +149,9 @@ end
 
 function M.CodexKey(piece)
     if not piece then return nil end
+    if piece.kind == "metal" then
+        return string.format("metal:%s:%s", piece.metal or "gold", piece.product or "bangle")
+    end
     if piece.kind == "multi" then
         return string.format("tennis:%s", piece.species or "diamond")
     end
@@ -507,6 +511,30 @@ local function buildOrder(seed, fame, forceFirst, day)
     if fame >= 40 and rng() < 0.3 then
         return buildCustomOrder(seed, fame, rng, day)
     end
+    if rng() < 0.22 then
+        local mKeys = { "gold", "silver", "rose" }
+        local mk = mKeys[floor(rng() * #mKeys) + 1]
+        local pk = MetalData.PRODUCT_ORDER[floor(rng() * #MetalData.PRODUCT_ORDER) + 1]
+        local minG = fame >= 120 and 3 or 2
+        local gWord = minG >= 3 and "珍品" or "良品"
+        local pDef = MetalData.ProductDef(pk)
+        local mDef = MetalData.IngotDef(mk)
+        local baseRew = mDef.shopPrice * pDef.ingots * pDef.valMul * (minG >= 3 and 1.45 or 1.25) + 420
+        local reward = max(900, floor(baseRew / 50) * 50)
+        return {
+            id = "ord_" .. tostring(seed),
+            client = client,
+            title = gWord .. MetalData.MetalPieceName(mk, pk, nil),
+            kind = "metal",
+            metal = mk,
+            product = pk,
+            minGrade = minG,
+            reward = reward,
+            fame = minG * 7,
+            createdDay = day,
+            due = day + span,
+        }
+    end
     if rng() < 0.48 then
         local stones = fame >= 40 and { "jade", "tianhuang", "jixue", "hetian" } or { "jade", "hetian", "tianhuang" }
         local stone = stones[floor(rng() * #stones) + 1]
@@ -621,6 +649,11 @@ function M.PieceMatchesOrder(piece, ord)
     if not piece or not ord or piece.master then return false end
     if (piece.grade or 0) < (ord.minGrade or 2) then return false end
     if piece.kind ~= ord.kind then return false end
+    if ord.kind == "metal" then
+        if ord.metal and piece.metal ~= ord.metal then return false end
+        if ord.product and piece.product ~= ord.product then return false end
+        return true
+    end
     if ord.kind == "multi" then
         if (piece.product or "tennis") ~= (ord.product or "tennis") then return false end
         if ord.melee and (piece.species ~= ord.melee or (piece.nSpecies or 1) > 1) then return false end
@@ -1231,8 +1264,10 @@ function M.PitchPoints(piece)
         local clbl = (piece.product == "carving" and "精工浮雕") or (piece.kind == "jade" and "油润起光") or "切棱锐利"
         pts[#pts + 1] = { id = "craft", label = clbl, bonus = 0.06 }
     end
-    if (piece.zhong or 0) >= 0.70 or (piece.sat or 0) >= 0.95 or (piece.green or 0) >= 0.70 then
+    if piece.kind == "jade" and (piece.zhong or 0) >= 0.70 or piece.kind == "gem" and (piece.sat or 0) >= 0.95 or (piece.green or 0) >= 0.70 then
         pts[#pts + 1] = { id = "color", label = "色水饱满", bonus = 0.05 }
+    elseif piece.kind == "metal" then
+        pts[#pts + 1] = { id = "craft", label = "足金足工", bonus = 0.06 }
     end
     if #pts < 3 and (piece.product == "carving" or piece.product == "buckle" or piece.kind == "multi") then
         pts[#pts + 1] = { id = "lore", label = "吉庆寓意", bonus = 0.04 }

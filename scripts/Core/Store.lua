@@ -6,6 +6,7 @@ local MultiData = require("Data/MultiData")
 local Judge = require("Core/Judge")
 local Cuts = require("Data/Cuts")
 local Poly = require("Gem/Poly")
+local MetalData = require("Data/MetalData")
 
 local M = {}
 
@@ -164,6 +165,12 @@ local function freshState()
         chronicle = {},
         redeemedCodes = {},
         melee = {},
+        ores = { gold = 0, silver = 0 },
+        rawOres = {},
+        dust = { gold = 0, silver = 0 },
+        seenRefineryGuide = false,
+        ingots = { silver = 2, gold = 1, rose = 0, platinum = 0 },
+        molds = { band_mold = true },
         showcasePieceId = nil,
         minerGuideDay = 0,
         accessories = {},
@@ -171,10 +178,33 @@ local function freshState()
         sellers = {},
         sellersDay = 0,
         lab = { tools = { loupe = 1, uv = 0, spec = 0 }, sentToday = 0, sentDay = 0, caughtToday = 0, caughtDay = 0, liabilities = {} },
-        stats = { mined = 0, cut = 0, jadeCut = 0, carved = 0, paved = 0, sold = 0, unique = 0, deepestFloor = 1, geodes = 0, fakesCaught = 0, fakesSold = 0 },
+        stats = { mined = 0, cut = 0, jadeCut = 0, carved = 0, paved = 0, forged = 0, sold = 0, unique = 0, deepestFloor = 1, geodes = 0, fakesCaught = 0, fakesSold = 0 },
     }
     seedMasterPieces(st)
     return st
+end
+
+local function sanitizeRawOre(r, idx)
+    if type(r) ~= "table" then return nil end
+    local ot = (r.oreType == "silver") and "silver" or "gold"
+    local dt = math.max(1, math.min(3, math.floor(tonumber(r.depthTier) or 2)))
+    local v = MetalData.OreVeinInfo({ oreType = ot, veinId = r.veinId, depthTier = dt })
+    local shapeId = (r.shapeId == "s2x2" or (tonumber(r.mass) or 1) >= 3) and "s2x2" or "s1x1"
+    local mass = (shapeId == "s2x2") and 3 or 1
+    local purity = math.max(0.12, math.min(0.99, tonumber(r.purity) or v.pMean or 0.50))
+    return {
+        id = type(r.id) == "string" and r.id ~= "" and r.id or string.format("ore_%d_%d", math.floor(tonumber(r.seed) or idx or 1), idx or 1),
+        kind = "ore",
+        oreType = ot,
+        shapeId = shapeId,
+        seed = math.floor(tonumber(r.seed) or idx or 1),
+        depthTier = v.depth,
+        veinId = v.id,
+        veinName = type(r.veinName) == "string" and r.veinName ~= "" and r.veinName or v.name,
+        clue = type(r.clue) == "string" and r.clue ~= "" and r.clue or (v.clues and v.clues[2]) or "成色难辨",
+        purity = math.floor(purity * 100 + 0.5) / 100,
+        mass = mass,
+    }
 end
 
 local function normalizeState(d)
@@ -189,10 +219,29 @@ local function normalizeState(d)
     st.trips = math.max(0, math.floor(tonumber(d.trips) or 0))
     st.tripsToday = math.max(0, math.floor(tonumber(d.tripsToday) or 0))
     st.haul = type(d.haul) == "table" and d.haul or {}
-    st.warehouse = type(d.warehouse) == "table" and d.warehouse or {}
-    if #st.haul > 0 and #st.warehouse == 0 then
-        for _, it in ipairs(st.haul) do
+    st.rawOres = {}
+    local rawWh = type(d.warehouse) == "table" and d.warehouse or {}
+    st.warehouse = {}
+    for _, it in ipairs(rawWh) do
+        if type(it) == "table" and it.kind == "ore" then
+            if #st.rawOres < 48 then
+                local clean = sanitizeRawOre(it, #st.rawOres + 1)
+                if clean then st.rawOres[#st.rawOres + 1] = clean end
+            end
+        elseif type(it) == "table" then
             st.warehouse[#st.warehouse + 1] = it
+        end
+    end
+    if #st.haul > 0 and #st.warehouse == 0 and (type(d.rawOres) ~= "table" or #d.rawOres == 0) then
+        for _, it in ipairs(st.haul) do
+            if type(it) == "table" and it.kind == "ore" then
+                if #st.rawOres < 48 then
+                    local clean = sanitizeRawOre(it, #st.rawOres + 1)
+                    if clean then st.rawOres[#st.rawOres + 1] = clean end
+                end
+            else
+                st.warehouse[#st.warehouse + 1] = it
+            end
         end
         st.haul = {}
     end
@@ -260,6 +309,43 @@ local function normalizeState(d)
     end
     st.redeemedCodes = type(d.redeemedCodes) == "table" and d.redeemedCodes or {}
     st.melee = MultiData.Normalize(d.melee)
+    if type(d.rawOres) == "table" then
+        for _, r in ipairs(d.rawOres) do
+            if #st.rawOres >= 48 then break end
+            local clean = sanitizeRawOre(r, #st.rawOres + 1)
+            if clean then st.rawOres[#st.rawOres + 1] = clean end
+        end
+    elseif type(d.ores) == "table" then
+        for _, k in ipairs({ "gold", "silver" }) do
+            local cnt = math.min(24, math.max(0, math.floor(tonumber(d.ores[k]) or 0)))
+            for i = 1, cnt do
+                if #st.rawOres >= 48 then break end
+                st.rawOres[#st.rawOres + 1] = MetalData.MakeOreChunk(1000 + i * 73 + (k == "gold" and 1 or 500), k, 2, { shapeId = "s1x1" })
+            end
+        end
+    end
+    st.ores = { gold = 0, silver = 0 }
+    st.dust = {
+        gold = (type(d.dust) == "table" and math.max(0, math.min(99, math.floor(tonumber(d.dust.gold) or 0)))) or 0,
+        silver = (type(d.dust) == "table" and math.max(0, math.min(99, math.floor(tonumber(d.dust.silver) or 0)))) or 0,
+    }
+    st.seenRefineryGuide = (d.seenRefineryGuide == true)
+    if type(d.ingots) == "table" then
+        st.ingots = {
+            silver   = math.max(0, math.floor(tonumber(d.ingots.silver) or 0)),
+            gold     = math.max(0, math.floor(tonumber(d.ingots.gold) or 0)),
+            rose     = math.max(0, math.floor(tonumber(d.ingots.rose) or 0)),
+            platinum = math.max(0, math.floor(tonumber(d.ingots.platinum) or 0)),
+        }
+    end
+    st.molds = { band_mold = true }
+    if type(d.molds) == "table" then
+        for k, v in pairs(d.molds) do
+            if type(k) == "string" and v == true then
+                st.molds[k] = true
+            end
+        end
+    end
     st.showcasePieceId = type(d.showcasePieceId) == "string" and d.showcasePieceId or nil
     st.minerGuideDay = math.max(0, math.floor(tonumber(d.minerGuideDay) or 0))
     st.accessories = {}
@@ -433,6 +519,12 @@ local function packCloudData()
         ordersDay = st.ordersDay,
         ledger = st.ledger,
         melee = st.melee,
+        ores = st.ores,
+        rawOres = st.rawOres,
+        dust = st.dust,
+        seenRefineryGuide = st.seenRefineryGuide,
+        ingots = st.ingots,
+        molds = st.molds,
         showcasePieceId = st.showcasePieceId,
         minerGuideDay = st.minerGuideDay,
         accessories = st.accessories,
@@ -593,6 +685,12 @@ function M.FetchCloud(cb)
                             ordersDay = cProg and cProg.ordersDay,
                             ledger = cProg and cProg.ledger,
                             melee = cProg and cProg.melee,
+                            ores = cProg and cProg.ores,
+                            rawOres = cProg and cProg.rawOres,
+                            dust = cProg and cProg.dust,
+                            seenRefineryGuide = cProg and cProg.seenRefineryGuide,
+                            ingots = cProg and cProg.ingots,
+                            molds = cProg and cProg.molds,
                             showcasePieceId = cProg and cProg.showcasePieceId,
                             minerGuideDay = cProg and cProg.minerGuideDay,
                             accessories = cProg and cProg.accessories,
@@ -713,37 +811,194 @@ function M.Reset()
     notifyStatus()
 end
 
+function M.WarehouseCap()
+    return Config.WarehouseCapacity(M.state)
+end
+
+function M.WarehouseFree()
+    local list = (M.state and M.state.warehouse) or {}
+    return math.max(0, M.WarehouseCap() - #list)
+end
+
+M.RAW_ORE_CAP = 48
+
+function M.OreCount(kind)
+    local list = (M.state and M.state.rawOres) or {}
+    if not kind then return #list end
+    local cnt = 0
+    for _, it in ipairs(list) do
+        if it.oreType == kind then cnt = cnt + 1 end
+    end
+    return cnt
+end
+
+function M.AddRawOreChunk(chunk)
+    if not M.state or type(chunk) ~= "table" then return nil end
+    M.state.rawOres = M.state.rawOres or {}
+    if #M.state.rawOres >= M.RAW_ORE_CAP then return nil end
+    local clean = sanitizeRawOre(chunk, #M.state.rawOres + 1)
+    if not clean then return nil end
+    clean.gx, clean.gy, clean.rot, clean.stack = nil, nil, nil, nil
+    table.insert(M.state.rawOres, 1, clean)
+    M.MarkDirty()
+    return clean
+end
+
+function M.RemoveRawOre(oreId)
+    if not M.state or type(M.state.rawOres) ~= "table" or not oreId then return nil end
+    local list = M.state.rawOres
+    for i = 1, #list do
+        if list[i].id == oreId then
+            local rem = table.remove(list, i)
+            M.MarkDirty()
+            return rem
+        end
+    end
+    return nil
+end
+
+function M.AddOre(kind, delta)
+    if not M.state or type(kind) ~= "string" then return 0 end
+    M.state.rawOres = M.state.rawOres or {}
+    local list = M.state.rawOres
+    local d = math.floor(tonumber(delta) or 1)
+    if d > 0 then
+        for i = 1, d do
+            if #list >= M.RAW_ORE_CAP then break end
+            local sd = (os.time() * 19 + #list * 131 + i * 73 + math.random(1, 997)) % 999983
+            local tier = ((#list + i) % 3) + 1
+            local chunk = MetalData.MakeOreChunk(sd, kind, tier)
+            chunk.id = M.NewId()
+            list[#list + 1] = chunk
+        end
+        M.MarkDirty()
+    elseif d < 0 then
+        local rem = -d
+        for i = #list, 1, -1 do
+            if rem <= 0 then break end
+            if list[i].oreType == kind then
+                table.remove(list, i)
+                rem = rem - 1
+            end
+        end
+        M.MarkDirty()
+    end
+    return M.OreCount(kind)
+end
+
+function M.DustCount(kind)
+    local dust = M.state and M.state.dust
+    return math.max(0, math.floor(tonumber(dust and dust[kind]) or 0))
+end
+
+function M.AddDust(kind, pts)
+    if not M.state or (kind ~= "gold" and kind ~= "silver") then return 0, 0 end
+    M.state.dust = M.state.dust or { gold = 0, silver = 0 }
+    local add = math.max(0, math.floor(tonumber(pts) or 0))
+    local total = math.max(0, math.floor(tonumber(M.state.dust[kind]) or 0)) + add
+    local per = MetalData.DUST_PER_INGOT or 100
+    local gained = math.floor(total / per)
+    local rem = total % per
+    M.state.dust[kind] = rem
+    if gained > 0 then
+        M.AddIngot(kind, gained)
+    end
+    M.MarkDirty()
+    return gained, rem
+end
+
+function M.IngotCount(kind)
+    local ingots = M.state and M.state.ingots
+    return math.max(0, math.floor(tonumber(ingots and ingots[kind]) or 0))
+end
+
+function M.AddIngot(kind, delta)
+    if not M.state or type(kind) ~= "string" then return 0 end
+    M.state.ingots = M.state.ingots or {}
+    local nxt = math.max(0, math.floor((tonumber(M.state.ingots[kind]) or 0) + (delta or 1)))
+    M.state.ingots[kind] = nxt
+    M.MarkDirty()
+    return nxt
+end
+
+function M.ConsumeIngot(kind, count)
+    count = math.max(1, math.floor(tonumber(count) or 1))
+    local cur = M.IngotCount(kind)
+    if cur < count then return false end
+    M.state.ingots[kind] = cur - count
+    M.MarkDirty()
+    return true
+end
+
+function M.HasMold(moldId)
+    if moldId == "band_mold" then return true end
+    local molds = M.state and M.state.molds
+    return type(molds) == "table" and molds[moldId] == true
+end
+
+function M.UnlockMold(moldId)
+    if not M.state or type(moldId) ~= "string" then return false end
+    M.state.molds = M.state.molds or { band_mold = true }
+    M.state.molds[moldId] = true
+    M.MarkDirty()
+    return true
+end
+
 function M.DepositHaulToWarehouse()
     local haul = M.state.haul
-    if type(haul) ~= "table" or #haul == 0 then return 0 end
+    if type(haul) ~= "table" or #haul == 0 then return 0, 0, 0 end
     M.state.warehouse = M.state.warehouse or {}
-    local moved = 0
-    for i = #haul, 1, -1 do
+    M.state.rawOres = M.state.rawOres or {}
+    local cap = M.WarehouseCap()
+    local flat = {}
+    for i = 1, #haul do
         local it = haul[i]
         local extras = it.stack
         it.gx, it.gy, it.rot, it.stack = nil, nil, nil, nil
-        table.insert(M.state.warehouse, 1, it)
-        moved = moved + 1
+        flat[#flat + 1] = it
         if type(extras) == "table" then
-            for j = #extras, 1, -1 do
+            for j = 1, #extras do
                 local sub = extras[j]
                 if type(sub) == "table" then
                     sub.gx, sub.gy, sub.rot, sub.stack = nil, nil, nil, nil
-                    table.insert(M.state.warehouse, 1, sub)
-                    moved = moved + 1
+                    flat[#flat + 1] = sub
                 end
             end
         end
     end
-    M.state.haul = {}
-    M.MarkDirty()
-    return moved
+    local movedStones = 0
+    local movedOres = 0
+    local overflow = {}
+    for _, item in ipairs(flat) do
+        if type(item) == "table" and item.kind == "ore" then
+            if #M.state.rawOres < M.RAW_ORE_CAP then
+                local clean = sanitizeRawOre(item, #M.state.rawOres + 1)
+                if clean then
+                    table.insert(M.state.rawOres, 1, clean)
+                    movedOres = movedOres + 1
+                end
+            else
+                overflow[#overflow + 1] = item
+            end
+        elseif #M.state.warehouse < cap then
+            table.insert(M.state.warehouse, 1, item)
+            movedStones = movedStones + 1
+        else
+            overflow[#overflow + 1] = item
+        end
+    end
+    M.state.haul = overflow
+    if movedStones > 0 or movedOres > 0 then M.MarkDirty() end
+    return movedStones, #overflow, movedOres
 end
 
 function M.AddWarehouseRough(r)
-    if not r then return nil end
+    if not r then return nil, "无效原石" end
     M.state.warehouse = M.state.warehouse or {}
-    r.gx, r.gy, r.rot = nil, nil, nil
+    if #M.state.warehouse >= M.WarehouseCap() then
+        return nil, "原石仓库已满"
+    end
+    r.gx, r.gy, r.rot, r.stack = nil, nil, nil, nil
     table.insert(M.state.warehouse, 1, r)
     M.MarkDirty()
     return r

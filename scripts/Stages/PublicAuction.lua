@@ -310,8 +310,8 @@ end
 
 function M.Build()
     local topbar = Kit.Topbar {
-        backText = "大厅",
-        onBack = function() App.Goto("home", {}) end,
+        backText = "市场",
+        onBack = function() App.Goto("market_hub", {}) end,
     }
 
     local dayBtn = Kit.Btn {
@@ -511,12 +511,18 @@ function M.Build()
         fontSize = 13,
         onClick = function()
             local lot = S and S.lastResult and S.lastResult.lot
-            resMask:SetVisible(false)
             if lot and lot.rough then
-                Store.AddWarehouseRough(lot.rough)
+                local okAdded = Store.AddWarehouseRough(lot.rough)
+                if not okAdded then
+                    Kit.ShowToast("原石仓库已满，请直切或清理", true)
+                    return
+                end
+                resMask:SetVisible(false)
                 Store.Flush()
                 Audio.Play("pop")
                 Kit.ShowToast("已搬入工坊仓库")
+            else
+                resMask:SetVisible(false)
             end
         end,
     }

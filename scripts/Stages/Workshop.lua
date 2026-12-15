@@ -17,7 +17,7 @@ local C = Theme.C
 
 local floor, max, min, ceil, sqrt = math.floor, math.max, math.min, math.ceil, math.sqrt
 
-local UPGRADE_ORDER = { "headlamp", "faceting", "backpack", "stripping", "saw", "setting", "cabinet", "license" }
+local UPGRADE_ORDER = { "headlamp", "faceting", "warehouse", "backpack", "stripping", "saw", "setting", "cabinet", "license" }
 local CUT_MASTERY_LIST = {
     { id = "round", label = "圆形" },
     { id = "princess", label = "公主" },
@@ -37,7 +37,7 @@ local upgPageLbl, upgPrevBtn, upgNextBtn
 local function refreshOpenBtn()
     local n = #(Store.state.warehouse or {})
     if openBtn then
-        openBtn:SetText(n > 0 and string.format("原石仓库(%d)", n) or "原石仓库")
+        openBtn:SetText(n > 0 and string.format("仓库(%d)", n) or "仓库")
     end
 end
 
@@ -123,6 +123,12 @@ local function openWarehouseBench()
     Warehouse.Open({
         onOpenStone = function(r)
             if not r then return end
+            if r.kind == "ore" then
+                Store.AddRawOreChunk(r)
+                Store.MarkDirty()
+                App.Goto("refinery", {})
+                return
+            end
             if r.preStripped then
                 App.Goto("plan", { rough = r })
             elseif r.kind == "jade" then
@@ -158,34 +164,44 @@ function M.Build()
     }
 
     openBtn = Kit.Btn {
-        text = "原石仓库",
+        text = "仓库",
         variant = "gold",
-        flexGrow = 1.2,
+        flexGrow = 1,
         flexBasis = 0,
         height = 46,
-        fontSize = 13.5,
-        paddingHorizontal = 4,
+        fontSize = 12,
+        paddingHorizontal = 2,
         onClick = openWarehouseBench,
+    }
+    local forgeBtn = Kit.Btn {
+        text = "熔炼",
+        variant = "primary",
+        flexGrow = 1,
+        flexBasis = 0,
+        height = 46,
+        fontSize = 12,
+        paddingHorizontal = 2,
+        onClick = function() App.Goto("forge", {}) end,
     }
     -- 微镶台：配石做网球手链（光环镶在起版镶嵌里选）
     local multiBtn = Kit.Btn {
-        text = "微镶台",
+        text = "微镶",
         variant = "secondary",
-        flexGrow = 0.9,
+        flexGrow = 1,
         flexBasis = 0,
         height = 46,
-        fontSize = 13.5,
-        paddingHorizontal = 4,
+        fontSize = 12,
+        paddingHorizontal = 2,
         onClick = function() App.Goto("multiset", {}) end,
     }
     local mineBtn = Kit.Btn {
-        text = "下矿寻料",
+        text = "下矿",
         variant = "jade",
         flexGrow = 1,
         flexBasis = 0,
         height = 46,
-        fontSize = 13.5,
-        paddingHorizontal = 4,
+        fontSize = 12,
+        paddingHorizontal = 2,
         onClick = function() App.Goto("mine", {}) end,
     }
 
@@ -383,7 +399,7 @@ function M.Build()
             local tx3, ty3 = ox + dw * 0.36, oy + dh * 0.615
             local px3 = clampPlaqueX(ox + dw * 0.22, pw, w)
             local py3 = floor(min(h - 74 - ph, oy + dh * 0.765))
-            local openSub = haulN > 0 and string.format("存料 %d 块", haulN) or "仓库暂空"
+            local openSub = haulN > 0 and string.format("存料 %d/%d", haulN, Store.WarehouseCap()) or string.format("空置 0/%d", Store.WarehouseCap())
             local r3 = Draw.CalloutPlaque(vg, {
                 x = px3, y = py3, w = pw, h = ph,
                 tx = tx3, ty = ty3,
@@ -437,8 +453,8 @@ function M.Build()
             topbar,
             UI.Panel {
                 position = "absolute", left = 14, right = 14, bottom = 16,
-                flexDirection = "row", gap = 8, pointerEvents = "box-none",
-                children = { openBtn, multiBtn, mineBtn },
+                flexDirection = "row", gap = 6, pointerEvents = "box-none",
+                children = { openBtn, forgeBtn, multiBtn, mineBtn },
             },
             stallMask,
             upgradeMask,

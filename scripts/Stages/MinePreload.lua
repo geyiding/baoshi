@@ -10,6 +10,7 @@ local Pack = require("Core/Pack")
 local Config = require("Config")
 local Store = require("Core/Store")
 local MineData = require("Data/MineData")
+local MetalData = require("Data/MetalData")
 local MineFx = require("Stages/MineFx")
 
 local M = {}
@@ -330,6 +331,16 @@ local function createJob(floorNum, rareBonus, _)
             built = MineFx.BuildSupplyFlask(floorRoot, pos, seedVal)
         elseif kind == "gold" then
             built = MineFx.BuildGoldNugget(floorRoot, pos, seedVal)
+            if built and built.node and extra and extra.oreItem then
+                local sc = (extra.oreItem.shapeId == "s2x2") and 1.26 or 0.88
+                built.node.scale = Vector3(sc, sc, sc)
+            end
+        elseif kind == "silver" then
+            built = MineFx.BuildSilverOre(floorRoot, pos, seedVal)
+            if built and built.node and extra and extra.oreItem then
+                local sc = (extra.oreItem.shapeId == "s2x2") and 1.26 or 0.88
+                built.node.scale = Vector3(sc, sc, sc)
+            end
         elseif kind == "blast" then
             built = MineFx.BuildBlastCrystal(floorRoot, pos, seedVal)
         elseif kind == "geode" then
@@ -351,6 +362,8 @@ local function createJob(floorNum, rareBonus, _)
             seepMat = built.seepMat,
             glowRgb = built.glowRgb,
             goldAmt = extra and extra.goldAmt or 0,
+            oreQty = extra and extra.oreQty or 1,
+            oreItem = extra and extra.oreItem or nil,
             findDef = extra and extra.findDef or nil,
             exp = 0,
             found = false,
@@ -362,9 +375,26 @@ local function createJob(floorNum, rareBonus, _)
     addSpecial("supply", 0.30, tryPlace(-1.18, 1.18, -1.6, 1.7, 0.30, 0.30, 0.75, 0.24, true), {})
     addSpecial("supply", 0.30, tryPlace(-1.18, 1.18, -1.6, 1.7, 0.30, 1.30, 1.95, 0.24, true), {})
 
-    -- 2 块狗头金（浅中层 + 深层大金块）
-    addSpecial("gold", 0.30, tryPlace(-1.20, 1.20, -1.8, 1.8, 0.30, 0.40, 1.05, 0.24, true), { goldAmt = math.random(95, 165) })
-    addSpecial("gold", 0.30, tryPlace(-1.18, 1.18, -1.8, 1.8, 0.30, 2.00, 2.95, 0.24, true), { goldAmt = math.random(210, 350) })
+    -- 3 簇自然金矿与 2 簇自然银矿（浅/中/深三段矿脉 · 未知纯度整块占格入囊）
+    local goldZones = {
+        { tier = 1, zMin = 0.35, zMax = 0.95 },
+        { tier = 2, zMin = 1.20, zMax = 1.90 },
+        { tier = 3, zMin = 2.15, zMax = 3.00 },
+    }
+    for gi, gz in ipairs(goldZones) do
+        local gItem = MetalData.MakeOreChunk(baseSeed * 19 + gi * 353, "gold", gz.tier)
+        local rad = (gItem.shapeId == "s2x2") and 0.36 or 0.28
+        addSpecial("gold", rad, tryPlace(-1.20, 1.20, -1.8, 1.8, rad, gz.zMin, gz.zMax, 0.24, true), { oreItem = gItem })
+    end
+    local silverZones = {
+        { tier = 1, zMin = 0.45, zMax = 1.30 },
+        { tier = (baseSeed % 2 == 0) and 3 or 2, zMin = 1.70, zMax = 2.75 },
+    }
+    for si, sz in ipairs(silverZones) do
+        local sItem = MetalData.MakeOreChunk(baseSeed * 23 + si * 491, "silver", sz.tier)
+        local rad = (sItem.shapeId == "s2x2") and 0.36 or 0.28
+        addSpecial("silver", rad, tryPlace(-1.20, 1.20, -1.7, 1.7, rad, sz.zMin, sz.zMax, 0.24, true), { oreItem = sItem })
+    end
 
     -- 2 簇震岩火石（爆开深层坑道）
     addSpecial("blast", 0.30, tryPlace(-1.10, 1.10, -1.4, 1.5, 0.30, 0.55, 1.25, 0.24, true), {})
@@ -425,7 +455,7 @@ local function createJob(floorNum, rareBonus, _)
         end
     end
     for _, sp in ipairs(specials) do
-        if sp.kind == "geode" or sp.kind == "gold" then
+        if sp.kind == "geode" or sp.kind == "gold" or sp.kind == "silver" then
             flatVeins[#flatVeins + 1] = { x = sp.pos.x, y = sp.pos.y, z = sp.pos.z, r2 = (sp.r * 2.0) ^ 2 }
         end
     end

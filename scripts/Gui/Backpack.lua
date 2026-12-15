@@ -15,7 +15,7 @@ local C = Theme.C
 local floor, max, min, sqrt = math.floor, math.max, math.min, math.sqrt
 
 local overlay = nil
-local titleLbl, capLbl, detailLbl
+local titleLbl, capLbl, detailLbl, clueLbl
 local rotBtn, dropBtn, actBtn, cancelBtn
 
 local state = {
@@ -24,6 +24,7 @@ local state = {
     pending = nil,
     selTarget = nil,
     drag = nil,
+    bgDown = nil,
     gridRect = nil,
     pendRect = nil,
     prev3d = nil,
@@ -103,8 +104,13 @@ local function refreshSelectionUI()
         local tag = (sel == state.pending) and "新料 · " or ""
         local stkTxt = stk > 1 and (" ×" .. floor(stk)) or ""
         detailLbl:SetText(string.format("%s%s · %d格%s", tag, Pack.DisplayLabel(sel), floor(cnt), stkTxt))
+        if clueLbl then
+            clueLbl:SetText(Pack.ClueLine(sel))
+            clueLbl:SetStyle({ fontColor = (sel.kind == "ore") and C.gold or C.text2 })
+        end
     else
         detailLbl:SetText("矿囊空空")
+        if clueLbl then clueLbl:SetText("") end
     end
 
     local hasGridSel = (state.selTarget ~= nil and state.selTarget ~= "pending")
@@ -124,12 +130,12 @@ local function refreshSelectionUI()
         cancelBtn:SetText("继续")
     elseif state.mode == "choose" then
         actBtn:SetVisible(true)
-        actBtn:SetText("开石")
+        actBtn:SetText((hasGridSel and state.selTarget.kind == "ore") and "去提纯" or "开石")
         actBtn:SetDisabled(not hasGridSel)
         cancelBtn:SetText("回展柜")
     else
         actBtn:SetVisible(true)
-        actBtn:SetText("开石")
+        actBtn:SetText((hasGridSel and state.selTarget.kind == "ore") and "去提纯" or "开石")
         actBtn:SetDisabled(not hasGridSel)
         cancelBtn:SetText("收起")
     end
@@ -401,10 +407,18 @@ function M.EnsureBuilt()
 
     detailLbl = UI.Label {
         text = "矿囊空空",
-        fontSize = 13,
+        fontSize = 12.5,
+        height = 21,
         fontFamily = Theme.Family("矿囊空空", "serif"),
         fontWeight = "bold",
         fontColor = C.paper,
+        whiteSpace = "nowrap",
+    }
+    clueLbl = UI.Label {
+        text = "",
+        fontSize = 11,
+        height = 19,
+        fontColor = C.text2,
         whiteSpace = "nowrap",
     }
 
@@ -417,17 +431,18 @@ function M.EnsureBuilt()
         position = "absolute",
         left = 104,
         right = 10,
-        bottom = 8,
-        height = 76,
+        bottom = 6,
+        height = 84,
         justifyContent = "space-between",
         pointerEvents = "box-none",
         children = {
             UI.Panel {
                 width = "100%",
-                height = 28,
+                height = 41,
                 overflow = "hidden",
                 justifyContent = "center",
-                children = { detailLbl },
+                gap = 1,
+                children = { detailLbl, clueLbl },
             },
             UI.Panel {
                 width = "100%",
@@ -453,7 +468,7 @@ function M.EnsureBuilt()
                     local cols, rows = gridDims()
                     Pack.EnsurePacked(haul, cols, rows)
 
-                    local dockH = 92
+                    local dockH = 100
                     local gapY = 10
                     local gridBoxH = h - dockH - gapY
                     local dockY = gridBoxH + gapY
@@ -468,12 +483,13 @@ function M.EnsureBuilt()
                     local y0 = floor((gridBoxH - gh) * 0.5)
                     state.gridRect = { x0 = x0, y0 = y0, cs = cs, cols = cols, rows = rows }
 
+                    local isDragging = (state.drag ~= nil and state.drag.moved == true)
                     -- 统一深玉墨底面 + 建立占格归属表
                     Draw.RoundRect(vg, x0, y0, gw, gh, 4, nvgRGBA(13, 19, 17, 238))
                     local owner = {}
                     for gx = 0, cols - 1 do owner[gx] = {} end
                     for _, it in ipairs(haul) do
-                        if it.gx ~= nil and it.gy ~= nil and not (state.drag and state.drag.item == it) then
+                        if it.gx ~= nil and it.gy ~= nil and not (isDragging and state.drag.item == it) then
                             local cells = Pack.RotateCells(it.shapeId, it.rot or 0)
                             for _, c in ipairs(cells) do
                                 local px, py = it.gx + c[1], it.gy + c[2]
@@ -486,7 +502,7 @@ function M.EnsureBuilt()
 
                     -- 2. 占格底色层
                     for _, it in ipairs(haul) do
-                        if it.gx ~= nil and it.gy ~= nil and not (state.drag and state.drag.item == it) then
+                        if it.gx ~= nil and it.gy ~= nil and not (isDragging and state.drag.item == it) then
                             drawItemFill(vg, x0, y0, cs, it, it.gx, it.gy, it.rot or 0, it == state.selTarget)
                         end
                     end
@@ -516,14 +532,14 @@ function M.EnsureBuilt()
 
                     -- 4. 原石图标层（浮于单线分隔之上，避免空位线切穿 sL3 等异形轮廓）
                     for _, it in ipairs(haul) do
-                        if it.gx ~= nil and it.gy ~= nil and not (state.drag and state.drag.item == it) then
+                        if it.gx ~= nil and it.gy ~= nil and not (isDragging and state.drag.item == it) then
                             drawItemSprite(vg, x0, y0, cs, it, it.gx, it.gy, it.rot or 0)
                         end
                     end
 
                     -- 5. 选中原石精确金线轮廓（浮于最上层）
                     for _, it in ipairs(haul) do
-                        if it == state.selTarget and it.gx ~= nil and it.gy ~= nil and not (state.drag and state.drag.item == it) then
+                        if it == state.selTarget and it.gx ~= nil and it.gy ~= nil and not (isDragging and state.drag.item == it) then
                             drawSelectedOutline(vg, x0, y0, cs, it, it.gx, it.gy, it.rot or 0)
                         end
                     end
@@ -568,9 +584,9 @@ function M.EnsureBuilt()
                         end
                     end
 
-                    -- 3. 拖拽实时落位预览
+                    -- 3. 拖拽实时落位预览（仅在明显拖动 >= 14px 后激活，单击选中不触发拖拽）
                     local dg = state.drag
-                    if dg then
+                    if dg and dg.moved then
                         if dg.previewGx ~= nil and dg.previewGy ~= nil then
                             local cells = Pack.RotateCells(dg.item.shapeId, dg.previewRot or 0)
                             local fc = dg.valid and nvgRGBA(66, 196, 138, 125) or nvgRGBA(196, 62, 52, 135)
@@ -617,6 +633,7 @@ function M.EnsureBuilt()
                         local hit = Pack.ItemAtCell(haul, gx, gy)
                         if hit then
                             state.selTarget = hit
+                            Audio.Play("click", 0.45)
                             state.drag = {
                                 isPending = false,
                                 item = hit,
@@ -653,7 +670,10 @@ function M.EnsureBuilt()
                     local gr = state.gridRect
                     if not dg or not gr then return end
                     dg.ptrX, dg.ptrY = x, y
-                    if sqrt((x - dg.startX) ^ 2 + (y - dg.startY) ^ 2) > 6 then
+                    if not dg.moved then
+                        if sqrt((x - dg.startX) ^ 2 + (y - dg.startY) ^ 2) < 14 then
+                            return
+                        end
                         dg.moved = true
                     end
                     local _, bw, bh = Pack.RotateCells(dg.item.shapeId, dg.previewRot or 0)
@@ -691,6 +711,19 @@ function M.EnsureBuilt()
         },
     }
 
+    local backdrop = Kit.Canvas {
+        onDown = function(x, y)
+            state.bgDown = { x = x, y = y }
+        end,
+        onUp = function(x, y)
+            local bd = state.bgDown
+            state.bgDown = nil
+            if bd and sqrt((x - bd.x) ^ 2 + (y - bd.y) ^ 2) <= 16 then
+                handleDismiss()
+            end
+        end,
+    }
+
     overlay = UI.Panel {
         id = "backpackOverlay",
         position = "absolute",
@@ -705,10 +738,12 @@ function M.EnsureBuilt()
         zIndex = 80,
         pointerEvents = "auto",
         children = {
+            backdrop,
             UI.Panel {
                 width = "94%",
                 maxWidth = 410,
                 gap = 8,
+                pointerEvents = "auto",
                 children = { headerBar, mainBody },
             },
         },

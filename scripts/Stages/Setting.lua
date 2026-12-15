@@ -14,6 +14,7 @@ local Gem = require("Gem/Gem")
 local Cuts = require("Data/Cuts")
 local Poly = require("Gem/Poly")
 local Species = require("Data/Species")
+local MetalData = require("Data/MetalData")
 local Judge = require("Core/Judge")
 local Jewelry = require("Metal/Jewelry")
 local Multi = require("Metal/Multi")
@@ -144,7 +145,20 @@ local function refreshOptUI()
         crownAccBtn:SetText(string.format("金花托(%d)", n))
         crownAccBtn:SetStyle({ borderColor = (S.opt.accessory == "filigree_crown") and C.gold or C.line2 })
     end
-    setBtn:SetText(string.format("落石入托 (%d金)", metalAndCraftCost(S.opt)))
+    local metalLabels = { silver = "925银", gold = "18K金", rose = "玫瑰金", platinum = "铂金" }
+    for k, lbl in pairs(metalLabels) do
+        local mb = optBtns.metal and optBtns.metal[k]
+        if mb then
+            mb:SetText(string.format("%s(%d)", lbl, Store.IngotCount(k)))
+        end
+    end
+    local ingotN = Store.IngotCount(S.opt.metal)
+    local craftFee = CRAFT_EXTRA[S.opt.craft or "plain"] or 0
+    if ingotN >= 1 then
+        setBtn:SetText(craftFee > 0 and string.format("落石(1锭+%d金)", craftFee) or "落石(耗1锭)")
+    else
+        setBtn:SetText(string.format("急购(%d金)", MetalData.UrgentPrice(S.opt.metal) + craftFee))
+    end
     local hasDouble = Config.HasAbility(Store.state, "setting")
     local db = optBtns.halo["double"]
     if db then db:SetVisible(hasDouble) end
@@ -249,6 +263,7 @@ local function finishSetting()
         unique = outcome.unique,
         seed = sess.rough.seed,
         carat = sess.facet.carat,
+        mmPerUnit = sess.facet.mmPerUnit,
         tierErr = sess.facet.tierErr,
         polish = sess.polish or 0.96,
         crackInside = sess.crackInside,
@@ -281,10 +296,21 @@ end
 
 local function startSetting()
     local m = Species.METALS[S.opt.metal]
-    local totalCost = metalAndCraftCost(S.opt)
-    if not Economy.SpendMoney(totalCost, "起版金料：" .. m.name) then
-        Kit.ShowToast("金不够，换个金料或素工", true)
+    local craftFee = CRAFT_EXTRA[S.opt.craft or "plain"] or 0
+    local hasIngot = Store.IngotCount(S.opt.metal) >= 1
+    local urgentCost = hasIngot and 0 or MetalData.UrgentPrice(S.opt.metal)
+    local payGold = craftFee + urgentCost
+    if payGold > 0 and (Store.state.money or 0) < payGold then
+        Kit.ShowToast(hasIngot and "工费金币不足" or "金锭与金币皆不足", true)
         return
+    end
+    if hasIngot then
+        Store.ConsumeIngot(S.opt.metal, 1)
+    else
+        Kit.ShowToast("无自备锭，已市价急购", true)
+    end
+    if payGold > 0 then
+        Economy.SpendMoney(payGold, "起版金料：" .. m.name)
     end
     Kit.RefreshChrome()
     Audio.Play("coin")

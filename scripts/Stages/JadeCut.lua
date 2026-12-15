@@ -67,8 +67,8 @@ local function refreshToolButtons()
         btn:SetStyle({ borderColor = S.tool == k and C.gold or C.line2 })
         btn:SetVisible(not S.sliced)
     end
-    toolBtns.torch:SetText(string.format("打灯(%d)", S.torchLeft))
-    toolBtns.torch:SetDisabled(S.torchLeft <= 0 or S.sliced)
+    toolBtns.torch:SetText("打灯")
+    toolBtns.torch:SetDisabled(S.sliced)
     toolBtns.window:SetDisabled(S.sliced)
     toolBtns.saw:SetDisabled(S.sliced)
 
@@ -413,7 +413,7 @@ function M.Build()
     end
 
     local bWin = toolBtn("window", "擦窗", function() S.hintMain = "在石皮上摩擦开窗" end)
-    local bTorch = toolBtn("torch", "打灯(3)", function() S.hintMain = "按住石面打灯看水头" end)
+    local bTorch = toolBtn("torch", "打灯", function() S.hintMain = "按住石面打灯看水头" end)
     local bSaw = toolBtn("saw", "切石", function() S.hintMain = "划过原石一刀切开" end)
 
     altBtn = Kit.Btn {
@@ -543,8 +543,7 @@ function M.Build()
             if not S.sliced and S.tool == "torch" then
                 local ray = Kit.ScreenToRay(x, y, w, h)
                 local hit = ray and S.field and S.field:Raycast(ray, 20) or nil
-                if hit and S.torchLeft > 0 then
-                    S.torchLeft = S.torchLeft - 1
+                if hit then
                     S.torching = true
                     S.turn.auto = 0
                     setTorch(true, hit.localPos)

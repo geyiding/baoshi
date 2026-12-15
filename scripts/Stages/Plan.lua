@@ -436,6 +436,10 @@ function M.Build()
                             local pack = spEntry and spEntry.byCut[S.cutId]
                             if not pack or not pack.pieces or #pack.pieces == 0 then return end
                             local p1 = pack.pieces[1]
+                            if S.splitN > 1 and Store.WarehouseFree() < (S.splitN - 1) then
+                                Kit.ShowToast("仓库余位不足，请先清理或扩容", true)
+                                return
+                            end
                             S.sess.cutId = S.cutId
                             if S.splitN > 1 then
                                 S.sess.xtal = p1.xtalRaw

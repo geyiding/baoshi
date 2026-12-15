@@ -147,8 +147,8 @@ function M.Build()
     }
 
     local stageJump = {
-        { "大厅", "home" }, { "工坊", "workshop" }, { "展柜", "cabinet" }, { "图鉴", "codex" },
-        { "下矿", "mine" }, { "公盘", "public_auction" }, { "开石", "strip" },
+        { "大厅", "home" }, { "工坊", "workshop" }, { "熔炼", "forge" }, { "展柜", "cabinet" }, { "图鉴", "codex" },
+        { "下矿", "mine" }, { "坊市", "market_hub" }, { "公盘", "public_auction" }, { "开石", "strip" },
         { "设计", "plan" }, { "刻面", "facet" }, { "抛光", "polish" }, { "镶嵌", "setting" },
         { "切玉", "jadecut" }, { "取料", "jadeplan" }, { "成型", "jadeshape" }, { "揭晓", "reveal" },
         { "经营", "market" },
@@ -198,6 +198,14 @@ function M.Build()
                 r.costPaid = 1500
                 Store.AddWarehouseRough(r)
             end, "已入帝王绿料"),
+            actionBtn("给金银矿锭", function()
+                Store.AddOre("gold", 6)
+                Store.AddOre("silver", 6)
+                Store.AddIngot("gold", 3)
+                Store.AddIngot("silver", 3)
+                Store.AddIngot("rose", 2)
+                Store.AddIngot("platinum", 2)
+            end, "已补足金银矿与金属锭"),
             actionBtn("赠臻品蓝宝", function()
                 Store.AddPiece({
                     kind = "gem", species = "sapphire", cut = "round", sat = 1.05, clarity = 0.02,

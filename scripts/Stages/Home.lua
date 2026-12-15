@@ -67,7 +67,7 @@ function M.Build()
         height = 46,
         paddingHorizontal = 2,
         fontSize = 12.5,
-        onClick = function() App.Goto("public_auction", {}) end,
+        onClick = function() App.Goto("market_hub", {}) end,
     }
     local auctionWrap = UI.Panel {
         flexGrow = 1, flexBasis = 0, position = "relative", overflow = "visible",

@@ -482,11 +482,14 @@ local function rollGemPhenom(species, rng, galOdd, minTier)
     return "galaxy"
 end
 
+local DEPTH_SHORT = { [1] = "浅层砂岩", [2] = "中层石英脉", [3] = "深层玄岩脉" }
+
 function M.MakeFloorRough(seed, floorNum, rareBonus, opts)
     opts = opts or {}
     local dId = opts.districtId or "local_pit"
     local dist = M.GetDistrict(dId)
     local st = M.GetStratum(floorNum, dId)
+    local dTier = max(1, min(3, floor(tonumber(floorNum) or 1)))
     local minTier = opts.minTier or 0
     local rng = JadeField.Rng((seed * 131 + floorNum * 977 + 19) & 0xFFFFFFFF)
     for _ = 1, 3 do rng() end
@@ -519,7 +522,7 @@ function M.MakeFloorRough(seed, floorNum, rareBonus, opts)
         else
             local stWeights = { { "jade", 40 }, { "hetian", 14 }, { "tianhuang", 13 }, { "jixue", 13 }, { "nanhong", 10 }, { "lapis", 10 } }
             local stone = pickWeighted(stWeights, rng)
-            local depthTier = max(1, min(3, floor(tonumber(floorNum) or 1)))
+            local depthTier = dTier
             local zBase = (depthTier == 1 and 0.22) or (depthTier == 2 and 0.36) or 0.50
             local zMin = zBase + rb * 0.03
             if minTier >= 2 then zMin = max(zMin, 0.80)
@@ -529,21 +532,24 @@ function M.MakeFloorRough(seed, floorNum, rareBonus, opts)
                 local orig = M.HPAKANT_ORIGINS[floor(rng() * #M.HPAKANT_ORIGINS) + 1]
                 local hue = rng() < 0.72 and "green" or (rng() < 0.6 and "lavender" or "none")
                 local cAmt = min(0.98, orig.greenBias * 0.55 + rng() * 0.55)
+                local zOrig = max(0.08, min(0.97, z + (orig.zhongFloor - 0.60) * 0.45))
+                if minTier >= 2 then zOrig = max(zOrig, 0.80)
+                elseif minTier >= 1 then zOrig = max(zOrig, 0.62) end
                 rough = JadeData.MakeJadeRough(seed, {
-                    stone = "jade", zhong = z, hue = hue, colorAmt = cAmt, rind = orig.rind,
+                    stone = "jade", zhong = zOrig, hue = hue, colorAmt = cAmt, rind = orig.rind,
                 })
                 if rng() < orig.crackOdd and not rough.crack then
                     rough.crack = { n = { 0.4, 0.8, 0.44 }, d = 0.12, r = 0.65 }
                 end
                 rough.originId = orig.id
                 rough.originName = orig.name
-                if z >= 0.70 and rng() < (0.18 + depthTier * 0.06 + rb * 0.03) then
+                if zOrig >= 0.70 and rng() < (0.18 + depthTier * 0.06 + rb * 0.03) then
                     rough.phenom = orig.phenoms[floor(rng() * #orig.phenoms) + 1]
                 end
             else
                 rough = JadeData.MakeJadeRough(seed, { stone = stone, zhong = z })
                 rough.originId = dId
-                rough.originName = dist.name
+                rough.originName = (dId == "local_pit") and (DEPTH_SHORT[dTier] or dist.name) or dist.name
             end
         end
         rough.shapeId = pickDepthShape(rng, st.bigChance, minTier)
@@ -584,10 +590,11 @@ function M.MakeFloorRough(seed, floorNum, rareBonus, opts)
             rough.size = min(1.0, (rough.size or 0.75) + 0.05 * min(3, max(0, floorNum - 1)) + lift)
         end
         rough.originId = dId
-        rough.originName = dist.name
+        rough.originName = (dId == "local_pit") and (DEPTH_SHORT[dTier] or dist.name) or dist.name
         rough.shapeId = pickDepthShape(rng, st.bigChance, minTier)
     end
 
+    rough.depthTier = dTier
     rough.costPaid = 0
     Pack.InitRoughShape(rough)
     return rough

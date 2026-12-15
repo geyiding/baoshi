@@ -15,13 +15,14 @@ local Audio = require("Core/Audio")
 local Store = require("Core/Store")
 
 local STAGE_ORDER = {
-    "home", "cabinet", "workshop", "mine", "strip", "plan", "facet", "polish", "setting", "multiset",
-    "jadecut", "jadeplan", "jadeshape", "jadecarve", "reveal", "compare", "market", "public_auction", "codex", "lab",
+    "home", "cabinet", "workshop", "forge", "mine", "strip", "plan", "facet", "polish", "setting", "multiset",
+    "jadecut", "jadeplan", "jadeshape", "jadecarve", "reveal", "compare", "market", "market_hub", "public_auction", "refinery", "codex", "lab",
 }
 local STAGE_MODULES = {
     home = "Stages/Home",
     cabinet = "Stages/Cabinet",
     workshop = "Stages/Workshop",
+    forge = "Stages/Forge",
     mine = "Stages/Mine",
     strip = "Stages/Strip",
     plan = "Stages/Plan",
@@ -36,7 +37,9 @@ local STAGE_MODULES = {
     reveal = "Stages/Reveal",
     compare = "Stages/Compare",
     market = "Stages/Market",
+    market_hub = "Stages/MarketHub",
     public_auction = "Stages/PublicAuction",
+    refinery = "Stages/Refinery",
     codex = "Stages/Codex",
     lab = "Stages/Lab",
 }
@@ -185,7 +188,7 @@ function Start()
     SubscribeToEvent("KeyDown", "HandleKeyDown")
 
     local bootStage, bootData = parseBootStage()
-    _G.GameRuntime = { App = App, Task = Task, Kit = Kit, MinePreload = MinePreload, UI = UI }
+    _G.GameRuntime = { App = App, Task = Task, Kit = Kit, MinePreload = MinePreload, UI = UI, Store = Store, Backpack = Backpack, Warehouse = Warehouse, Require = require }
     App.Goto(bootStage, bootData, true)
     print("=== 《宝匠：从矿工到珠宝大师》启动 -> " .. bootStage .. " ===")
 end

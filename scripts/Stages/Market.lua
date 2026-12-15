@@ -575,7 +575,18 @@ function M.Build()
         fontSize = 13,
         paddingHorizontal = 4,
         visible = false,
-        onClick = function() App.Goto("workshop", {}) end,
+        onClick = function()
+            local guests = Economy.GetParlorGuests()
+            local g = guests[st.guestIdx]
+            local ord = g and g.order
+            if ord and ord.kind == "metal" then
+                App.Goto("forge", { tab = "craft" })
+            elseif ord and ord.kind == "multi" then
+                App.Goto("multiset", {})
+            else
+                App.Goto("workshop", {})
+            end
+        end,
     }
     dockDeclineBtn = Kit.Btn {
         text = "婉拒",

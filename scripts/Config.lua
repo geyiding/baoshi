@@ -8,6 +8,7 @@ M.BASKET_MAX = 4
 M.ROUGH_MM = 8.0
 M.MM = 0.1
 M.CABINET_BASE_CAP = 9
+M.WAREHOUSE_BASE_CAP = 18
 
 M.ENFORCE_FAME_GATES = false
 
@@ -64,6 +65,12 @@ M.UPGRADES = {
         max = 2,
         costs = { 900, 2200 },
         descs = { "背包扩至 5×4", "背包 5×5·同种原石自动叠放" },
+    },
+    warehouse = {
+        name = "原石库房",
+        max = 2,
+        costs = { 1200, 2800 },
+        descs = { "原石仓扩至 27 格", "原石仓扩至 36 格" },
     },
 }
 
@@ -191,6 +198,11 @@ function M.CabinetCapacity(st)
     if lv >= 2 then return 36 end
     if lv == 1 then return 18 end
     return M.CABINET_BASE_CAP
+end
+
+function M.WarehouseCapacity(st)
+    local lv = math.max(0, math.min(2, math.floor(M.UpgradeLevel(st, "warehouse"))))
+    return M.WAREHOUSE_BASE_CAP + lv * 9
 end
 
 function M.BackpackGrid(st)

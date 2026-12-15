@@ -5,6 +5,7 @@ local JadeData = require("Data/JadeData")
 local Judge = require("Core/Judge")
 local CarveData = require("Data/CarveData")
 local MultiData = require("Data/MultiData")
+local MetalData = require("Data/MetalData")
 
 local M = {}
 
@@ -177,6 +178,26 @@ function M.Draw(vg, piece, cx, cy, boxW, boxH, opts)
         nvgCircle(vg, cx, cy, glowR)
         nvgFillPaint(vg, pnt)
         nvgFill(vg)
+    end
+
+    if piece.kind == "metal" then
+        local pDef = MetalData.ProductDef(piece.product or "bangle")
+        local mTint = metalColor(piece.metal or "gold", locked)
+        Draw.ImageBox(vg, pDef.icon, cx, cy, sz * 0.78, sz * 0.78, 0, alpha, mTint)
+        if not locked and piece.inlay and piece.inlay ~= "none" then
+            local sp = Species.SPECIES[piece.inlay] or Species.SPECIES.diamond
+            local t = sp.tint or { 1, 1, 1 }
+            local gCol = nvgRGBA(to255(min(1, t[1] * 1.18)), to255(min(1, t[2] * 1.18)), to255(min(1, t[3] * 1.18)), 255)
+            local gr = max(3.5, sz * 0.085)
+            nvgBeginPath(vg)
+            nvgCircle(vg, cx, cy, gr)
+            nvgFillColor(vg, gCol)
+            nvgFill(vg)
+            nvgStrokeColor(vg, nvgRGBA(255, 250, 230, 220))
+            nvgStrokeWidth(vg, 1.0)
+            nvgStroke(vg)
+        end
+        return
     end
 
     if piece.kind == "multi" then

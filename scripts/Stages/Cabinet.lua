@@ -152,7 +152,7 @@ local function openInspect(piece)
     if S.inspectRoot then S.inspectRoot:Remove(); S.inspectRoot = nil end
     S.inspectRoot = S.root:CreateChild("InspectRoot")
 
-    Bench.Setup(S.inspectRoot, { cam = { 0, 1.35, -7.8 }, look = { 0, -0.42, 0 }, fov = 36, floor = "leather", floorY = -1.22, shadowR = 1.1 })
+    Bench.Setup(S.inspectRoot, { cam = { 0, 1.35, -8.4 }, look = { 0, -0.34, 0 }, fov = 36, floor = "leather", floorY = -1.22, shadowR = 1.1 })
     local itemNode = S.inspectRoot:CreateChild("InspectTurn")
     itemNode.position = (piece.kind == "jade" or piece.kind == "multi" or piece.mount == "pendant") and Vector3(0, 0.34, 0) or Vector3(0, 0.08, 0)
     -- 取消自转：正面静止进入，玩家可自由拖转细赏
@@ -200,7 +200,7 @@ local function openInspect(piece)
         certDeliverBtn:SetVisible(false)
         S.matchOrderIdx = nil
     end
-    if certLabBtn then certLabBtn:SetVisible(not piece.master) end
+    if certLabBtn then certLabBtn:SetVisible(not piece.master and piece.kind ~= "metal") end
     inspectPanel:SetVisible(true)
 end
 

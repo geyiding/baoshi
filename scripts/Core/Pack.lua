@@ -54,16 +54,56 @@ local MATRIX_LABEL = {
 local SANDY_RINDS = { huangsha = true, baiyan = true, sajin = true, baishipi = true }
 local RUSSET_RINDS = { hongpi = true, zaohong = true, qiulipi = true }
 
+local DEPTH_ORIG = { [1] = "浅层砂岩", [2] = "中层石英脉", [3] = "深层玄岩脉" }
+
+local function shortOrigin(r)
+    local o = r and r.originName
+    if type(o) == "string" and o ~= "" then
+        o = o:gsub("^帕敢·", "")
+        if o ~= "" and o ~= "本地老坑" then
+            return o
+        end
+    end
+    local dt = r and tonumber(r.depthTier)
+    if dt and DEPTH_ORIG[floor(dt)] then
+        return DEPTH_ORIG[floor(dt)]
+    end
+    return ""
+end
+
 function M.DisplayLabel(r)
     if not r then return "原石毛料" end
+    if r.kind == "ore" then
+        return r.veinName or (r.oreType == "silver" and "原生银矿" or "原生金矿")
+    end
     if r.kind == "jade" then
         local rind = JadeData.RINDS[r.rind] or JadeData.RINDS.huangsha
-        return rind.name .. "原石"
+        local base = rind.name .. "原石"
+        local o = shortOrigin(r)
+        return o ~= "" and (o .. "·" .. base) or base
     end
-    return MATRIX_LABEL[r.matrix] or "围岩毛料"
+    local base = MATRIX_LABEL[r.matrix] or "围岩毛料"
+    local o = shortOrigin(r)
+    return o ~= "" and (o .. "·" .. base) or base
+end
+
+function M.ClueLine(r)
+    if not r then return "" end
+    M.InitRoughShape(r)
+    if r.kind == "ore" then
+        return (r.clue or "成色难辨") .. " · 纯度未知"
+    end
+    if r.kind == "jade" then
+        local feat = r.songhua and "带色花" or (r.mang and "见皮脉" or "皮壳紧实")
+        return feat .. " · 未解皮壳"
+    end
+    return (r.clue and r.clue ~= "") and r.clue or "围岩包裹原晶"
 end
 
 local function pickSprite(r)
+    if r.kind == "ore" then
+        return (r.oreType == "silver") and "Textures/Metal/ore_silver.png" or "Textures/Metal/ore_gold.png"
+    end
     local shape = r.shapeId or "s2x2"
     if shape == "s1x1" then
         return "Textures/Rough/geode_1x1.png"
@@ -140,26 +180,37 @@ end
 function M.InitRoughShape(r)
     if not r then return r end
     if not r.shapeId or not M.SHAPES[r.shapeId] then
-        -- 贴合真实矿场产出比例：近七成为圆块/小砾，辅以长条、少量崩角大料与偶见巨料
-        local seed = floor(tonumber(r.seed) or 17)
-        local h = ((seed * 2654435761) % 100 + 100) % 100
-        if h < 35 then
-            r.shapeId = "s1x1"
-        elseif h < 67 then
-            r.shapeId = "s2x2"
-        elseif h < 80 then
-            r.shapeId = "s1x2"
-        elseif h < 90 then
-            r.shapeId = "sL3"
-        elseif h < 95 then
-            r.shapeId = "s1x3"
+        if r.kind == "ore" then
+            r.shapeId = ((tonumber(r.mass) or 1) >= 3) and "s2x2" or "s1x1"
         else
-            r.shapeId = "s2x3"
+            -- 贴合真实矿场产出比例：近七成为圆块/小砾，辅以长条、少量崩角大料与偶见巨料
+            local seed = floor(tonumber(r.seed) or 17)
+            local h = ((seed * 2654435761) % 100 + 100) % 100
+            if h < 35 then
+                r.shapeId = "s1x1"
+            elseif h < 67 then
+                r.shapeId = "s2x2"
+            elseif h < 80 then
+                r.shapeId = "s1x2"
+            elseif h < 90 then
+                r.shapeId = "sL3"
+            elseif h < 95 then
+                r.shapeId = "s1x3"
+            else
+                r.shapeId = "s2x3"
+            end
         end
     end
 
     r.sprite = pickSprite(r)
     r.label = M.DisplayLabel(r)
+
+    if r.kind == "ore" then
+        if not r.clue or r.clue == "" then
+            r.clue = "成色难辨"
+        end
+        return r
+    end
 
     if not r.clue then
         if r.kind == "jade" then
@@ -253,6 +304,9 @@ M.MAX_STACK = 9
 function M.StackKey(r)
     if not r then return "" end
     M.InitRoughShape(r)
+    if r.kind == "ore" then
+        return string.format("ore:%s:%s:%s", r.oreType or "gold", r.veinId or "quartz", r.shapeId or "s1x1")
+    end
     if r.kind == "jade" then
         return string.format("jade:%s:%s:%s", r.stone or "jade", r.rind or "huangsha", r.shapeId or "s2x2")
     end

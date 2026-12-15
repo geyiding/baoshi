@@ -308,7 +308,7 @@ function M.BuildSeepGlow(parent, pos, r, rgb)
     return node, mat
 end
 
--- 1. 原生狗头金（高反射精炼自然金块）
+-- 1. 原生自然金矿（高反射精炼自然金块）
 function M.BuildGoldNugget(parent, pos, seed)
     local grp = parent:CreateChild("SpecGold")
     grp.position = pos
@@ -316,6 +316,16 @@ function M.BuildGoldNugget(parent, pos, seed)
     buildFacetedLump(grp, "GoldBody", 0.29, mat, seed, 1.15, 0.86, 0.92)
     local halo, haloMat = makeHaloSphere(grp, 0.30, { 0.98, 0.82, 0.34 })
     return { node = grp, halo = halo, haloMat = haloMat, glowRgb = { 0.98, 0.82, 0.34 } }
+end
+
+-- 1b. 原生自然银矿（冷冽镜面纯银矿簇）
+function M.BuildSilverOre(parent, pos, seed)
+    local grp = parent:CreateChild("SpecSilver")
+    grp.position = pos
+    local mat = Gfx.MatMetal({ 0.94, 0.96, 1.0 }, 0.12, { envI = 2.8 })
+    buildFacetedLump(grp, "SilverBody", 0.28, mat, seed + 17, 1.08, 0.94, 0.88)
+    local halo, haloMat = makeHaloSphere(grp, 0.30, { 0.80, 0.88, 1.0 })
+    return { node = grp, halo = halo, haloMat = haloMat, glowRgb = { 0.80, 0.88, 1.0 } }
 end
 
 -- 2. 矿工灯油补给壶（翡翠绿琉璃油瓶 + 复古黄铜盖，与狗头金鲜明区分）
@@ -864,7 +874,8 @@ function Overlay:Update(dt)
 end
 
 local SPECIAL_TAG_INFO = {
-    gold = { label = "狗头金", col = { 238, 206, 128, 255 }, w = 46 },
+    gold = { label = "自然金矿", col = { 246, 212, 118, 255 }, w = 56 },
+    silver = { label = "自然银矿", col = { 216, 232, 248, 255 }, w = 56 },
     blast = { label = "震岩爆破", col = { 255, 146, 92, 255 }, w = 56 },
     supply = { label = "+8体力", col = { 112, 224, 168, 255 }, w = 48 },
     geode = { label = "爆宝晶洞", col = { 255, 224, 136, 255 }, w = 56 },

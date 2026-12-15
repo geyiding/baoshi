@@ -11,6 +11,8 @@ uniform vec4 u_key_dir = vec4(-0.42, 0.78, -0.46, 1.5);
 uniform vec4 u_rim_dir = vec4(0.58, 0.34, 0.74, 0.85);
 // x = logMin, y = logSpan
 uniform vec2 u_env_log = vec2(-14.0, 24.0);
+// x = heatGlow (0..1 红热自发光), y = hammerRelief (0..1 古法锤纹微法线), z = polishFlash (0..1 抛光完成扫光), w = flashPhase
+uniform vec4 u_forge = vec4(0.0, 0.0, 0.0, 0.0);
 
 vec3 sample_env_strip(vec3 w, float strip_idx) {
     float az = (abs(w.x) + abs(w.z) > 1e-6) ? atan(w.x, w.z) : 0.0;
@@ -80,6 +82,15 @@ void fragment() {
 
     vec3 N = normalize(NORMAL);
     if (!FRONT_FACING) { N = -N; }
+    if (u_forge.y > 0.005) {
+        vec3 fp = VERTEX * 18.0;
+        vec3 bump = vec3(
+            sin(fp.x * 1.3 + cos(fp.y * 1.7)) + 0.5 * cos(fp.z * 2.3),
+            cos(fp.y * 1.4 + sin(fp.z * 1.9)) + 0.5 * sin(fp.x * 2.1),
+            sin(fp.z * 1.5 + cos(fp.x * 1.6)) + 0.5 * cos(fp.y * 2.4)
+        );
+        N = normalize(N + bump * clamp(u_forge.y, 0.0, 1.0) * 0.14);
+    }
     vec3 V = normalize(CAMERA_POSITION_WORLD - VERTEX);
     float ndv = max(dot(N, V), 0.001);
     vec3 R = reflect(-V, N);
@@ -151,6 +162,19 @@ void fragment() {
     float fres = pow(1.0 - ndv, 3.6);
     col += f0 * (er + vec3(0.35, 0.28, 0.16)) * fres * 0.42;
 
-    col *= lightScale;
+    col *= mix(lightScale, lightScale * 0.65, clamp(u_forge.x, 0.0, 1.0));
+    if (u_forge.x > 0.005) {
+        float heat = clamp(u_forge.x, 0.0, 1.2);
+        vec3 hc = mix(vec3(0.45, 0.04, 0.01), vec3(1.55, 0.38, 0.03), clamp(heat, 0.0, 1.0));
+        float rim = 0.36 + 0.64 * (1.0 - ndv);
+        col += hc * heat * rim;
+    }
+    if (u_forge.z > 0.005) {
+        float coord = VERTEX.x + VERTEX.y * 0.6;
+        float distBand = abs(coord - u_forge.w);
+        float band = exp(-distBand * distBand * 18.0);
+        col += vec3(3.2, 2.75, 1.85) * band * clamp(u_forge.z, 0.0, 1.5);
+        col += f0 * vec3(1.4, 1.2, 0.85) * fres * clamp(u_forge.z, 0.0, 1.0);
+    }
     ALBEDO = clamp(col, vec3(0.0), vec3(14.0));
 }

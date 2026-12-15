@@ -11,16 +11,17 @@ local Audio = require("Core/Audio")
 local M = {}
 local C = Theme.C
 
-local floor, max, min, ceil = math.floor, math.max, math.min, math.ceil
+local floor, max, min, ceil, sqrt = math.floor, math.max, math.min, math.ceil, math.sqrt
 
 local overlay = nil
-local titleLbl, capLbl, detailLbl, pageLbl
+local titleLbl, capLbl, detailLbl, clueLbl, pageLbl
 local prevBtn, nextBtn, dropBtn, openBtn
 
 local state = {
     open = false,
     page = 1,
     selIdx = 1,
+    bgDown = nil,
     gridRect = nil,
     onOpenStone = nil,
     onChanged = nil,
@@ -50,6 +51,7 @@ local function refreshUI()
     if not overlay then return end
     local list = Store.state.warehouse or {}
     local n = #list
+    local cap = Store.WarehouseCap()
     local totalPages = max(1, ceil(n / 9))
     state.page = max(1, min(totalPages, state.page or 1))
     if n == 0 then
@@ -59,16 +61,28 @@ local function refreshUI()
     end
 
     titleLbl:SetText("原石仓库")
-    capLbl:SetText(string.format("%d 块", floor(n)))
+    capLbl:SetText(string.format("%d/%d", floor(n), floor(cap)))
+    capLbl:SetStyle({ fontColor = (n >= cap) and C.danger or C.jade })
     pageLbl:SetText(string.format("%d / %d", floor(state.page), floor(totalPages)))
     prevBtn:SetDisabled(state.page <= 1)
     nextBtn:SetDisabled(state.page >= totalPages)
 
     local sel = (state.selIdx >= 1 and list[state.selIdx]) or nil
     detailLbl:SetText(itemLabel(sel))
+    if clueLbl then
+        if not sel then
+            clueLbl:SetText("")
+        elseif sel.preStripped then
+            clueLbl:SetText("已剥皮原晶 · 可直切")
+            clueLbl:SetStyle({ fontColor = C.text2 })
+        else
+            clueLbl:SetText(Pack.ClueLine(sel))
+            clueLbl:SetStyle({ fontColor = (sel.kind == "ore") and C.gold or C.text2 })
+        end
+    end
     dropBtn:SetDisabled(sel == nil)
     openBtn:SetDisabled(sel == nil)
-    openBtn:SetText((sel and sel.preStripped) and "设计切工" or "开石加工")
+    openBtn:SetText((sel and sel.kind == "ore") and "去提纯" or ((sel and sel.preStripped) and "设计切工" or "开石加工"))
 end
 
 local function drawPreStrippedCrystal(vg, cx, cy, sz, it)
@@ -113,6 +127,7 @@ local function dropSelected()
     local sel = list[state.selIdx]
     if not sel then return end
     table.remove(list, state.selIdx)
+    Store.DepositHaulToWarehouse()
     Store.MarkDirty()
     Audio.Play("drop", 0.7)
     refreshUI()
@@ -124,6 +139,7 @@ local function openSelected()
     local sel = list[state.selIdx]
     if not sel then return end
     table.remove(list, state.selIdx)
+    Store.DepositHaulToWarehouse()
     Store.MarkDirty()
     local cb = state.onOpenStone
     closeModal()
@@ -216,10 +232,18 @@ function M.EnsureBuilt()
 
     detailLbl = UI.Label {
         text = "仓库空空",
-        fontSize = 13,
+        fontSize = 12.5,
+        height = 21,
         fontFamily = Theme.Family("仓库空空", "serif"),
         fontWeight = "bold",
         fontColor = C.paper,
+        whiteSpace = "nowrap",
+    }
+    clueLbl = UI.Label {
+        text = "",
+        fontSize = 11,
+        height = 19,
+        fontColor = C.text2,
         whiteSpace = "nowrap",
     }
     dropBtn = Kit.Btn {
@@ -245,7 +269,7 @@ function M.EnsureBuilt()
         position = "absolute",
         left = 14,
         right = 14,
-        bottom = 104,
+        bottom = 110,
         height = 34,
         flexDirection = "row",
         justifyContent = "space-between",
@@ -258,17 +282,18 @@ function M.EnsureBuilt()
         position = "absolute",
         left = 104,
         right = 10,
-        bottom = 8,
-        height = 76,
+        bottom = 6,
+        height = 84,
         justifyContent = "space-between",
         pointerEvents = "box-none",
         children = {
             UI.Panel {
                 width = "100%",
-                height = 28,
+                height = 41,
                 overflow = "hidden",
                 justifyContent = "center",
-                children = { detailLbl },
+                gap = 1,
+                children = { detailLbl, clueLbl },
             },
             UI.Panel {
                 width = "100%",
@@ -291,7 +316,7 @@ function M.EnsureBuilt()
             Kit.Canvas {
                 onDraw = function(vg, _, _, w, h)
                     local list = Store.state.warehouse or {}
-                    local dockH = 92
+                    local dockH = 100
                     local gapY = 10
                     local gridBoxH = h - dockH - gapY
                     local dockY = gridBoxH + gapY
@@ -380,6 +405,19 @@ function M.EnsureBuilt()
         },
     }
 
+    local backdrop = Kit.Canvas {
+        onDown = function(x, y)
+            state.bgDown = { x = x, y = y }
+        end,
+        onUp = function(x, y)
+            local bd = state.bgDown
+            state.bgDown = nil
+            if bd and sqrt((x - bd.x) ^ 2 + (y - bd.y) ^ 2) <= 16 then
+                closeModal()
+            end
+        end,
+    }
+
     overlay = UI.Panel {
         id = "warehouseOverlay",
         position = "absolute",
@@ -394,10 +432,12 @@ function M.EnsureBuilt()
         zIndex = 80,
         pointerEvents = "auto",
         children = {
+            backdrop,
             UI.Panel {
                 width = "94%",
                 maxWidth = 410,
                 gap = 8,
+                pointerEvents = "auto",
                 children = { headerBar, mainBody },
             },
         },

@@ -2,6 +2,7 @@
 local Config = require("Config")
 local Gfx = require("Core/Gfx")
 local Cuts = require("Data/Cuts")
+local Poly = require("Gem/Poly")
 local Gem = require("Gem/Gem")
 local Jewelry = require("Metal/Jewelry")
 local JadeData = require("Data/JadeData")
@@ -10,6 +11,8 @@ local CarveMesh = require("Jade/CarveMesh")
 local CarveData = require("Data/CarveData")
 local Multi = require("Metal/Multi")
 local MultiData = require("Data/MultiData")
+local PureMetal = require("Metal/PureMetal")
+local MetalData = require("Data/MetalData")
 local Judge = require("Core/Judge")
 local Species = require("Data/Species")
 
@@ -177,12 +180,72 @@ local function buildGoldCabochonRing(parent, opts)
     return n, mat
 end
 
+local cutCache = {}
+local function girdleFrame(planes)
+    local poly = Poly.BuildPolytope(planes)
+    local sumY, cnt = 0, 0
+    for _, f in ipairs(poly.faces) do
+        if planes[f.pid].tier == "girdle" then
+            for _, v in ipairs(f.verts) do sumY = sumY + v.y; cnt = cnt + 1 end
+        end
+    end
+    if cnt == 0 then
+        for _, v in ipairs(Poly.VerticesOf(poly)) do sumY = sumY + v.y; cnt = cnt + 1 end
+    end
+    local gy = cnt > 0 and (sumY / cnt) or 0
+    return Poly.TransformPlanes(planes, Poly.Mat4Translation(0, -gy, 0))
+end
+
+local function getCutInfo(cutKey)
+    cutKey = cutKey or "round"
+    local c = cutCache[cutKey]
+    if c then return c.planes, c.vol end
+    local cutDef = Cuts.CUTS[cutKey] or Cuts.CUTS.round
+    local normCut = Cuts.NormalizeCut(cutDef.make())
+    local planes = girdleFrame(normCut.planes)
+    local vol = Poly.VolumeOf(Poly.BuildPolytope(planes))
+    cutCache[cutKey] = { planes = planes, vol = vol }
+    return planes, vol
+end
+
+local function resolveGemScaleMM(data, unitVol)
+    local mm = tonumber(data and data.mmPerUnit)
+    if not mm or mm <= 0 then
+        local ct = tonumber(data and data.carat) or 1.2
+        local sp = Species.SPECIES[(data and data.species) or "sapphire"]
+        local density = (sp and sp.density) or 3.5
+        local v = (unitVol and unitVol > 1e-4) and unitVol or 1.48
+        mm = ((ct * 200.0) / (v * density)) ^ (1.0 / 3.0)
+    end
+    return math.max(1.70, math.min(5.25, mm))
+end
+
+function M.ResolveGemScaleMM(data)
+    local cutKey = (data and data.cut) or "round"
+    local _, unitVol = getCutInfo(cutKey)
+    return resolveGemScaleMM(data, unitVol)
+end
+
 function M.Build(parent, data, opts)
     opts = opts or {}
     local holder = (parent or Gfx.scene):CreateChild("PieceHolder")
     local h = { node = holder }
 
-    if data.kind == "multi" then
+    if data.kind == "metal" then
+        local pm = PureMetal.CreatePiece(holder, data, {
+            envI = opts.envI or 1.95,
+            cabinet = opts.cabinet or 0.0,
+            light = opts.light or 1.0,
+        })
+        if data.product == "bangle" then
+            pm.node.rotation = Quaternion(-42, 0, 0)
+            pm.node.position = Vector3(0, 0.06, 0)
+        else
+            pm.node.rotation = Quaternion(-12, 0, 0)
+            pm.node.position = Vector3(0, 0.06, 0)
+        end
+        h.pm = pm
+    elseif data.kind == "multi" then
         -- 多石手串 / 颈链 / 网球手链：斜立展示，一圈配石全部压好珠
         local styleKey = data.product or "tennis"
         local lay = Multi.StyleLayout(styleKey)
@@ -255,11 +318,10 @@ function M.Build(parent, data, opts)
         end
     else
         local cutKey = data.cut or "round"
-        local cutDef = Cuts.CUTS[cutKey] or Cuts.CUTS.round
-        local planes = Cuts.NormalizeCut(cutDef.make()).planes
+        local planes, unitVol = getCutInfo(cutKey)
         local mount = data.mount or data.kind or "ring"
         if mount == "gem" then mount = "ring" end
-        local smm = (mount == "ring") and 1.85 or 1.35
+        local smm = resolveGemScaleMM(data, unitVol)
         if mount == "ring" or mount == "pendant" or mount == "earrings" or mount == "brooch" then
             local haloLay = (type(data.halo) == "table") and Multi.HaloLayout(planes, smm, data.halo.double == true) or nil
             local jw = Jewelry.Create(holder, {
@@ -331,7 +393,8 @@ function M.Build(parent, data, opts)
             })
             if data.rare == "galaxy" or data.unique then gem:SetGalaxy(data.seed or 101, 1.0) end
             gem:SetMaxBounces(opts.bounces or 4)
-            gem.node.scale = Vector3(1.1, 1.1, 1.1)
+            local looseSc = math.max(0.65, math.min(1.55, smm / 3.4))
+            gem.node.scale = Vector3(looseSc, looseSc, looseSc)
             h.gem = gem
         end
     end
@@ -340,11 +403,13 @@ function M.Build(parent, data, opts)
         if self.gem then self.gem:Update(cam) end
         if self.pave then self.pave:Update(cam) end
         if self.jp then self.jp:Update(cam) end
+        if self.pm then self.pm:Update(cam) end
     end
 
     function h:SetLight(v)
         if self.gem then self.gem:SetLight(v) end
         if self.jp then self.jp:SetLight(v) end
+        if self.pm and self.pm.SetLight then self.pm:SetLight(v) end
         if self.pave then self.pave:SetLight(v) end
         if self.jw and self.jw.SetLight then self.jw:SetLight(v) end
         if self.metalMat then
@@ -364,6 +429,7 @@ function M.Build(parent, data, opts)
         if self.pave then self.pave:Destroy(); self.pave = nil end
         if self.jw then self.jw:Destroy(); self.jw = nil end
         if self.jp then self.jp:Destroy(); self.jp = nil end
+        if self.pm then self.pm:Destroy(); self.pm = nil end
         if self.node then self.node:Remove(); self.node = nil end
     end
 
@@ -386,6 +452,29 @@ end
 
 function M.CertInfo(data, outcome)
     if not data then return nil end
+    if data.kind == "metal" then
+        local out = outcome or MetalData.JudgeMetal(data)
+        local g = Judge.GRADES[data.grade or out.grade or 2] or Judge.GRADES[2]
+        local md = MetalData.IngotDef(data.metal)
+        local pd = MetalData.ProductDef(data.product)
+        local inlayName = (data.inlay and data.inlay ~= "none" and MetalData.INLAY_NAMES[data.inlay]) or ((md.short == "银锭" and "足银素工") or (md.short == "玫金锭" and "玫瑰金素工") or (md.short == "铂锭" and "铂金素工") or "纯金素工")
+        return {
+            title = data.name or MetalData.MetalPieceName(data.metal, data.product, data.inlay),
+            seal = (data.unique or out.unique) and "孤" or g.seal,
+            gradeName = g.name,
+            unique = data.unique or out.unique or false,
+            originName = data.originName,
+            costPaid = data.costPaid,
+            price = floor(data.price or out.value or 0),
+            quote = out.text or "器型端庄，宝光内敛。",
+            facts = {
+                { "成色", data.purity or md.purity },
+                { "克重", string.format("%.1f克", tonumber(data.grams) or pd.grams) },
+                { "工艺", data.craftWord or out.craftWord or "古法锤揲" },
+                { "镶饰", inlayName },
+            },
+        }
+    end
     if data.kind == "multi" then
         local seats, n = MultiData.DecodeSeats(data.seats)
         local mf, ev = meleeFact(seats, n)

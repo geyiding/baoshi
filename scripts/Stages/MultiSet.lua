@@ -12,6 +12,7 @@ local Task = require("Core/Task")
 local Gfx = require("Core/Gfx")
 local Fx = require("Core/Fx")
 local Species = require("Data/Species")
+local MetalData = require("Data/MetalData")
 local Judge = require("Core/Judge")
 local MultiData = require("Data/MultiData")
 local Multi = require("Metal/Multi")
@@ -114,7 +115,10 @@ refreshUI = function()
     end
     for _, m in ipairs(METALS) do
         local b = metalBtns[m[1]]
-        if b then b:SetStyle({ borderColor = (S.metal == m[1]) and C.gold or C.line2 }) end
+        if b then
+            b:SetText(string.format("%s(%d)", m[2], Store.IngotCount(m[1])))
+            b:SetStyle({ borderColor = (S.metal == m[1]) and C.gold or C.line2 })
+        end
     end
     for _, ac in ipairs(ACC_CHIPS) do
         local b = accBtns[ac.key]
@@ -142,14 +146,25 @@ refreshUI = function()
     local filled, n = S.pave:FilledCount(), S.pave.n
     local ev = S.ctl:Evaluate()
     S.ev = ev
+    local ownIng = Store.IngotCount(S.metal)
+    local missingIng = max(0, 2 - ownIng)
+    local urgentPay = missingIng * MetalData.UrgentPrice(S.metal)
     if S.phase == "choose" then
         local accDef = MultiData.AccessoryDef(S.accessory)
         local accNote = accDef and (" · 已搭" .. accDef.short) or ""
         S.hint = string.format("%s · %d 节 · %.1f mm%s", stDef.name, n, stDef.stoneMM, accNote)
-        S.sub = string.format("金料 %d金 · 压珠时扣", metalCost(S.metal, S.style))
+        S.sub = ownIng >= 2
+            and string.format("耗2锭 · 现有%d锭", ownIng)
+            or string.format("耗2锭(缺%d) · 急购%d金", missingIng, urgentPay)
     elseif S.phase == "pave" then
         paveBtn:SetDisabled(filled < n)
-        paveBtn:SetText(string.format("压珠固石 (金料%d)", metalCost(S.metal, S.style)))
+        if missingIng == 0 then
+            paveBtn:SetText("压珠(耗2锭)")
+        elseif ownIng == 1 then
+            paveBtn:SetText(string.format("压珠(1锭+%d)", MetalData.UrgentPrice(S.metal)))
+        else
+            paveBtn:SetText(string.format("急购(%d金)", urgentPay))
+        end
         S.hint = string.format("已镶 %d / %d · %s", filled, n, ev.word)
     elseif S.phase == "bead" then
         S.hint = string.format("沿环来回划 · 起珠压牢 %d / %d", S.ctl:BeadCount(), n)
@@ -168,7 +183,7 @@ local function setPhase(ph)
         paveBtn:SetText("压珠中…")
         paveBtn:SetDisabled(true)
     elseif ph == "pave" then
-        paveBtn:SetText(string.format("压珠固石 (金料%d)", metalCost(S.metal, S.style)))
+        refreshUI()
     end
     refreshUI()
 end
@@ -394,13 +409,21 @@ function M.Build()
         flexGrow = 1,
         onClick = function()
             if not S or S.phase ~= "pave" then return end
-            local cost = metalCost(S.metal, S.style)
-            if (Store.state.money or 0) < cost then
-                Kit.ShowToast(string.format("金料要 %d 金，钱不够", cost), true)
+            local ownIng = Store.IngotCount(S.metal)
+            local missingIng = max(0, 2 - ownIng)
+            local cost = missingIng * MetalData.UrgentPrice(S.metal)
+            if cost > 0 and (Store.state.money or 0) < cost then
+                Kit.ShowToast(string.format("缺%d锭需 %d 金急购", missingIng, cost), true)
                 return
             end
             if not S.ctl:BeginBead() then return end
-            Economy.SpendMoney(cost, "微镶金料")
+            if ownIng > 0 then
+                Store.ConsumeIngot(S.metal, min(ownIng, 2))
+            end
+            if cost > 0 then
+                Economy.SpendMoney(cost, "微镶急购金锭")
+                Kit.ShowToast("缺锭已市价急购", true)
+            end
             S.paid = cost
             Audio.Play("coin")
             Audio.Play("prong")
