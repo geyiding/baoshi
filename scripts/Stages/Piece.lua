@@ -567,7 +567,7 @@ function M.CertInfo(data, outcome)
             crackSevere = data.crackSevere,
             tierErr = data.tierErr,
             polish = data.polish or 0.95,
-            carat = data.carat or 1.2,
+            carat = data.carat or data.ct or 1.2,
             cut = data.cut or "round",
             kind = data.mount or "ring",
             metal = data.metal or "gold",
@@ -591,7 +591,7 @@ function M.CertInfo(data, outcome)
                 quote = string.format("%s居中，%s颗配石围成光环，%s。", sp and sp.name or "主石", cnCount(n), data.halo.pairWord or data.halo.word or "一色满镶"),
                 facts = {
                     { "色彩", w.color or "鲜明" },
-                    { "重量", string.format("%.2fct", data.carat or 1.2) },
+                    { "重量", string.format("%.2fct", data.carat or data.ct or 1.2) },
                     { "配石", mf },
                     { "镶工", data.halo.craftWord or "细镶" },
                 },
@@ -610,7 +610,7 @@ function M.CertInfo(data, outcome)
             facts = {
                 { "色彩", w.color or "鲜明" },
                 { "净度", w.clarity or "VVS" },
-                { "重量", string.format("%.2fct", data.carat or 1.2) },
+                { "重量", string.format("%.2fct", data.carat or data.ct or 1.2) },
                 { "切抛", (w.cut or "很好") .. "/" .. (w.polish or "很好") },
             },
         }

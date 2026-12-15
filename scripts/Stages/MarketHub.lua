@@ -3,6 +3,9 @@ local UI = require("urhox-libs/UI")
 local Theme = require("Gui/Theme")
 local Draw = require("Gui/Draw")
 local Kit = require("Gui/Kit")
+local PieceIcon2D = require("Gui/PieceIcon2D")
+local PieceDetailModal = require("Gui/PieceDetailModal")
+local CertData = require("Data/CertData")
 local Store = require("Core/Store")
 local Economy = require("Core/Economy")
 local Config = require("Config")
@@ -41,6 +44,20 @@ local STALLS = {
         onOpen = function() App.Goto("refinery", {}) end,
     },
     {
+        id = "cert_agency",
+        title = "鉴证中心",
+        sub = "权威出证 · 验真定级",
+        icon = "Textures/UI/cert_stall_icon.png",
+        badge = function()
+            local cnt = 0
+            for _, p in ipairs(Store.state.pieces or {}) do
+                if not p.master and type(p.cert) ~= "table" then cnt = cnt + 1 end
+            end
+            return cnt > 0 and (tostring(cnt) .. "未证") or nil
+        end,
+        view = "cert_agency",
+    },
+    {
         id = "metal_shop",
         title = "金银料行",
         sub = "直购成品金银锭",
@@ -74,11 +91,21 @@ local STALLS = {
 local S = nil
 ---@type table|nil
 local page, hubGrid, subContainer, backHubBtn, pageNavRow, pageLbl, prevBtn, nextBtn, oreRowPanel
+local certNavRow, certPageLbl, certPrevBtn, certNextBtn, certEmptyLbl
 local stallCards = {}
 local metalRows, oreSellBtns = {}, {}
 local roughRows = {}
 local meleeRows = {}
 local moldRows = {}
+local certRows = {}
+
+local function certList()
+    local out = {}
+    for _, p in ipairs(Store.state.pieces or {}) do
+        if not p.master then out[#out + 1] = p end
+    end
+    return out
+end
 
 local refreshAll
 
@@ -143,10 +170,16 @@ refreshAll = function()
         for i = 1, 4 do if roughRows[i] then roughRows[i].root:SetVisible(false) end end
         for i = 1, 6 do if meleeRows[i] then meleeRows[i].root:SetVisible(false) end end
         for i = 1, 4 do if moldRows[i] then moldRows[i].root:SetVisible(false) end end
+        for i = 1, 4 do if certRows[i] then certRows[i].root:SetVisible(false) end end
+        if certNavRow then certNavRow:SetVisible(false) end
+        if certEmptyLbl then certEmptyLbl:SetVisible(false) end
     elseif S.view == "rough_market" then
         for i = 1, 4 do if metalRows[i] then metalRows[i].root:SetVisible(false) end end
         for i = 1, 6 do if meleeRows[i] then meleeRows[i].root:SetVisible(false) end end
         for i = 1, 4 do if moldRows[i] then moldRows[i].root:SetVisible(false) end end
+        for i = 1, 4 do if certRows[i] then certRows[i].root:SetVisible(false) end end
+        if certNavRow then certNavRow:SetVisible(false) end
+        if certEmptyLbl then certEmptyLbl:SetVisible(false) end
         local mkt = Store.state.market or {}
         for i = 1, 3 do
             local row = roughRows[i]
@@ -177,6 +210,9 @@ refreshAll = function()
         for i = 1, 4 do if metalRows[i] then metalRows[i].root:SetVisible(false) end end
         for i = 1, 3 do if roughRows[i] then roughRows[i].root:SetVisible(false) end end
         for i = 1, 4 do if moldRows[i] then moldRows[i].root:SetVisible(false) end end
+        for i = 1, 4 do if certRows[i] then certRows[i].root:SetVisible(false) end end
+        if certNavRow then certNavRow:SetVisible(false) end
+        if certEmptyLbl then certEmptyLbl:SetVisible(false) end
         local meleeList = MultiData.ORDER or { "diamond", "ruby", "sapphire", "emerald", "amethyst", "aquamarine" }
         for i = 1, 6 do
             local row = meleeRows[i]
@@ -200,6 +236,9 @@ refreshAll = function()
         for i = 1, 4 do if metalRows[i] then metalRows[i].root:SetVisible(false) end end
         for i = 1, 3 do if roughRows[i] then roughRows[i].root:SetVisible(false) end end
         for i = 1, 6 do if meleeRows[i] then meleeRows[i].root:SetVisible(false) end end
+        for i = 1, 4 do if certRows[i] then certRows[i].root:SetVisible(false) end end
+        if certNavRow then certNavRow:SetVisible(false) end
+        if certEmptyLbl then certEmptyLbl:SetVisible(false) end
         for i, mid in ipairs(MetalData.MOLD_ORDER) do
             local row = moldRows[i]
             local mld = MetalData.MoldDef(mid)
@@ -216,6 +255,73 @@ refreshAll = function()
                     row.btn:SetDisabled((Store.state.money or 0) < (mld.price or 0))
                 end
                 row.root:SetVisible(true)
+            end
+        end
+    elseif S.view == "cert_agency" then
+        for i = 1, 4 do if metalRows[i] then metalRows[i].root:SetVisible(false) end end
+        for i = 1, 3 do if roughRows[i] then roughRows[i].root:SetVisible(false) end end
+        for i = 1, 6 do if meleeRows[i] then meleeRows[i].root:SetVisible(false) end end
+        for i = 1, 4 do if moldRows[i] then moldRows[i].root:SetVisible(false) end end
+
+        local list = certList()
+        local totalP = max(1, ceil(#list / 4))
+        S.certPage = max(1, min(totalP, S.certPage or 1))
+        if certEmptyLbl then certEmptyLbl:SetVisible(#list == 0) end
+        if certNavRow then certNavRow:SetVisible(#list > 4) end
+        if certPageLbl then certPageLbl:SetText(string.format("%d / %d 页", S.certPage, totalP)) end
+        if certPrevBtn then certPrevBtn:SetDisabled(S.certPage <= 1) end
+        if certNextBtn then certNextBtn:SetDisabled(S.certPage >= totalP) end
+
+        local startIdx = (S.certPage - 1) * 4
+        local money = floor(Store.state.money or 0)
+        for i = 1, 4 do
+            local row = certRows[i]
+            local p = list[startIdx + i]
+            if row then
+                row.piece = p
+                if p then
+                    local cert = type(p.cert) == "table" and p.cert or nil
+                    local stdFee = CertData.Fee(p, "std")
+                    local orgFee = CertData.Fee(p, "origin")
+                    local canOrg = CertData.CanIssueOrigin(p)
+                    row.title:SetText(p.name or "展柜藏品")
+                    if not cert then
+                        row.sub:SetText(canOrg and string.format("常规%d金 · 大证%d金", stdFee, orgFee) or string.format("常规鉴证需 %d 金", stdFee))
+                        row.btnStd:SetText("常规")
+                        row.btnStd:SetDisabled(money < stdFee)
+                        row.btnStd:SetVisible(true)
+                        row.btnOrg:SetText("大证")
+                        row.btnOrg:SetDisabled(money < orgFee)
+                        row.btnOrg:SetVisible(canOrg)
+                        row.btnView:SetVisible(false)
+                    elseif cert.authentic == false then
+                        row.sub:SetText(string.format("非天然 · %s", cert.conclusion or "处理货"))
+                        row.btnStd:SetVisible(false)
+                        row.btnOrg:SetVisible(false)
+                        row.btnView:SetText("看报告")
+                        row.btnView:SetVisualState("cinnabar", C.paper, 1.0)
+                        row.btnView:SetVisible(true)
+                    elseif cert.tier == "std" and canOrg then
+                        row.sub:SetText(string.format("已出常规证 · 补%d金升大证", orgFee))
+                        row.btnStd:SetVisible(false)
+                        row.btnOrg:SetText("升大证")
+                        row.btnOrg:SetDisabled(money < orgFee)
+                        row.btnOrg:SetVisible(true)
+                        row.btnView:SetText("看证")
+                        row.btnView:SetVisualState("ink", { 228, 222, 208, 255 }, 1.0)
+                        row.btnView:SetVisible(true)
+                    else
+                        row.sub:SetText(string.format("%s · %s", cert.code or "", cert.badge or "天然"))
+                        row.btnStd:SetVisible(false)
+                        row.btnOrg:SetVisible(false)
+                        row.btnView:SetText("看证书")
+                        row.btnView:SetVisualState("gold", { 24, 28, 24, 255 }, 1.0)
+                        row.btnView:SetVisible(true)
+                    end
+                    row.root:SetVisible(true)
+                else
+                    row.root:SetVisible(false)
+                end
             end
         end
     end
@@ -494,6 +600,89 @@ function M.Build()
         subChildren[#subChildren + 1] = row.root
     end
 
+    certEmptyLbl = UI.Label {
+        text = "展柜暂无可送检藏品",
+        width = "100%",
+        height = 120,
+        fontSize = 13,
+        fontColor = C.text2,
+        textAlign = "center",
+        visible = false,
+    }
+    subChildren[#subChildren + 1] = certEmptyLbl
+
+    certRows = {}
+    for i = 1, 4 do
+        local row = { piece = nil }
+        local tapPos = nil
+        local t = UI.Label { text = "藏品", fontSize = 13.5, fontFamily = "serif", fontWeight = "bold", fontColor = C.paper, whiteSpace = "nowrap" }
+        local sub = UI.Label { text = "待检", fontSize = 11, fontColor = C.text2, whiteSpace = "nowrap", maxLines = 1 }
+        local ico = Kit.Canvas {
+            position = "relative", width = 48, height = 48, flexShrink = 0, pointerEvents = "auto",
+            onDraw = function(vg, _, _, cw, ch)
+                if not row.piece then return end
+                PieceIcon2D.Draw(vg, row.piece, cw * 0.5, ch * 0.5, 44, 44)
+            end,
+            onDown = function(x, y) tapPos = { x = x, y = y } end,
+            onUp = function(x, y)
+                local tp = tapPos; tapPos = nil
+                if not tp or not row.piece or sqrt((x - tp.x) ^ 2 + (y - tp.y) ^ 2) > 16 then return end
+                Audio.Play("click")
+                PieceDetailModal.Open(row.piece, {})
+            end,
+        }
+        local function issueTier(tier)
+            if not row.piece then return end
+            local ok, res, fee = Economy.IssueCertificate(row.piece, tier)
+            if not ok then
+                Kit.ShowToast(tostring(res), true)
+                return
+            end
+            Audio.Play("stamp")
+            Audio.Play("sparkle")
+            refreshAll()
+            Kit.ShowToast(res.authentic and string.format("出证！-%d金", fee) or "检出非天然处理", not res.authentic)
+            PieceDetailModal.Open(row.piece, {})
+        end
+        local bStd = Kit.Btn {
+            text = "常规", variant = "jade", width = 54, height = 36, paddingHorizontal = 2, fontSize = 11.5,
+            onClick = function() issueTier("std") end,
+        }
+        local bOrg = Kit.Btn {
+            text = "大证", variant = "gold", width = 62, height = 36, paddingHorizontal = 2, fontSize = 11.5,
+            onClick = function() issueTier("origin") end,
+        }
+        local bView = Kit.Btn {
+            text = "看证", variant = "secondary", width = 62, height = 36, paddingHorizontal = 2, fontSize = 11.5, visible = false,
+            onClick = function()
+                if not row.piece then return end
+                Audio.Play("click")
+                PieceDetailModal.Open(row.piece, {})
+            end,
+        }
+        row.title, row.sub, row.btnStd, row.btnOrg, row.btnView = t, sub, bStd, bOrg, bView
+        row.root = Kit.SkinPanel {
+            skin = "card", width = "100%", height = 70, padding = 8, visible = false,
+            flexDirection = "row", alignItems = "center", gap = 6,
+            children = {
+                ico,
+                UI.Panel { flexGrow = 1, flexShrink = 1, gap = 2, children = { t, sub } },
+                UI.Panel { flexDirection = "row", gap = 4, flexShrink = 0, children = { bStd, bOrg, bView } },
+            },
+        }
+        certRows[i] = row
+        subChildren[#subChildren + 1] = row.root
+    end
+
+    certPrevBtn = Kit.Btn { text = "上页", variant = "secondary", width = 76, height = 34, fontSize = 12, onClick = function() if S then S.certPage = max(1, (S.certPage or 1) - 1); refreshAll() end end }
+    certPageLbl = UI.Label { text = "1 / 1 页", fontSize = 12, fontColor = C.text2, whiteSpace = "nowrap" }
+    certNextBtn = Kit.Btn { text = "下页", variant = "secondary", width = 76, height = 34, fontSize = 12, onClick = function() if S then S.certPage = (S.certPage or 1) + 1; refreshAll() end end }
+    certNavRow = UI.Panel {
+        width = "100%", flexDirection = "row", justifyContent = "space-between", alignItems = "center", visible = false,
+        children = { certPrevBtn, certPageLbl, certNextBtn },
+    }
+    subChildren[#subChildren + 1] = certNavRow
+
     subContainer = UI.Panel {
         position = "absolute",
         left = 14,
@@ -535,6 +724,7 @@ function M.Build()
 
             local titleMap = {
                 hub = "宝匠坊市 · 择市交易",
+                cert_agency = "鉴证中心 · 权威出证",
                 metal_shop = "金银料行 · 购金银锭",
                 rough_market = "毛料早市 · 每日三石",
                 melee_shop = "配石辅料 · 碎钻宝石",
@@ -544,11 +734,17 @@ function M.Build()
             local px = floor((w - pw) * 0.5)
             Draw.PlaqueBox(vg, px, 56, pw, 54, 10)
             Draw.TextFit(vg, w * 0.5, 73, titleMap[S.view or "hub"] or "宝匠坊市", pw - 20, 13.5, C.gold, "c", "m", "serif", "bold")
+            local subHdr
+            if S.view == "cert_agency" then
+                subHdr = "常规鉴证定级 · 珍品大证认产地"
+            else
+                subHdr = string.format("金矿:%d 银矿:%d | 银:%d 金:%d 玫:%d 铂:%d",
+                    Store.OreCount("gold"), Store.OreCount("silver"),
+                    Store.IngotCount("silver"), Store.IngotCount("gold"), Store.IngotCount("rose"), Store.IngotCount("platinum"))
+            end
             Draw.TextFit(
                 vg, w * 0.5, 95,
-                string.format("金矿:%d 银矿:%d | 银:%d 金:%d 玫:%d 铂:%d",
-                    Store.OreCount("gold"), Store.OreCount("silver"),
-                    Store.IngotCount("silver"), Store.IngotCount("gold"), Store.IngotCount("rose"), Store.IngotCount("platinum")),
+                subHdr,
                 pw - 18, 10.5, C.text2, "c", "m", "sans", "bold"
             )
         end,
@@ -571,9 +767,19 @@ function M.Enter(data)
     Economy.EnsureDaily()
     Gfx.Set3DActive(false)
     Gfx.SetBgColor(0.022, 0.020, 0.018)
+    local certPage = 1
+    if data.pieceId then
+        for idx, p in ipairs(certList()) do
+            if p.id == data.pieceId then
+                certPage = ceil(idx / 4)
+                break
+            end
+        end
+    end
     S = {
         view = data.view or "hub",
         hubPage = 1,
+        certPage = certPage,
     }
     refreshAll()
 end

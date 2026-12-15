@@ -174,7 +174,7 @@ function M.Build()
         onClick = openWarehouseBench,
     }
     local forgeBtn = Kit.Btn {
-        text = "熔炼",
+        text = "打金",
         variant = "primary",
         flexGrow = 1,
         flexBasis = 0,

@@ -6,6 +6,7 @@ local Kit = require("Gui/Kit")
 local Modals = require("Gui/Modals")
 local Backpack = require("Gui/Backpack")
 local Warehouse = require("Gui/Warehouse")
+local PieceDetailModal = require("Gui/PieceDetailModal")
 local MinePreload = require("Stages/MinePreload")
 local DevConsole = require("Gui/DevConsole")
 local App = require("App")
@@ -151,6 +152,7 @@ function Start()
 
     pages[#pages + 1] = Backpack.EnsureBuilt()
     pages[#pages + 1] = Warehouse.EnsureBuilt()
+    pages[#pages + 1] = PieceDetailModal.EnsureBuilt()
 
     local devList = DevConsole.Build()
     for _, d in ipairs(devList) do
@@ -188,7 +190,7 @@ function Start()
     SubscribeToEvent("KeyDown", "HandleKeyDown")
 
     local bootStage, bootData = parseBootStage()
-    _G.GameRuntime = { App = App, Task = Task, Kit = Kit, MinePreload = MinePreload, UI = UI, Store = Store, Backpack = Backpack, Warehouse = Warehouse, Require = require }
+    _G.GameRuntime = { App = App, Task = Task, Kit = Kit, MinePreload = MinePreload, UI = UI, Store = Store, Backpack = Backpack, Warehouse = Warehouse, PieceDetailModal = PieceDetailModal, Require = require }
     App.Goto(bootStage, bootData, true)
     print("=== 《宝匠：从矿工到珠宝大师》启动 -> " .. bootStage .. " ===")
 end

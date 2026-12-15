@@ -3,6 +3,8 @@ local UI = require("urhox-libs/UI")
 local Theme = require("Gui/Theme")
 local Draw = require("Gui/Draw")
 local Kit = require("Gui/Kit")
+local PieceDetailModal = require("Gui/PieceDetailModal")
+local CertData = require("Data/CertData")
 local Store = require("Core/Store")
 local Economy = require("Core/Economy")
 local Config = require("Config")
@@ -87,11 +89,20 @@ local function refreshButtons()
     specBtn:SetText(hasSpec and "光谱仪" or string.format("光谱%d", Config.LAB_TOOLS.spec.price))
     specBtn:SetStyle({ borderColor = S.tool == "spec" and C.gold or C.line2 })
 
-    local sent = (Store.state.lab and Store.state.lab.sentDay == (Store.state.day or 1)) and (Store.state.lab.sentToday or 0) or 0
-    sendBtn:SetText(string.format("外检%d金", Economy.LabSendFee(S.piece)))
-    sendBtn:SetDisabled(sent >= 2)
-
     local fromCab = S.fromCabinet == true
+    if fromCab then
+        if S.piece and type(S.piece.cert) == "table" then
+            sendBtn:SetText("看证书")
+            sendBtn:SetDisabled(false)
+        else
+            sendBtn:SetText(string.format("出证%d", CertData.Fee(S.piece, "std")))
+            sendBtn:SetDisabled(false)
+        end
+    else
+        local sent = (Store.state.lab and Store.state.lab.sentDay == (Store.state.day or 1)) and (Store.state.lab.sentToday or 0) or 0
+        sendBtn:SetText(string.format("外检%d金", Economy.LabSendFee(S.piece)))
+        sendBtn:SetDisabled(sent >= 2)
+    end
     buyBtn:SetVisible(not fromCab)
     haggleBtn:SetVisible(not fromCab)
     refuseBtn:SetVisible(not fromCab)
@@ -275,7 +286,11 @@ function M.Build()
         paddingHorizontal = 2,
         onClick = function()
             if not S or not S.piece then return end
-            local ok, res = Economy.SendToLab(S.piece)
+            if S.fromCabinet and type(S.piece.cert) == "table" then
+                PieceDetailModal.Open(S.piece, {})
+                return
+            end
+            local ok, res, cert = Economy.SendToLab(S.piece, S.fromCabinet == true)
             if not ok then
                 Kit.ShowToast(tostring(res), true)
                 return
@@ -289,6 +304,10 @@ function M.Build()
             Kit.RefreshChrome()
             applyEnvironment()
             refreshButtons()
+            if S.fromCabinet and cert then
+                Kit.ShowToast(cert.authentic and "已出具权威证书" or "检出非天然处理", not cert.authentic)
+                PieceDetailModal.Open(S.piece, {})
+            end
         end,
     }
     local toolRow = UI.Panel {

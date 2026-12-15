@@ -155,6 +155,9 @@ local function freshState()
         ledger = {},
         buyers = {},
         buyersDay = 0,
+        parlorDay = 0,
+        parlorQueue = {},
+        parlorTotal = 0,
         market = {},
         auction = {},
         pubAuction = nil,
@@ -261,10 +264,17 @@ local function normalizeState(d)
         if type(ord) == "table" then
             if ord.due == nil then
                 ord.due = st.day + 7
-                ord.createdDay = st.day
+                ord.createdDay = ord.createdDay or st.day
             elseif ord.createdDay == nil then
                 ord.createdDay = math.max(1, math.floor(ord.due) - 7)
             end
+            if ord.accepted == nil then
+                ord.accepted = true
+            end
+            ord.urgency = ord.urgency or "normal"
+            ord.urgencyLabel = ord.urgencyLabel or "常规"
+            ord.penalty = math.max(0, math.floor(tonumber(ord.penalty) or 0))
+            ord.famePenalty = math.max(0, math.floor(tonumber(ord.famePenalty) or 2))
         end
     end
     st.ordersDay = math.max(0, math.floor(tonumber(d.ordersDay) or 0))
@@ -279,6 +289,9 @@ local function normalizeState(d)
     end
     st.buyers = type(d.buyers) == "table" and d.buyers or {}
     st.buyersDay = math.max(0, math.floor(tonumber(d.buyersDay) or 0))
+    st.parlorDay = math.max(0, math.floor(tonumber(d.parlorDay) or 0))
+    st.parlorQueue = type(d.parlorQueue) == "table" and d.parlorQueue or {}
+    st.parlorTotal = math.max(#st.parlorQueue, math.floor(tonumber(d.parlorTotal) or 0))
     st.market = type(d.market) == "table" and d.market or {}
     st.auction = type(d.auction) == "table" and d.auction or {}
     st.pubAuction = type(d.pubAuction) == "table" and d.pubAuction or nil
@@ -534,6 +547,9 @@ local function packCloudData()
         lab = st.lab,
         buyers = st.buyers,
         buyersDay = st.buyersDay,
+        parlorDay = st.parlorDay,
+        parlorQueue = st.parlorQueue,
+        parlorTotal = st.parlorTotal,
         market = st.market,
         auction = st.auction,
         pubAuction = st.pubAuction,
@@ -700,6 +716,9 @@ function M.FetchCloud(cb)
                             lab = cProg and cProg.lab,
                             buyers = cProg and cProg.buyers,
                             buyersDay = cProg and cProg.buyersDay,
+                            parlorDay = cProg and cProg.parlorDay,
+                            parlorQueue = cProg and cProg.parlorQueue,
+                            parlorTotal = cProg and cProg.parlorTotal,
                             market = cProg and cProg.market,
                             auction = cProg and cProg.auction,
                             pubAuction = cProg and cProg.pubAuction,

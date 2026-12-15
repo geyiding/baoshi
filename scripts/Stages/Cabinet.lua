@@ -4,6 +4,8 @@ local Theme = require("Gui/Theme")
 local Draw = require("Gui/Draw")
 local Kit = require("Gui/Kit")
 local PieceIcon2D = require("Gui/PieceIcon2D")
+local PieceDetailModal = require("Gui/PieceDetailModal")
+local CertData = require("Data/CertData")
 local Store = require("Core/Store")
 local Economy = require("Core/Economy")
 local Audio = require("Core/Audio")
@@ -24,7 +26,7 @@ local S = nil
 ---@type table|nil
 local page, inspectPanel, shelfBar, shelfLbl, modeBar, cabTabBtn, chrTabBtn, chrBar, chrPageLbl, chrPrevBtn, chrNextBtn
 ---@type table|nil
-local certTitleLbl, certSubLbl, certQuoteLbl, certSellBtn, certDeliverBtn, certVipBtn, certShowcaseBtn, certLabBtn, lightBtn
+local certTitleLbl, certSubLbl, certQuoteLbl, certSellBtn, certDeliverBtn, certVipBtn, certShowcaseBtn, certLabBtn, certViewBtn, lightBtn
 ---@type table[]
 local certFactLabels = {}
 
@@ -201,6 +203,12 @@ local function openInspect(piece)
         S.matchOrderIdx = nil
     end
     if certLabBtn then certLabBtn:SetVisible(not piece.master and piece.kind ~= "metal") end
+    if certViewBtn then
+        local hasCert = type(piece.cert) == "table"
+        certViewBtn:SetText(hasCert and "证书" or "详档")
+        certViewBtn:SetVisualState(hasCert and "gold" or "ink", hasCert and { 24, 28, 24, 255 } or { 228, 222, 208, 255 }, 1.0)
+        certViewBtn:SetVisible(true)
+    end
     inspectPanel:SetVisible(true)
 end
 
@@ -272,7 +280,7 @@ function M.Build()
     -- 单件特写鉴赏宣纸证书（下半屏浮动卡，上方保持 3D 拖转区）
     certTitleLbl = UI.Label { text = "藏品", fontSize = 18, fontFamily = "serif", fontWeight = "bold", fontColor = { 28, 20, 14, 255 } }
     certSubLbl = UI.Label { text = "估价", fontSize = 13, fontColor = { 163, 38, 46, 255 }, fontWeight = "bold" }
-    certQuoteLbl = UI.Label { text = "", width = "100%", fontSize = 11.5, fontColor = { 68, 52, 38, 255 }, whiteSpace = "wrap" }
+    certQuoteLbl = UI.Label { text = "", width = "100%", fontSize = 11.5, fontColor = { 68, 52, 38, 255 }, whiteSpace = "normal" }
     certFactLabels = {}
     local factCols = {}
     for i = 1, 4 do
@@ -355,12 +363,27 @@ function M.Build()
     }
 
     certLabBtn = Kit.Btn {
-        text = "鉴伪", variant = "secondary", flexGrow = 0.72, flexBasis = 0, height = 42, paddingHorizontal = 2, fontSize = 11.5,
+        text = "鉴伪", variant = "secondary", flexGrow = 1, flexBasis = 0, height = 38, paddingHorizontal = 2, fontSize = 11.5,
         onClick = function()
             if not S or not S.inspectPiece then return end
             local p = S.inspectPiece
             closeInspect()
             App.Goto("lab", { piece = p, fromCabinet = true })
+        end,
+    }
+
+    certViewBtn = Kit.Btn {
+        text = "详档", variant = "secondary", flexGrow = 1, flexBasis = 0, height = 38, paddingHorizontal = 2, fontSize = 11.5,
+        onClick = function()
+            if not S or not S.inspectPiece then return end
+            local p = S.inspectPiece
+            PieceDetailModal.Open(p, {
+                contextTag = "展柜藏品",
+                onCertify = not p.master and function(piece)
+                    closeInspect()
+                    App.Goto("market_hub", { view = "cert_agency", pieceId = piece.id })
+                end or nil,
+            })
         end,
     }
 
@@ -376,17 +399,24 @@ function M.Build()
         end,
     }
 
+    putBackBtn:SetStyle({ flexGrow = 0.9, height = 38 })
+    certShowcaseBtn:SetStyle({ flexGrow = 0.9, height = 38 })
+    certSellBtn:SetStyle({ height = 40 })
+    certVipBtn:SetStyle({ height = 40 })
+    certDeliverBtn:SetStyle({ height = 40 })
+
     inspectPanel = Kit.SkinPanel {
         skin = "paper",
         position = "absolute", left = 12, right = 12, bottom = 18,
-        padding = 16, gap = 8,
+        padding = 14, gap = 6,
         visible = false, zIndex = 45, pointerEvents = "auto",
         children = {
             certTitleLbl,
             certSubLbl,
-            UI.Panel { width = "100%", flexDirection = "row", paddingVertical = 4, children = factCols },
+            UI.Panel { width = "100%", flexDirection = "row", paddingVertical = 2, children = factCols },
             certQuoteLbl,
-            UI.Panel { width = "100%", flexDirection = "row", gap = 5, marginTop = 4, children = { putBackBtn, certLabBtn, certShowcaseBtn, certVipBtn, certSellBtn, certDeliverBtn } },
+            UI.Panel { width = "100%", flexDirection = "row", gap = 5, marginTop = 2, children = { certDeliverBtn, certVipBtn, certSellBtn } },
+            UI.Panel { width = "100%", flexDirection = "row", gap = 5, children = { putBackBtn, certViewBtn, certLabBtn, certShowcaseBtn } },
         },
     }
 
@@ -492,6 +522,11 @@ function M.Build()
 
                 if p then
                     PieceIcon2D.Draw(vg, p, cx + cellW * 0.5, cy + cellH * 0.45, cellW * 0.72, cellH * 0.62)
+                    if CertData.IsAuthentic(p) then
+                        Draw.ImageBox(vg, "Textures/UI/cert_seal_gold.png", cx + 13, cy + 13, 16, 16, 0, 0.96)
+                    elseif type(p.cert) == "table" and p.cert.authentic == false then
+                        Draw.ImageBox(vg, "Textures/UI/cert_seal_red.png", cx + 13, cy + 13, 14, 14, 0, 0.92)
+                    end
                     if Store.state.showcasePieceId and p.id == Store.state.showcasePieceId then
                         local bx, by = cx + cellW - 22, cy + 4
                         Draw.RoundRect(vg, bx, by, 18, 16, 4, { 214, 166, 68, 240 })

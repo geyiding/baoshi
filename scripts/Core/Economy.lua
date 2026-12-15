@@ -11,6 +11,7 @@ local Judge = require("Core/Judge")
 local Species = require("Data/Species")
 local Cuts = require("Data/Cuts")
 local MineData = require("Data/MineData")
+local CertData = require("Data/CertData")
 
 local M = {}
 
@@ -435,9 +436,52 @@ local CLIENT_POOL = { "街口银楼", "南市玉器行", "林家绣楼", "沈氏
 -- 高级定制（声望 40 起）：多石作品，酬金高、声望加成大
 local VIP_POOL = { "沈氏婚庆", "城东藏家", "周家二小姐", "外滩洋行" }
 
+M.MAX_ACTIVE_ORDERS = 4
+M.ORDER_URGENCIES = {
+    rush   = { id = "rush",   label = "特急", rewardMul = 1.45, fameBonus = 4, penaltyRate = 0.25, famePenalty = 4 },
+    urgent = { id = "urgent", label = "加急", rewardMul = 1.20, fameBonus = 2, penaltyRate = 0.20, famePenalty = 3 },
+    normal = { id = "normal", label = "常规", rewardMul = 1.00, fameBonus = 0, penaltyRate = 0.15, famePenalty = 2 },
+}
+
+local function applyOrderUrgency(ord, rng, day, isCustom, forceNormal)
+    day = day or (Store.state and Store.state.day) or 1
+    local tierId = "normal"
+    if not forceNormal and rng then
+        local roll = rng()
+        if roll < 0.25 then
+            tierId = "rush"
+        elseif roll < 0.62 then
+            tierId = "urgent"
+        end
+    end
+    local cfg = M.ORDER_URGENCIES[tierId]
+    local span
+    if forceNormal then
+        span = 7
+    elseif tierId == "rush" then
+        span = isCustom and 2 or ((rng and rng() < 0.45) and 1 or 2)
+    elseif tierId == "urgent" then
+        span = 3 + (rng and floor(rng() * 2) or 0)
+    else
+        span = 5 + (rng and floor(rng() * 3) or 1)
+    end
+    local baseRew = max(400, floor(ord.reward or 1000))
+    local rew = max(baseRew, floor(baseRew * cfg.rewardMul / 50 + 0.5) * 50)
+    ord.urgency = cfg.id
+    ord.urgencyLabel = cfg.label
+    ord.span = span
+    ord.createdDay = day
+    ord.due = day + span
+    ord.reward = rew
+    ord.fame = (ord.fame or 10) + cfg.fameBonus
+    ord.penalty = max(50, floor(rew * cfg.penaltyRate / 10 + 0.5) * 10)
+    ord.famePenalty = cfg.famePenalty
+    ord.accepted = false
+    return ord
+end
+
 local function buildCustomOrder(seed, fame, rng, day)
     day = day or (Store.state and Store.state.day) or 1
-    local span = 5 + floor(rng() * 5)
     local client = VIP_POOL[floor(rng() * #VIP_POOL) + 1]
     local minG = fame >= 120 and 3 or 2
     local gWord = minG >= 3 and "珍品" or "良品"
@@ -449,7 +493,7 @@ local function buildCustomOrder(seed, fame, rng, day)
         local metal = (spk == "diamond") and "platinum" or ((spk == "amethyst" or spk == "aquamarine") and "silver" or "gold")
         local metalW = metal == "silver" and "银" or (metal == "platinum" and "铂" or "金")
         local reward = floor((sp.price * 2.55 * (minG >= 3 and 1.65 or 1.25) * 1.45 + 20 * MultiData.UnitValue("diamond")) / 50) * 50
-        return {
+        return applyOrderUrgency({
             id = "ord_" .. tostring(seed),
             client = client,
             title = "定制·" .. gWord .. (spk == "diamond" and "光环" or "钻围") .. sp.name .. metalW .. (mount == "ring" and "戒" or "坠"),
@@ -462,15 +506,13 @@ local function buildCustomOrder(seed, fame, rng, day)
             minGrade = minG,
             reward = max(2400, reward),
             fame = minG * 8 + 12,
-            createdDay = day,
-            due = day + span,
-        }
+        }, rng, day, true, false)
     end
     local pool = fame >= 80 and { "diamond", "ruby", "sapphire", "emerald" } or { "diamond", "sapphire", "amethyst", "aquamarine" }
     local mel = pool[floor(rng() * #pool) + 1]
     local word = mel == "diamond" and "满钻" or (MultiData.SHORT[mel] .. "排")
     local reward = floor((MultiData.UnitValue(mel) * MultiData.TENNIS.n * 1.4 + 1100 + (minG >= 3 and 900 or 0)) / 50) * 50
-    return {
+    return applyOrderUrgency({
         id = "ord_" .. tostring(seed),
         client = client,
         title = "定制·" .. gWord .. word .. "网球手链",
@@ -481,15 +523,13 @@ local function buildCustomOrder(seed, fame, rng, day)
         minGrade = minG,
         reward = max(1800, reward),
         fame = minG * 8 + 12,
-        createdDay = day,
-        due = day + span,
-    }
+    }, rng, day, true, false)
 end
 
 local function buildOrder(seed, fame, forceFirst, day)
     day = day or (Store.state and Store.state.day) or 1
     if forceFirst then
-        return {
+        return applyOrderUrgency({
             id = "ord_" .. tostring(seed),
             client = "街口银楼",
             title = "良品圆形紫水晶银戒",
@@ -501,12 +541,9 @@ local function buildOrder(seed, fame, forceFirst, day)
             minGrade = 2,
             reward = 1650,
             fame = 12,
-            createdDay = day,
-            due = day + 8,
-        }
+        }, nil, day, false, true)
     end
     local rng = Judge.Rng((seed * 73 + 17) & 0xFFFFFFFF)
-    local span = 5 + floor(rng() * 5)
     local client = CLIENT_POOL[floor(rng() * #CLIENT_POOL) + 1]
     if fame >= 40 and rng() < 0.3 then
         return buildCustomOrder(seed, fame, rng, day)
@@ -521,7 +558,7 @@ local function buildOrder(seed, fame, forceFirst, day)
         local mDef = MetalData.IngotDef(mk)
         local baseRew = mDef.shopPrice * pDef.ingots * pDef.valMul * (minG >= 3 and 1.45 or 1.25) + 420
         local reward = max(900, floor(baseRew / 50) * 50)
-        return {
+        return applyOrderUrgency({
             id = "ord_" .. tostring(seed),
             client = client,
             title = gWord .. MetalData.MetalPieceName(mk, pk, nil),
@@ -531,9 +568,7 @@ local function buildOrder(seed, fame, forceFirst, day)
             minGrade = minG,
             reward = reward,
             fame = minG * 7,
-            createdDay = day,
-            due = day + span,
-        }
+        }, rng, day, false, false)
     end
     if rng() < 0.48 then
         local stones = fame >= 40 and { "jade", "tianhuang", "jixue", "hetian" } or { "jade", "hetian", "tianhuang" }
@@ -547,7 +582,7 @@ local function buildOrder(seed, fame, forceFirst, day)
         local sDef = JadeData.STONES[stone] or JadeData.STONES.jade
         local baseRew = prod == "bangle" and (minG >= 3 and 5800 or 3600) or (minG >= 3 and 3500 or 2200)
         local reward = floor(baseRew * (sDef.priceMul or 1.0) / 50) * 50
-        return {
+        return applyOrderUrgency({
             id = "ord_" .. tostring(seed),
             client = client,
             title = gWord .. sDef.prefix .. pName,
@@ -557,9 +592,7 @@ local function buildOrder(seed, fame, forceFirst, day)
             minGrade = minG,
             reward = reward,
             fame = minG * 8,
-            createdDay = day,
-            due = day + span,
-        }
+        }, rng, day, false, false)
     else
         local pool = fame >= 60 and { "ruby", "sapphire", "emerald", "diamond" } or { "amethyst", "aquamarine", "emerald", "ruby" }
         local spk = pool[floor(rng() * #pool) + 1]
@@ -573,7 +606,7 @@ local function buildOrder(seed, fame, forceFirst, day)
         local gWord = minG >= 3 and "珍品" or "良品"
         local reward = floor(sp.price * 2.55 * (minG >= 3 and 1.65 or 1.25) / 50) * 50
         reward = max(1450, reward)
-        return {
+        return applyOrderUrgency({
             id = "ord_" .. tostring(seed),
             client = client,
             title = gWord .. (CUT_SHORT[cutId] or "") .. sp.name .. metalW .. mountW,
@@ -585,9 +618,7 @@ local function buildOrder(seed, fame, forceFirst, day)
             minGrade = minG,
             reward = reward,
             fame = minG * 8,
-            createdDay = day,
-            due = day + span,
-        }
+        }, rng, day, false, false)
     end
 end
 
@@ -599,10 +630,9 @@ end
 
 function M.EnsureOrders(day)
     day = day or Store.state.day or 1
-    local fame = Store.state.fame or 0
     Store.state.orders = type(Store.state.orders) == "table" and Store.state.orders or {}
     local orders = Store.state.orders
-    local expired = 0
+    local expired, totalFine = 0, 0
     for i = #orders, 1, -1 do
         local ord = orders[i]
         if ord.due == nil then
@@ -611,20 +641,20 @@ function M.EnsureOrders(day)
             Store.MarkDirty()
         elseif ord.due < day then
             table.remove(orders, i)
-            M.AddFame(-2, "委托过期：" .. (ord.title or ""))
+            local rawPen = max(0, floor(tonumber(ord.penalty) or 0))
+            local actualPen = min(floor(Store.state.money or 0), rawPen)
+            if actualPen > 0 then
+                Store.state.money = max(0, floor((Store.state.money or 0) - actualPen))
+                Store.PushLedger("out", actualPen, Store.state.money, "委托违约：" .. (ord.title or ""))
+                totalFine = totalFine + actualPen
+            end
+            M.AddFame(-(tonumber(ord.famePenalty) or 2), "委托违约：" .. (ord.title or ""))
             expired = expired + 1
+            Store.MarkDirty()
         end
     end
-    if (Store.state.ordersDay or 0) ~= day then
-        while #orders < 3 do
-            local idx = #orders + 1
-            local first = (idx == 1 and fame < 20 and (Store.state.stats.sold or 0) == 0)
-            orders[idx] = buildOrder(day * 101 + idx * 37 + fame, fame, first, day)
-        end
-        Store.state.ordersDay = day
-        Store.MarkDirty()
-    end
-    return expired
+    Store.state.ordersDay = day
+    return expired, totalFine
 end
 
 function M.EnsureDaily()
@@ -637,8 +667,7 @@ function M.EnsureDaily()
     end
 
     M.EnsureOrders(day)
-    M.EnsureBuyers(day)
-    M.EnsureSellers(day)
+    M.EnsureParlorQueue(day)
 
     if M.IsCatalogDay(day) then
         M.EnsureAuction(day)
@@ -807,12 +836,7 @@ function M.RecordPieceSold(piece, price, soldVia)
     }, piece.unique == true or piece.phenomName ~= nil or (piece.grade or 0) >= 3)
 end
 
-function M.DeliverOrder(orderIdx, pieceId)
-    local ord = Store.state.orders and Store.state.orders[orderIdx]
-    local piece = Store.FindPiece(pieceId)
-    if not ord or not piece or not M.PieceMatchesOrder(piece, ord) then
-        return false, "成件不符合委托要求"
-    end
+local function settleOrderDelivery(ord, piece)
     local day = Store.state.day or 1
     local span = max(1, (ord.due or (day + 7)) - (ord.createdDay or day))
     local rem = (ord.due or (day + 7)) - day
@@ -821,16 +845,83 @@ function M.DeliverOrder(orderIdx, pieceId)
     if earlyBonus then
         reward = floor(reward * 1.10 / 10 + 0.5) * 10
     end
+    local cb = CertData.GetBonus(piece)
     local fameGain = ord.fame or 12
+    if cb then
+        reward = floor(reward * (1 + cb.orderBonus) / 10 + 0.5) * 10
+        fameGain = fameGain + 2
+    end
     M.RecordPieceSold(piece, reward, "委托交付")
-    Store.RemovePiece(pieceId)
+    Store.RemovePiece(piece.id)
     M.AddMoney(reward, "委托交付：" .. (ord.title or ""))
     M.AddFame(fameGain, "委托交付：" .. (ord.title or ""))
     Store.state.stats.sold = (Store.state.stats.sold or 0) + 1
-    Store.state.orders[orderIdx] = buildOrder(day * 313 + (Store.state.stats.sold or 1) * 29, Store.state.fame, false, day)
+    return reward, fameGain, earlyBonus, cb ~= nil
+end
+
+function M.DeliverOrder(orderIdx, pieceId)
+    local ord = Store.state.orders and Store.state.orders[orderIdx]
+    local piece = Store.FindPiece(pieceId)
+    if not ord or not piece or not M.PieceMatchesOrder(piece, ord) then
+        return false, "成件不符合委托要求"
+    end
+    local reward, fameGain, earlyBonus, certed = settleOrderDelivery(ord, piece)
+    table.remove(Store.state.orders, orderIdx)
     Store.MarkDirty()
     Store.Flush()
-    return true, reward, fameGain, earlyBonus
+    return true, reward, fameGain, earlyBonus, certed
+end
+
+function M.AcceptParlorOrder(queueIdx)
+    local qList = Store.state.parlorQueue or {}
+    local q = qList[queueIdx]
+    if not q or q.handled or q.kind ~= "commission" or not q.order then
+        return false, "委托无效"
+    end
+    Store.state.orders = type(Store.state.orders) == "table" and Store.state.orders or {}
+    if #Store.state.orders >= M.MAX_ACTIVE_ORDERS then
+        return false, string.format("已接委托已满(%d/%d)", #Store.state.orders, M.MAX_ACTIVE_ORDERS)
+    end
+    local day = Store.state.day or 1
+    local ord = q.order
+    ord.accepted = true
+    ord.acceptedDay = day
+    ord.createdDay = day
+    ord.due = day + (ord.span or 5)
+    Store.state.orders[#Store.state.orders + 1] = ord
+    q.handled = true
+    Store.MarkDirty()
+    Store.Flush()
+    return true, ord
+end
+
+function M.DeliverParlorOrder(queueIdx, pieceId)
+    local qList = Store.state.parlorQueue or {}
+    local q = qList[queueIdx]
+    local piece = Store.FindPiece(pieceId)
+    if not q or q.handled or q.kind ~= "commission" or not q.order then
+        return false, "委托无效"
+    end
+    if not piece or not M.PieceMatchesOrder(piece, q.order) then
+        return false, "成件不符合委托要求"
+    end
+    local reward, fameGain, earlyBonus, certed = settleOrderDelivery(q.order, piece)
+    q.handled = true
+    Store.MarkDirty()
+    Store.Flush()
+    return true, reward, fameGain, earlyBonus, certed
+end
+
+function M.DeclineParlorOrder(queueIdx)
+    local qList = Store.state.parlorQueue or {}
+    local q = qList[queueIdx]
+    if not q or q.handled or q.kind ~= "commission" or not q.order then
+        return false, "委托不存在"
+    end
+    q.handled = true
+    Store.MarkDirty()
+    Store.Flush()
+    return true, q.order.title or "委托"
 end
 
 function M.DeclineOrder(orderIdx)
@@ -838,7 +929,7 @@ function M.DeclineOrder(orderIdx)
     if not ord then return false, "委托不存在" end
     local title = ord.title or "委托"
     table.remove(Store.state.orders, orderIdx)
-    M.AddFame(-2, "婉拒委托：" .. title)
+    M.AddFame(-2, "放弃委托：" .. title)
     Store.state.ordersDay = Store.state.day or 1
     Store.MarkDirty()
     Store.Flush()
@@ -875,7 +966,7 @@ local function buildCatalogPiece(rng, targetDay, hasCert)
         local jr = JadeData.MakeJadeRough(targetDay * 719 + 17, { stone = "jade", zhong = zhong, hue = "green", colorAmt = green })
         local realVal = floor((grade == 4 and 3400 or (grade == 3 and 1900 or 980)) * (0.9 + rng() * 0.28) / 50) * 50
         local estPrice = hasCert and realVal or max(650, floor(realVal * 0.78 / 50) * 50)
-        return {
+        local p = {
             id = "auc_" .. tostring(targetDay) .. "_p2",
             kind = "jade",
             stone = "jade",
@@ -895,7 +986,11 @@ local function buildCatalogPiece(rng, targetDay, hasCert)
             phenomName = grade == 4 and "满绿起莹" or nil,
             price = realVal,
             fromAuction = true,
-        }, estPrice
+        }
+        if hasCert then
+            p.cert = CertData.BuildCert(p, grade >= 4 and "origin" or "std", targetDay)
+        end
+        return p, estPrice
     else
         local sps = { "sapphire", "ruby", "emerald", "diamond" }
         local spk = sps[floor(rng() * #sps) + 1]
@@ -908,7 +1003,7 @@ local function buildCatalogPiece(rng, targetDay, hasCert)
         local ct = floor((1.4 + rng() * 1.6) * 100) / 100
         local realVal = floor((grade == 4 and 3200 or (grade == 3 and 1850 or 920)) * (0.9 + rng() * 0.28) / 50) * 50
         local estPrice = hasCert and realVal or max(600, floor(realVal * 0.78 / 50) * 50)
-        return {
+        local p = {
             id = "auc_" .. tostring(targetDay) .. "_p2",
             kind = "gem",
             species = spk,
@@ -919,6 +1014,7 @@ local function buildCatalogPiece(rng, targetDay, hasCert)
             gradeName = gInfo.name,
             name = gInfo.name .. sp.name .. (grade >= 3 and "金" or "银") .. mName,
             ct = ct,
+            carat = ct,
             sat = grade >= 3 and 0.96 or 0.72,
             clarity = (not hasCert and not sleeper) and 0.34 or 0.08,
             polish = 0.88 + rng() * 0.10,
@@ -928,7 +1024,11 @@ local function buildCatalogPiece(rng, targetDay, hasCert)
             seed = targetDay * 733 + 29,
             price = realVal,
             fromAuction = true,
-        }, estPrice
+        }
+        if hasCert then
+            p.cert = CertData.BuildCert(p, grade >= 4 and "origin" or "std", targetDay)
+        end
+        return p, estPrice
     end
 end
 
@@ -1051,15 +1151,17 @@ function M.ConsignAuction(pieceId, reserveTier)
 
     local fameMul = 1.0 + min(0.45, (Store.state.fame or 0) / 500.0)
     local uniqMul = piece.unique and 1.42 or 1.0
+    local cb = CertData.GetBonus(piece)
+    local certMul = cb and cb.aucMul or 1.0
     local seed = ((piece.seed or 77) + (Store.state.day or 1) * 19 + os.time() % 97) & 0xFFFFFFFF
     local r = Judge.Rng(seed)
 
     local logs = {}
     local openMul = tierIdx == 3 and (0.90 + r() * 0.22) or (tierIdx == 2 and (0.86 + r() * 0.22) or (0.82 + r() * 0.20))
-    local p1 = floor(base * openMul / 10) * 10
-    local p2 = floor(p1 * (1.10 + r() * 0.18) * fameMul / 10) * 10
+    local p1 = floor(base * openMul * (cb and 1.04 or 1.0) / 10) * 10
+    local p2 = floor(p1 * (1.10 + r() * 0.18) * fameMul * (cb and 1.04 or 1.0) / 10) * 10
     local step3 = tierIdx == 3 and (1.10 + r() * 0.28) or (1.08 + r() * 0.24)
-    local p3 = floor(p2 * step3 * uniqMul / 10) * 10
+    local p3 = floor(p2 * step3 * uniqMul * certMul / 10) * 10
     local b1 = BIDDERS[floor(r() * #BIDDERS) + 1]
     local b2 = BIDDERS[(floor(r() * (#BIDDERS - 1)) + 2) % #BIDDERS + 1]
     logs[1] = { who = b1, price = p1 }
@@ -1243,6 +1345,10 @@ M.BUYER_TRAITS = {
 function M.PitchPoints(piece)
     if not piece then return {} end
     local pts = {}
+    local cb = CertData.GetBonus(piece)
+    if cb then
+        pts[#pts + 1] = { id = "cert", label = cb.pitchLabel, bonus = cb.pitchBonus }
+    end
     if piece.phenom or piece.rare then
         pts[#pts + 1] = { id = "phenom", label = piece.phenomName or "天然异象", bonus = 0.08 }
     end
@@ -1272,9 +1378,6 @@ function M.PitchPoints(piece)
     if #pts < 3 and (piece.product == "carving" or piece.product == "buckle" or piece.kind == "multi") then
         pts[#pts + 1] = { id = "lore", label = "吉庆寓意", bonus = 0.04 }
     end
-    if #pts < 3 then
-        pts[#pts + 1] = { id = "cert", label = (piece.grade or 0) >= 3 and "臻品证书" or "保真凭证", bonus = 0.04 }
-    end
     if #pts < 2 then
         pts[#pts + 1] = { id = "craft", label = "匠心手艺", bonus = 0.03 }
     end
@@ -1291,6 +1394,59 @@ local function sellablePieces()
     return out
 end
 
+local function makeBuyerEntry(piece, day, seq, fame)
+    local rng = Judge.Rng((day * 919 + seq * 197 + (fame or 0) * 13) & 0xFFFFFFFF)
+    local client = CLIENT_POOL[floor(rng() * #CLIENT_POOL) + 1]
+    local traitId = TRAIT_ORDER[floor(rng() * #TRAIT_ORDER) + 1]
+    local tr = M.BUYER_TRAITS[traitId]
+    local baseVal = max(100, floor(piece.price or 400))
+    local cb = CertData.GetBonus(piece)
+    local initAdd = cb and cb.buyerInitBonus or 0.0
+    local maxAdd = cb and cb.buyerMaxBonus or 0.0
+    local offer = max(60, floor(baseVal * (tr.initMul + initAdd) / 10) * 10)
+    local showcaseBonus = (Config.HasAbility(Store.state, "cabinet") and Store.state.showcasePieceId and Store.FindPiece(Store.state.showcasePieceId) ~= nil) and 0.10 or 0.0
+    local maxP = max(offer + 20, floor(baseVal * (tr.maxMul + showcaseBonus + maxAdd) / 10) * 10)
+    return {
+        id = string.format("buy_%d_%d", day, seq),
+        client = client,
+        trait = traitId,
+        pieceId = piece.id,
+        baseVal = baseVal,
+        offer = offer,
+        maxPrice = maxP,
+        patience = tr.maxPatience,
+        maxPatience = tr.maxPatience,
+        pitched = false,
+        state = "active",
+        moodLine = tr.lines.intro,
+    }
+end
+
+local function findBuyerById(buyerId)
+    for _, it in ipairs(Store.state.buyers or {}) do
+        if it.id == buyerId then return it end
+    end
+    return nil
+end
+
+local function markQueueHandled(kind, refId)
+    for _, q in ipairs(Store.state.parlorQueue or {}) do
+        if not q.handled and q.kind == kind and q.refId == refId then
+            q.handled = true
+            break
+        end
+    end
+end
+
+function M.DailyGuestRange(fame)
+    fame = tonumber(fame) or (Store.state and Store.state.fame) or 0
+    if fame >= 320 then return 6, 10 end
+    if fame >= 150 then return 5, 8 end
+    if fame >= 60 then return 4, 6 end
+    if fame >= 20 then return 3, 5 end
+    return 2, 4
+end
+
 function M.EnsureBuyers(day)
     day = (type(day) == "number") and day or Store.state.day or 1
     Store.state.buyers = type(Store.state.buyers) == "table" and Store.state.buyers or {}
@@ -1304,93 +1460,12 @@ function M.EnsureBuyers(day)
     else
         for i = #list, 1, -1 do
             local b = list[i]
-            if b.state == "sold" or not Store.FindPiece(b.pieceId) then
+            if b.state == "sold" or b.state == "dismissed" or not Store.FindPiece(b.pieceId) then
                 table.remove(list, i)
             end
         end
     end
-
-    local cands = sellablePieces()
-    if #cands == 0 then return list end
-
-    local activeCnt = 0
-    local usedPiece = {}
-    for _, b in ipairs(list) do
-        usedPiece[b.pieceId] = true
-        if b.state == "active" then activeCnt = activeCnt + 1 end
-    end
-
-    local targetCnt = min(2, #cands)
-    local seq = #list
-    while activeCnt < targetCnt and #list < 4 do
-        local avail = {}
-        for _, p in ipairs(cands) do
-            if not usedPiece[p.id] then avail[#avail + 1] = p end
-        end
-        if #avail == 0 then break end
-        seq = seq + 1
-        local rng = Judge.Rng((day * 919 + seq * 197 + (Store.state.fame or 0) * 13) & 0xFFFFFFFF)
-        local piece = avail[floor(rng() * #avail) + 1]
-        local client = CLIENT_POOL[floor(rng() * #CLIENT_POOL) + 1]
-        local traitId = TRAIT_ORDER[floor(rng() * #TRAIT_ORDER) + 1]
-        local tr = M.BUYER_TRAITS[traitId]
-        local baseVal = max(100, floor(piece.price or 400))
-        local offer = max(60, floor(baseVal * tr.initMul / 10) * 10)
-        local showcaseBonus = (Config.HasAbility(Store.state, "cabinet") and Store.state.showcasePieceId and Store.FindPiece(Store.state.showcasePieceId) ~= nil) and 0.10 or 0.0
-        local maxP = max(offer + 20, floor(baseVal * (tr.maxMul + showcaseBonus) / 10) * 10)
-        list[#list + 1] = {
-            id = string.format("buy_%d_%d", day, seq),
-            client = client,
-            trait = traitId,
-            pieceId = piece.id,
-            baseVal = baseVal,
-            offer = offer,
-            maxPrice = maxP,
-            patience = tr.maxPatience,
-            maxPatience = tr.maxPatience,
-            pitched = false,
-            state = "active",
-            moodLine = tr.lines.intro,
-        }
-        usedPiece[piece.id] = true
-        activeCnt = activeCnt + 1
-        Store.MarkDirty()
-    end
     return list
-end
-
-function M.GetParlorGuests()
-    local guests = {}
-    local buyers = {}
-    for _, b in ipairs(Store.state.buyers or {}) do
-        local p = b.state ~= "sold" and Store.FindPiece(b.pieceId) or nil
-        if p then
-            buyers[#buyers + 1] = { guestType = "buyer", buyer = b, piece = p }
-        end
-    end
-    local sellers = {}
-    for _, s in ipairs(Store.state.sellers or {}) do
-        if s.state == "active" and s.piece then
-            sellers[#sellers + 1] = { guestType = "seller", seller = s, piece = s.piece }
-        end
-    end
-    local orders = Store.state.orders or {}
-    local bi, si, oi = 1, 1, 1
-    while bi <= #buyers or si <= #sellers or oi <= #orders do
-        if bi <= #buyers then
-            guests[#guests + 1] = buyers[bi]
-            bi = bi + 1
-        end
-        if si <= #sellers then
-            guests[#guests + 1] = sellers[si]
-            si = si + 1
-        end
-        if oi <= #orders then
-            guests[#guests + 1] = { guestType = "commission", order = orders[oi], orderIdx = oi }
-            oi = oi + 1
-        end
-    end
-    return guests
 end
 
 function M.HaggleAction(buyerId, action, pointId)
@@ -1434,7 +1509,8 @@ function M.HaggleAction(buyerId, action, pointId)
             end
         end
         local price = floor(b.offer or b.baseVal)
-        local fameGain = max(4, floor((p.grade or 2) * 4 + (price > b.baseVal and 3 or 0)))
+        local cb = CertData.GetBonus(p)
+        local fameGain = max(4, floor((p.grade or 2) * 4 + (price > b.baseVal and 3 or 0) + (cb and cb.fameBonus or 0)))
         M.RecordPieceSold(p, price, "前厅议价")
         Store.RemovePiece(b.pieceId)
         M.AddMoney(price, "前厅议价：" .. (p.name or ""))
@@ -1442,6 +1518,7 @@ function M.HaggleAction(buyerId, action, pointId)
         Store.state.stats.sold = (Store.state.stats.sold or 0) + 1
         b.state = "sold"
         b.moodLine = tr.lines.deal
+        markQueueHandled("buyer", b.id)
         Store.MarkDirty()
         Store.Flush()
         return true, "sold", { price = price, fame = fameGain }
@@ -1530,6 +1607,9 @@ function M.StartVipBidding(piece)
     local baseVal = max(600, floor(piece.price or 1200))
     local fameBonus = min(0.32, (Store.state.fame or 0) / 450.0)
     local uniqBonus = (piece.unique or piece.phenomName) and 0.25 or 0.0
+    local cb = CertData.GetBonus(piece)
+    local certCeil = cb and cb.vipBonus or 0.0
+    local certOpen = certCeil * 0.5
     local rng = Judge.Rng(((piece.seed or 41) + (Store.state.day or 1) * 73) & 0xFFFFFFFF)
 
     local picked, used = {}, {}
@@ -1538,8 +1618,8 @@ function M.StartVipBidding(piece)
         if not used[idx] then
             used[idx] = true
             local tpl = VIP_BUYER_POOL[idx]
-            local bid = floor(baseVal * (tpl.openMul + rng() * 0.14) / 50) * 50
-            local ceilP = floor(baseVal * (tpl.ceilMul + fameBonus + uniqBonus + rng() * 0.25) / 50) * 50
+            local bid = floor(baseVal * (tpl.openMul + certOpen + rng() * 0.14) / 50) * 50
+            local ceilP = floor(baseVal * (tpl.ceilMul + fameBonus + uniqBonus + certCeil + rng() * 0.25) / 50) * 50
             picked[#picked + 1] = {
                 client = tpl.client,
                 tag = tpl.tag,
@@ -1890,7 +1970,7 @@ function M.RefreshPieceAppraisal(piece)
             crackSevere = piece.crackSevere,
             tierErr = piece.tierErr or { crown = 0.03, pav = 0.03 },
             polish = piece.polish or 0.92,
-            carat = piece.carat or 1.2,
+            carat = piece.carat or piece.ct or 1.2,
             cut = piece.cut or "round",
             kind = piece.mount or "ring",
             metal = piece.metal or "gold",
@@ -2017,6 +2097,27 @@ local function makeSellerPiece(seed, isTreated, forceKind)
     return piece, apparentA, rng
 end
 
+local function makeSellerEntry(day, seq, fame)
+    local treatRate = ((fame or 0) >= 150) and 0.45 or 0.35
+    local seed = (day * 733 + seq * 211 + (fame or 0) * 7) & 0xFFFFFFFF
+    local rng = Judge.Rng(seed)
+    local isTreated = (seq == 1 and day == 1) and true or (rng() < treatRate)
+    local piece, A, pr = makeSellerPiece(seed, isTreated)
+    local askMul = isTreated and (0.62 + pr() * 0.16) or (0.45 + pr() * 0.20)
+    local ask = max(80, floor(A * askMul / 10) * 10)
+    local client = CLIENT_POOL[floor(pr() * #CLIENT_POOL) + 1]
+    return {
+        id = string.format("sell_%d_%d", day, seq),
+        client = client,
+        state = "active",
+        ask = ask,
+        apparentPrice = A,
+        haggled = false,
+        piece = piece,
+        quote = isTreated and "货色难得，急周转诚心出。" or "祖传老货，家里急用低价转。",
+    }
+end
+
 function M.EnsureSellers(day)
     day = (type(day) == "number") and day or Store.state.day or 1
     Store.state.sellers = type(Store.state.sellers) == "table" and Store.state.sellers or {}
@@ -2027,32 +2128,157 @@ function M.EnsureSellers(day)
         Store.state.sellersDay = day
         Store.MarkDirty()
     end
-    local fame = Store.state.fame or 0
-    local target = (fame >= 150) and 2 or 1
-    if #list == 0 then
-        local treatRate = (fame >= 150) and 0.45 or 0.35
-        for seq = 1, target do
-            local seed = (day * 733 + seq * 211 + fame * 7) & 0xFFFFFFFF
-            local rng = Judge.Rng(seed)
-            local isTreated = (seq == 1 and day == 1) and true or (rng() < treatRate)
-            local piece, A, pr = makeSellerPiece(seed, isTreated)
-            local askMul = isTreated and (0.62 + pr() * 0.16) or (0.45 + pr() * 0.20)
-            local ask = max(80, floor(A * askMul / 10) * 10)
-            local client = CLIENT_POOL[floor(pr() * #CLIENT_POOL) + 1]
-            list[#list + 1] = {
-                id = string.format("sell_%d_%d", day, seq),
-                client = client,
-                state = "active",
-                ask = ask,
-                apparentPrice = A,
-                haggled = false,
-                piece = piece,
-                quote = isTreated and "货色难得，急周转诚心出。" or "祖传老货，家里急用低价转。",
-            }
-        end
-        Store.MarkDirty()
-    end
     return list
+end
+
+function M.EnsureParlorQueue(day)
+    day = (type(day) == "number") and day or Store.state.day or 1
+    if (Store.state.parlorDay or 0) == day and type(Store.state.parlorQueue) == "table" and #Store.state.parlorQueue > 0 then
+        return Store.state.parlorQueue
+    end
+    local fame = Store.state.fame or 0
+    local rng = Judge.Rng((day * 811 + fame * 17 + 53) & 0xFFFFFFFF)
+    local lo, hi = M.DailyGuestRange(fame)
+    local total = lo + floor(rng() * (hi - lo + 1))
+
+    local sellerCnt = (total >= 5 and rng() < 0.55) and 2 or 1
+    local commCnt = max(1, min(total - sellerCnt, floor(total * 0.40 + rng() * 0.6)))
+    local cands = sellablePieces()
+    local buyerCnt = min(#cands, max(0, total - sellerCnt - commCnt))
+    local rem = total - sellerCnt - commCnt - buyerCnt
+    if rem > 0 then
+        commCnt = commCnt + rem
+    end
+
+    local buyers = {}
+    local usedPiece = {}
+    for seq = 1, buyerCnt do
+        local avail = {}
+        for _, p in ipairs(cands) do
+            if not usedPiece[p.id] then avail[#avail + 1] = p end
+        end
+        if #avail == 0 then break end
+        local pick = avail[floor(rng() * #avail) + 1]
+        usedPiece[pick.id] = true
+        buyers[#buyers + 1] = makeBuyerEntry(pick, day, seq, fame)
+    end
+    while #buyers < buyerCnt do
+        commCnt = commCnt + 1
+        buyerCnt = buyerCnt - 1
+    end
+
+    local sellers = {}
+    for seq = 1, sellerCnt do
+        sellers[#sellers + 1] = makeSellerEntry(day, seq, fame)
+    end
+
+    local items = {}
+    for ci = 1, commCnt do
+        local first = (day == 1 and ci == 1 and fame < 20 and (Store.state.stats.sold or 0) == 0)
+        local ord = buildOrder(day * 101 + ci * 37 + fame, fame, first, day)
+        items[#items + 1] = { kind = "commission", order = ord, handled = false }
+    end
+    for _, b in ipairs(buyers) do
+        items[#items + 1] = { kind = "buyer", refId = b.id, handled = false }
+    end
+    for _, s in ipairs(sellers) do
+        items[#items + 1] = { kind = "seller", refId = s.id, handled = false }
+    end
+
+    local startIdx = (day == 1 and (Store.state.stats.sold or 0) == 0 and #items > 1) and 2 or 1
+    for i = #items, startIdx + 1, -1 do
+        local j = startIdx + floor(rng() * (i - startIdx + 1))
+        items[i], items[j] = items[j], items[i]
+    end
+
+    Store.state.buyers = buyers
+    Store.state.buyersDay = day
+    Store.state.sellers = sellers
+    Store.state.sellersDay = day
+    Store.state.parlorQueue = items
+    Store.state.parlorDay = day
+    Store.state.parlorTotal = #items
+    Store.MarkDirty()
+    return items
+end
+
+local function materializeQueueGuest(q, idx)
+    if not q or q.handled then return nil end
+    if q.kind == "buyer" then
+        local b = findBuyerById(q.refId)
+        local p = b and b.state ~= "sold" and b.state ~= "dismissed" and Store.FindPiece(b.pieceId) or nil
+        if not b or not p then
+            q.handled = true
+            return nil
+        end
+        return { guestType = "buyer", queueIdx = idx, buyer = b, piece = p }
+    elseif q.kind == "seller" then
+        local s = M.FindSeller(q.refId)
+        if not s or s.state ~= "active" or not s.piece then
+            q.handled = true
+            return nil
+        end
+        return { guestType = "seller", queueIdx = idx, seller = s, piece = s.piece }
+    elseif q.kind == "commission" and q.order then
+        return { guestType = "commission", queueIdx = idx, order = q.order }
+    end
+    q.handled = true
+    return nil
+end
+
+function M.GetCurrentParlorGuest()
+    local qList = Store.state.parlorQueue or {}
+    local total = max(#qList, Store.state.parlorTotal or #qList)
+    local curGuest = nil
+    local handledCnt = 0
+    for idx, q in ipairs(qList) do
+        if not q.handled then
+            local g = materializeQueueGuest(q, idx)
+            if g and not curGuest then
+                curGuest = g
+            end
+        end
+        if q.handled then
+            handledCnt = handledCnt + 1
+        end
+    end
+    if not curGuest then
+        return nil, total, total, 0
+    end
+    local remaining = max(0, total - handledCnt)
+    return curGuest, min(total, handledCnt + 1), total, remaining
+end
+
+function M.GetParlorGuests()
+    local out = {}
+    for idx, q in ipairs(Store.state.parlorQueue or {}) do
+        local g = materializeQueueGuest(q, idx)
+        if g then out[#out + 1] = g end
+    end
+    return out
+end
+
+function M.DismissBuyer(buyerId)
+    local b = findBuyerById(buyerId)
+    if not b then return false end
+    if b.state ~= "sold" then
+        b.state = "dismissed"
+    end
+    markQueueHandled("buyer", buyerId)
+    Store.MarkDirty()
+    Store.Flush()
+    return true
+end
+
+function M.FinishWalkedBuyer(buyerId)
+    local b = findBuyerById(buyerId)
+    if b and b.state == "walked" then
+        b.state = "dismissed"
+    end
+    markQueueHandled("buyer", buyerId)
+    Store.MarkDirty()
+    Store.Flush()
+    return true
 end
 
 function M.FindSeller(sellerId)
@@ -2079,6 +2305,7 @@ function M.BuyFromSeller(sellerId, customPrice)
     M.RefreshPieceAppraisal(p)
     Store.AddPiece(p)
     s.state = "bought"
+    markQueueHandled("seller", sellerId)
     Store.MarkDirty()
     Store.Flush()
     return true, p, price
@@ -2088,6 +2315,7 @@ function M.RefuseSeller(sellerId)
     local s = M.FindSeller(sellerId)
     if not s or s.state ~= "active" then return false end
     s.state = "refused"
+    markQueueHandled("seller", sellerId)
     local p = s.piece
     local lab = Store.state.lab or { caughtToday = 0, caughtDay = 0 }
     Store.state.lab = lab
@@ -2158,8 +2386,62 @@ function M.LabSendFee(piece)
     return max(80, min(300, floor(a * 0.03 / 10) * 10))
 end
 
-function M.SendToLab(piece)
+function M.IssueCertificate(piece, tier)
     if not piece then return false, "无检件" end
+    if piece.master then return false, "恩师赠藏免检" end
+    local req = (tier == "origin") and "origin" or "std"
+    if req == "origin" and not CertData.CanIssueOrigin(piece) then
+        return false, "未达名矿产地大证规格"
+    end
+    if type(piece.cert) == "table" then
+        if piece.cert.authentic == false then
+            return false, "已检为处理货"
+        end
+        if piece.cert.authentic == true and (piece.cert.tier == "origin" or piece.cert.tier == req) then
+            return false, "已持该级证书"
+        end
+    end
+    local fee = CertData.Fee(piece, req)
+    if not M.SpendMoney(fee, "鉴证出证：" .. (piece.name or "")) then
+        return false, string.format("出证费需 %d 金", fee)
+    end
+    if type(piece.treat) == "table" then
+        piece.treat.found = piece.treat.found or {}
+        piece.treat.found.spec = true
+        piece.treat.known = true
+    end
+    M.RefreshPieceAppraisal(piece)
+    local cert = CertData.BuildCert(piece, req, Store.state.day or 1)
+    piece.cert = cert
+    if cert.authentic and piece.id then
+        local cb = CertData.GetBonus(piece)
+        local newBase = max(100, floor(piece.price or 400))
+        local showcaseBonus = (Config.HasAbility(Store.state, "cabinet") and Store.state.showcasePieceId and Store.FindPiece(Store.state.showcasePieceId) ~= nil) and 0.10 or 0.0
+        for _, b in ipairs(Store.state.buyers or {}) do
+            if b.pieceId == piece.id and b.state == "active" then
+                local tr = M.BUYER_TRAITS[b.trait] or M.BUYER_TRAITS.easygoing
+                local initAdd = cb and cb.buyerInitBonus or 0.0
+                local maxAdd = cb and cb.buyerMaxBonus or 0.0
+                b.baseVal = max(b.baseVal or 0, newBase)
+                local boostedMax = floor(b.baseVal * (tr.maxMul + showcaseBonus + maxAdd) / 10) * 10
+                b.maxPrice = max(b.maxPrice or 0, boostedMax)
+                local boostedOffer = floor(b.baseVal * (tr.initMul + initAdd) / 10) * 10
+                b.offer = max(b.offer or 0, min(b.maxPrice, boostedOffer))
+            end
+        end
+    end
+    Store.MarkDirty()
+    Store.Flush()
+    return true, cert, fee
+end
+
+function M.SendToLab(piece, isOwned)
+    if not piece then return false, "无检件" end
+    if isOwned then
+        local ok, certOrErr, fee = M.IssueCertificate(piece, "std")
+        if not ok then return false, certOrErr end
+        return true, fee, certOrErr
+    end
     Store.state.lab = Store.state.lab or { tools = { loupe = 1, uv = 0, spec = 0 }, sentToday = 0, sentDay = 0, liabilities = {} }
     local lab = Store.state.lab
     local day = Store.state.day or 1
@@ -2193,6 +2475,9 @@ function M.AdvanceDay()
     Store.state.buyersDay = 0
     Store.state.sellers = {}
     Store.state.sellersDay = 0
+    Store.state.parlorDay = 0
+    Store.state.parlorQueue = {}
+    Store.state.parlorTotal = 0
     Store.state.pubAuction = nil
 
     -- 结算到期未曝光处理货的售后退货赔付
@@ -2233,15 +2518,14 @@ function M.AdvanceDay()
     end
 
     M.GenerateDailyMarket(Store.state.day)
-    local expired = M.EnsureOrders(Store.state.day)
-    M.EnsureBuyers(Store.state.day)
-    M.EnsureSellers(Store.state.day)
+    local expired, totalFine = M.EnsureOrders(Store.state.day)
+    M.EnsureParlorQueue(Store.state.day)
     if M.IsCatalogDay(Store.state.day) then
         M.EnsureAuction(Store.state.day)
     end
     Store.MarkDirty()
     Store.Flush()
-    return Store.state.day, delivered, expired, returns
+    return Store.state.day, delivered, expired, returns, totalFine
 end
 
 return M

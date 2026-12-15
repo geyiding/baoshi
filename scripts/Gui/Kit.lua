@@ -109,8 +109,31 @@ function SkinBtnCls:Init(props)
     props = props or {}
     self._skinVariant = props.variant or "primary"
     self._skinKey = props._skinKey or "cinnabar"
+    self._alphaMul = props._alphaMul or 1.0
     props._skinKey = nil
+    props._alphaMul = nil
     UI.Button.Init(self, props)
+end
+
+function SkinBtnCls:SetVisualState(skinKey, textColor, alphaMul)
+    self._skinKey = skinKey or self._skinKey or "ink"
+    self._alphaMul = alphaMul or 1.0
+    if textColor then
+        self.props.textColor = textColor
+    end
+end
+
+function SkinBtnCls:SetActive(active, activeSkin, dimmed)
+    if active then
+        local sk = activeSkin or "gold"
+        local tc = (sk == "gold") and { 24, 28, 24, 255 }
+            or ((sk == "jade") and { 246, 252, 244, 255 })
+            or C.paper
+        self:SetVisualState(sk, tc, 1.0)
+    else
+        local tc = dimmed and { 154, 148, 138, 196 } or { 228, 222, 208, 255 }
+        self:SetVisualState("ink", tc, dimmed and 0.56 or 1.0)
+    end
 end
 
 function SkinBtnCls:RenderFullBackground(nvg, _)
@@ -119,11 +142,11 @@ function SkinBtnCls:RenderFullBackground(nvg, _)
     local p = self.props
     local spec = SKIN_SPECS[self._skinKey] or SKIN_SPECS.ink
     local bc = p.borderColor
-    if self._skinVariant == "secondary" and type(bc) == "table" and (bc[1] or 0) > 215 and (bc[2] or 0) > 185 and (bc[4] or 255) >= 220 then
+    if self._skinKey == "ink" and self._skinVariant == "secondary" and type(bc) == "table" and (bc[1] or 0) > 215 and (bc[2] or 0) > 185 and (bc[4] or 255) >= 220 then
         spec = SKIN_SPECS.inkActive
     end
-    local alpha = p.disabled and 0.45 or ((self.state and self.state.pressed) and 0.86 or 1.0)
-    Draw.NineSlice(nvg, spec.path, x, y, w, h, spec, alpha)
+    local baseA = p.disabled and 0.45 or ((self.state and self.state.pressed) and 0.86 or 1.0)
+    Draw.NineSlice(nvg, spec.path, x, y, w, h, spec, baseA * (self._alphaMul or 1.0))
 end
 
 function M.Btn(props)
@@ -168,6 +191,8 @@ function M.Btn(props)
             Audio.Play("click")
             if userClick then userClick(self, ev) end
         end,
+        onPointerDown = props.onPointerDown,
+        onPointerUp = props.onPointerUp,
     }
 end
 
