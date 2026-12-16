@@ -3,6 +3,7 @@ local UI = require("urhox-libs/UI")
 local Theme = require("Gui/Theme")
 local Draw = require("Gui/Draw")
 local Audio = require("Core/Audio")
+local Config = require("Config")
 local CanvasMetrics = require("Gui/Canvas")
 local Gfx = require("Core/Gfx")
 local Store = require("Core/Store")
@@ -10,6 +11,7 @@ local UpdateNotes = require("Core/UpdateNotes")
 
 local M = {}
 local C = Theme.C
+M.FmtMoney = Config.FmtMoney
 
 -- ---------------------------------------------------------------------------
 -- Canvas：整页自绘 + 指针捕获（坐标换算为当前页画布局部逻辑坐标）
@@ -205,7 +207,7 @@ local moneyLabels = {}
 local redDots = {}
 
 function M.RefreshChrome()
-    local mStr = string.format("%d 金", math.floor(Store.state.money or 0))
+    local mStr = M.FmtMoney(Store.state.money or 0, true)
     for _, lbl in ipairs(moneyLabels) do
         lbl:SetText(mStr)
     end
@@ -244,7 +246,7 @@ function M.Topbar(opts)
     end
 
     local moneyLbl = UI.Label {
-        text = string.format("%d 金", math.floor(Store.state.money or 0)),
+        text = M.FmtMoney(Store.state.money or 0, true),
         fontSize = 13,
         fontFamily = "sans",
         fontWeight = "bold",

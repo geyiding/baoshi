@@ -264,11 +264,11 @@ local function updateWireAndMetrics()
     S.infoYield = string.format("%d%%", math.floor(pack.totalYield * 100 + 0.5))
     S.infoRisk = mInfo.riskText or "稳妥"
     S.infoRiskWarn = mInfo.riskPct > 18
-    S.infoVal = string.format("~%d金", pack.sumVal or 0)
+    S.infoVal = "~" .. Kit.FmtMoney(pack.sumVal or 0, "金")
     if S.splitN > 1 then
         S.noteLine = string.format("一石分%d颗 · 均重%.2fct · 副料×%d入仓库", S.splitN, pack.sumCt / S.splitN, S.splitN - 1)
     elseif pack.order then
-        S.noteLine = string.format("委托指定 · %s · 赏%d金", pack.order.title, pack.order.reward or 0)
+        S.noteLine = string.format("委托指定 · %s · 赏%s金", pack.order.title, Kit.FmtMoney(pack.order.reward or 0))
     else
         S.noteLine = (spec and spec.tag) or (CUTS_NOTE[id] or sp.note)
     end

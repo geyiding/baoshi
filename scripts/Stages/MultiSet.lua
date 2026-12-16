@@ -52,8 +52,7 @@ local function accCount(key)
 end
 
 local function metalCost(metal, styleKey)
-    local stDef = MultiData.StyleDef(styleKey)
-    return math.floor((Species.METALS[metal] or Species.METALS.gold).price * (stDef.metalMul or 2.0) + 0.5)
+    return MultiData.MetalValue(metal, styleKey)
 end
 
 local function rebuildPave()
@@ -147,23 +146,24 @@ refreshUI = function()
     local ev = S.ctl:Evaluate()
     S.ev = ev
     local ownIng = Store.IngotCount(S.metal)
-    local missingIng = max(0, 2 - ownIng)
+    local needIng = (stDef and stDef.ingots) or 1
+    local missingIng = max(0, needIng - ownIng)
     local urgentPay = missingIng * MetalData.UrgentPrice(S.metal)
     if S.phase == "choose" then
         local accDef = MultiData.AccessoryDef(S.accessory)
         local accNote = accDef and (" · 已搭" .. accDef.short) or ""
         S.hint = string.format("%s · %d 节 · %.1f mm%s", stDef.name, n, stDef.stoneMM, accNote)
-        S.sub = ownIng >= 2
-            and string.format("耗2锭 · 现有%d锭", ownIng)
-            or string.format("耗2锭(缺%d) · 急购%d金", missingIng, urgentPay)
+        S.sub = ownIng >= needIng
+            and string.format("耗%d锭 · 现有%d锭", needIng, ownIng)
+            or string.format("耗%d锭(缺%d) · 急购%s金", needIng, missingIng, Kit.FmtMoney(urgentPay))
     elseif S.phase == "pave" then
         paveBtn:SetDisabled(filled < n)
         if missingIng == 0 then
-            paveBtn:SetText("压珠(耗2锭)")
-        elseif ownIng == 1 then
-            paveBtn:SetText(string.format("压珠(1锭+%d)", MetalData.UrgentPrice(S.metal)))
+            paveBtn:SetText(string.format("压珠(耗%d锭)", needIng))
+        elseif ownIng > 0 then
+            paveBtn:SetText(string.format("压珠(%d锭+%s)", ownIng, Kit.FmtMoney(urgentPay)))
         else
-            paveBtn:SetText(string.format("急购(%d金)", urgentPay))
+            paveBtn:SetText("急购" .. Kit.FmtMoney(urgentPay, "金"))
         end
         S.hint = string.format("已镶 %d / %d · %s", filled, n, ev.word)
     elseif S.phase == "bead" then
@@ -243,7 +243,7 @@ local function finishPiece()
         name = MultiData.TennisName(ev, S.metal, S.style, usedAcc),
     }
     local g = Judge.GRADES[out.grade] or Judge.GRADES[2]
-    S.hint = string.format("%s · %s · 估价 %d金", g.name, rec.name, price)
+    S.hint = string.format("%s · %s · 估价 %s金", g.name, rec.name, Kit.FmtMoney(price))
     Store.state.stats.paved = (Store.state.stats.paved or 0) + 1
     Store.MarkDirty()
     Task.Run("multiset", function()
@@ -410,15 +410,16 @@ function M.Build()
         onClick = function()
             if not S or S.phase ~= "pave" then return end
             local ownIng = Store.IngotCount(S.metal)
-            local missingIng = max(0, 2 - ownIng)
+            local needIng = (MultiData.StyleDef(S.style).ingots or 1)
+            local missingIng = max(0, needIng - ownIng)
             local cost = missingIng * MetalData.UrgentPrice(S.metal)
             if cost > 0 and (Store.state.money or 0) < cost then
-                Kit.ShowToast(string.format("缺%d锭需 %d 金急购", missingIng, cost), true)
+                Kit.ShowToast(string.format("缺%d锭需 %s 金急购", missingIng, Kit.FmtMoney(cost)), true)
                 return
             end
             if not S.ctl:BeginBead() then return end
             if ownIng > 0 then
-                Store.ConsumeIngot(S.metal, min(ownIng, 2))
+                Store.ConsumeIngot(S.metal, min(ownIng, needIng))
             end
             if cost > 0 then
                 Economy.SpendMoney(cost, "微镶急购金锭")
@@ -455,7 +456,7 @@ function M.Build()
                 local px, py = w - pw - 14, 128
                 Draw.RoundRect(vg, px, py, pw, ph, 8, Theme.Nvg(C.panel, 225), Theme.Nvg(C.line2, 160), 1)
                 Draw.TextFit(vg, px + 10, py + 14, "配色 · " .. ev.word, pw - 20, 12, C.gold, "l", "m", "serif", "bold")
-                Draw.TextFit(vg, px + 10, py + 32, string.format("估价约 %d金", est), pw - 20, 11.5, C.text2, "l", "m")
+                Draw.TextFit(vg, px + 10, py + 32, "估价约 " .. Kit.FmtMoney(est, "金"), pw - 20, 11.5, C.text2, "l", "m")
             end
         end,
         onDown = function(x, y)

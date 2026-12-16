@@ -1,6 +1,8 @@
 -- 多石作品：配石（小钻 / 小彩宝）库存、光环与网球手链的排布规格、配色评分、镶工与估价
 -- 配石来源：① 微镶台 / 光环镶时「补一包」现买；② 每切成一颗主石，边角料磨出几颗同种配石
 local Species = require("Data/Species")
+local MetalData = require("Data/MetalData")
+local Config = require("Config")
 
 local M = {}
 
@@ -23,9 +25,9 @@ M.TENNIS.radiusMM = M.TENNIS.n * M.TENNIS.pitchMM / (2 * PI)
 -- 多石高定款型规格（网球手链 / 古法手串 / 星轨颈链）
 M.STYLE_ORDER = { "tennis", "beads", "choker" }
 M.STYLES = {
-    tennis = { key = "tennis", name = "网球手链", short = "手链", n = 36, stoneMM = 2.4, pitchMM = 3.0, metalMul = 2.0, ovalZ = 1.0, craftBonus = 1.00 },
-    beads  = { key = "beads",  name = "古法手串", short = "手串", n = 16, stoneMM = 4.2, pitchMM = 5.8, metalMul = 1.5, ovalZ = 1.0, craftBonus = 1.12 },
-    choker = { key = "choker", name = "星轨颈链", short = "颈链", n = 24, stoneMM = 2.7, pitchMM = 3.8, metalMul = 2.4, ovalZ = 1.18, craftBonus = 1.18 },
+    tennis = { key = "tennis", name = "网球手链", short = "手链", n = 36, stoneMM = 2.4, pitchMM = 3.0, metalMul = 2.0, ingots = 1, grams = 10, setFee = 1800, ovalZ = 1.0, craftBonus = 1.00 },
+    beads  = { key = "beads",  name = "古法手串", short = "手串", n = 16, stoneMM = 4.2, pitchMM = 5.8, metalMul = 1.5, ingots = 1, grams = 10, setFee = 800,  ovalZ = 1.0, craftBonus = 1.12 },
+    choker = { key = "choker", name = "星轨颈链", short = "颈链", n = 24, stoneMM = 2.7, pitchMM = 3.8, metalMul = 2.4, ingots = 2, grams = 20, setFee = 2600, ovalZ = 1.18, craftBonus = 1.18 },
 }
 
 -- 矿洞额外挖掘高定辅料增益与适配款式
@@ -48,20 +50,27 @@ end
 -- ---------------------------------------------------------------------------
 -- 价格
 -- ---------------------------------------------------------------------------
--- 买入单价（金/颗）
+-- 买入单价（金/颗，0.05ct 厘石配石）
 function M.UnitCost(sp)
     local def = Species.SPECIES[sp] or Species.SPECIES.amethyst
-    return max(4, floor(def.price * 0.03 + 0.5))
+    return max(5, floor(def.price * 0.0065 / 5 + 0.5) * 5)
 end
 
 function M.PackCost(sp)
     return M.UnitCost(sp) * M.PACK
 end
 
--- 镶成后的单颗估值（含镶工费）
+-- 镶成后的单颗估值（含微镶工费）
 function M.UnitValue(sp)
     local def = Species.SPECIES[sp] or Species.SPECIES.amethyst
-    return def.price * 0.045 + 14
+    return max(12, floor(def.price * 0.009 + 25 + 0.5))
+end
+
+function M.MetalValue(metal, styleKey)
+    local stDef = M.StyleDef(styleKey)
+    local mIng = MetalData.IngotDef(metal or "gold")
+    local perG = (metal == "gold") and 900 or (mIng.retailPerGram or 800)
+    return floor((stDef.grams or 10) * perG + 0.5)
 end
 
 -- 切一颗主石，边角料磨出的配石颗数
@@ -240,10 +249,11 @@ function M.JudgeTennis(ev, craft, metal, styleKey, accId)
     else g = 0 end
     local stDef = M.StyleDef(styleKey)
     local acc = M.AccessoryDef(accId)
-    local mDef = Species.METALS[metal or "gold"] or Species.METALS.gold
     local accMul = (acc and acc.styles and acc.styles[stDef.key]) and acc.mul or 1.0
-    local value = (M.MeleeValue(ev, craft) * (stDef.craftBonus or 1.0) + mDef.price * (stDef.metalMul or 2.0) + 160) * accMul
-    value = floor(value / 10 + 0.5) * 10
+    local feeScale = (metal == "silver") and 0.45 or 1.0
+    local setFee = floor((stDef.setFee or 1200) * feeScale)
+    local value = (M.MeleeValue(ev, craft) * (stDef.craftBonus or 1.0) + M.MetalValue(metal, styleKey) + setFee) * accMul
+    value = max(200, Config.RoundPrice(value))
     return { q = q, grade = g, value = value }
 end
 

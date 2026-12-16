@@ -116,7 +116,7 @@ function M.Build()
         flexWrap = "wrap",
         gap = 8,
         children = {
-            actionBtn("+5000金", function() Economy.AddMoney(5000, "调试加金") end, "+5000金"),
+            actionBtn("+5万金", function() Economy.AddMoney(50000, "调试加金") end, "+5万金"),
             actionBtn("+50声望", function() Economy.AddFame(50, "调试加声望") end, "+50声望"),
             actionBtn("工坊满级", function()
                 for k, u in pairs(Config.UPGRADES) do Store.state.upgrades[k] = u.max end
@@ -209,7 +209,7 @@ function M.Build()
             actionBtn("赠臻品蓝宝", function()
                 Store.AddPiece({
                     kind = "gem", species = "sapphire", cut = "round", sat = 1.05, clarity = 0.02,
-                    cloud = 0, seed = 999, carat = 2.68, score = 0.96, grade = 4, price = 8800,
+                    cloud = 0, seed = 999, carat = 2.68, score = 0.96, grade = 4, price = 280000,
                     mount = "ring", metal = "platinum", prongs = 6, name = "臻品蓝宝铂戒",
                 })
             end, "已赠臻品蓝宝"),

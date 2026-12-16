@@ -195,7 +195,7 @@ function M.Build()
             Store.Flush()
             Audio.Play("coin")
             Kit.RefreshChrome()
-            Kit.ShowToast(string.format("售得 %d 金", price))
+            Kit.ShowToast("售得 " .. Kit.FmtMoney(price, true))
             App.Goto("home", {})
         end,
     }
@@ -331,7 +331,7 @@ function M.Build()
             Draw.PaperCard(vg, cx, cy, cw, ch, 12)
 
             Draw.TextFit(vg, cx + 18, cy + 28, cert.title, cw - 92, 20, C.ink, "l", "m", "serif", "bold", 1.2)
-            Draw.Text(vg, cx + 18, cy + 52, string.format("估价 %d 金", cert.price), 14, C.cinnabar, "l", "m", "sans", "bold")
+            Draw.Text(vg, cx + 18, cy + 52, "估价 " .. Kit.FmtMoney(cert.price, true), 14, C.cinnabar, "l", "m", "sans", "bold")
 
             -- 四栏参数
             local colW = (cw - 24) / 4
@@ -362,7 +362,7 @@ function M.Build()
                 local cost = floor(cert.costPaid or 0)
                 if cost > 0 then
                     local mult = math.floor((cert.price / cost) * 10 + 0.5) / 10
-                    footLine = string.format("%s · 本%d→%d金(%.1f倍)", cert.originName, cost, floor(cert.price), mult)
+                    footLine = string.format("%s · 本%s→%s金(%.1f倍)", cert.originName, Kit.FmtMoney(cost), Kit.FmtMoney(cert.price), mult)
                 else
                     footLine = string.format("%s · 亲挖直出 · 展柜 %d/%d", cert.originName, curN, cap)
                 end
@@ -427,7 +427,7 @@ function M.Enter(data)
                 tierErr = { crown = 0.004, pavilion = 0.003, girdle = 0.002 },
                 score = 0.94,
                 grade = 4,
-                price = 6200,
+                price = 68000,
                 mount = "ring",
                 metal = "gold",
                 prongs = 4,

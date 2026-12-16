@@ -116,12 +116,13 @@ local function buildSilkCord(parent, offZ, spec)
     return n
 end
 
--- 为蛋面添加 18K 金包镶戒托 + 金戒圈（还原截图 3 下排中）
-local function buildGoldCabochonRing(parent, opts)
+-- 为蛋面添加对应金料包镶戒托 + 戒圈
+local function buildCabochonRing(parent, metalId, opts)
     opts = opts or {}
+    local mDef = Species.METALS[metalId or "gold"] or Species.METALS.gold
     local n = parent:CreateChild("GoldCabochonRing")
     local cg = n:CreateComponent("CustomGeometry")
-    local mat = Gfx.MatMetal({ 1.0, 0.78, 0.38 }, 0.16, { envI = opts.envI or 1.45, cabinet = opts.cabinet or 0.0, light = opts.light or 1.0 })
+    local mat = Gfx.MatMetal(mDef.color or { 1.0, 0.78, 0.38 }, mDef.rough or 0.16, { envI = opts.envI or 1.45, cabinet = opts.cabinet or 0.0, light = opts.light or 1.0 })
     cg:SetNumGeometries(1)
     cg:BeginGeometry(0, TRIANGLE_LIST)
 
@@ -302,7 +303,15 @@ function M.Build(parent, data, opts)
             jp.node.scale = Vector3(sc, sc, sc)
             if prod == "seal" then
                 jp.node.rotation = Quaternion(-90, 16, 0)
-            elseif prod ~= "cabochon" then
+            elseif prod == "cabochon" then
+                if data.metal then
+                    local _, bezelMat = buildCabochonRing(jp.node, data.metal, opts)
+                    h.metalMat = bezelMat
+                else
+                    -- 裸蛋面倾斜正面朝向镜头
+                    jp.node.rotation = Quaternion(-58, 0, 0)
+                end
+            else
                 -- 手镯 / 平安扣 / 无事牌立起展示（局部 +Y 转向 -Z 相机，局部 +Z 朝上 +Y）
                 jp.node.rotation = Quaternion(-90, 0, 0)
             end
@@ -310,9 +319,6 @@ function M.Build(parent, data, opts)
                 buildSilkCord(jp.node, 0.0)
             elseif prod == "plaque" then
                 buildSilkCord(jp.node, 0.14)
-            elseif prod == "cabochon" then
-                local _, bezelMat = buildGoldCabochonRing(jp.node, opts)
-                h.metalMat = bezelMat
             end
             h.jp = jp
         end
@@ -375,6 +381,10 @@ function M.Build(parent, data, opts)
                 tint = Judge.EffectiveTint(data.species or "sapphire", data.phenom or data.rare),
             })
             if data.rare == "galaxy" or data.unique then gem:SetGalaxy(data.seed or 101, 1.0) end
+            if type(data.crackLocal) == "table" and type(data.crackLocal.n) == "table" and type(data.crackLocal.c) == "table" then
+                local cl = data.crackLocal
+                gem:AddCrack(Poly.V3(cl.n[1], cl.n[2], cl.n[3]), Poly.V3(cl.c[1], cl.c[2], cl.c[3]), cl.r or 0.25)
+            end
             gem:SetMaxBounces(opts.bounces or 4)
             gem.node.scale = Vector3(smm, smm, smm)
             h.gem = gem
@@ -392,6 +402,10 @@ function M.Build(parent, data, opts)
                 tint = Judge.EffectiveTint(data.species or "sapphire", data.phenom or data.rare),
             })
             if data.rare == "galaxy" or data.unique then gem:SetGalaxy(data.seed or 101, 1.0) end
+            if type(data.crackLocal) == "table" and type(data.crackLocal.n) == "table" and type(data.crackLocal.c) == "table" then
+                local cl = data.crackLocal
+                gem:AddCrack(Poly.V3(cl.n[1], cl.n[2], cl.n[3]), Poly.V3(cl.c[1], cl.c[2], cl.c[3]), cl.r or 0.25)
+            end
             gem:SetMaxBounces(opts.bounces or 4)
             local looseSc = math.max(0.65, math.min(1.55, smm / 3.4))
             gem.node.scale = Vector3(looseSc, looseSc, looseSc)
@@ -508,12 +522,17 @@ function M.CertInfo(data, outcome)
             hue = data.hue or "green",
             green = data.green or 0.75,
             cotton = data.cotton or 0.08,
+            dirt = data.dirt or 0,
+            moss = data.moss or 0,
             cracked = data.cracked or false,
+            crackCount = data.crackCount or (data.cracked and 1 or 0),
+            majorCracks = data.majorCracks,
+            minorCracks = data.minorCracks,
             phenom = data.phenom,
             polish = data.polish or 0.94,
             shape = data.shape or 1.0,
             product = data.product or "buckle",
-            metal = (data.product == "cabochon") and "gold" or nil,
+            metal = data.metal,
             treat = data.treat,
         })
         local g = Judge.GRADES[data.grade or out.grade] or Judge.GRADES[2]

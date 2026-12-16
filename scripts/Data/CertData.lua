@@ -15,9 +15,9 @@ M.TIERS = {
         name = "常规鉴证",
         title = "权威鉴定证书",
         agency = "宝匠玉石检测中心",
-        minFee = 120,
-        maxFee = 450,
-        rate = 0.04,
+        minFee = 200,
+        maxFee = 500,
+        rate = 0.015,
         bg = "Textures/UI/cert_bg_std.png",
         buyerInitBonus = 0.06,
         buyerMaxBonus = 0.10,
@@ -33,9 +33,9 @@ M.TIERS = {
         name = "产地大证",
         title = "名矿产地证书",
         agency = "宝匠名矿鉴证院",
-        minFee = 280,
-        maxFee = 980,
-        rate = 0.08,
+        minFee = 600,
+        maxFee = 1400,
+        rate = 0.03,
         bg = "Textures/UI/cert_bg_origin.png",
         buyerInitBonus = 0.10,
         buyerMaxBonus = 0.16,
@@ -128,7 +128,7 @@ function M.CanIssueOrigin(piece)
 end
 
 function M.Fee(piece, tier)
-    if type(piece) ~= "table" then return 120 end
+    if type(piece) ~= "table" then return 200 end
     local req = (tier == "origin") and "origin" or "std"
     local cfg = M.TIERS[req]
     local base = max(100, floor(piece.apparentPrice or piece.price or 400))
@@ -137,7 +137,7 @@ function M.Fee(piece, tier)
     if req == "origin" and M.IsAuthentic(piece) and piece.cert.tier == "std" then
         local stdCfg = M.TIERS.std
         local stdFee = max(stdCfg.minFee, min(stdCfg.maxFee, floor(base * stdCfg.rate / 10 + 0.5) * 10))
-        return max(80, fee - stdFee)
+        return max(150, fee - stdFee)
     end
     return fee
 end

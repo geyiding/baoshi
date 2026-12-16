@@ -4,6 +4,7 @@ local Theme = require("Gui/Theme")
 local Draw = require("Gui/Draw")
 local Kit = require("Gui/Kit")
 local Canvas = require("Gui/Canvas")
+local Config = require("Config")
 local Gfx = require("Core/Gfx")
 local Economy = require("Core/Economy")
 local JadeData = require("Data/JadeData")
@@ -291,24 +292,23 @@ local function recomputeMarketValue(ps, rough)
     local hueMul = HUE_MULTS[rough.hue or "green"] or 1.0
     local phenomBonus = rough.phenom and 0.35 or 0.0
     local crackMul = (ps.crackHits >= 2) and 0.62 or 1.0
-    local sDef = JadeData.STONES[rough.stone or "jade"]
-    local stoneMul = (sDef and sDef.priceMul) or 1.0
-
     local w = min(0.92, (ps.revealPct or 0) ^ 0.82)
     local revealedScore = (0.38 + z * 1.15)
         * (0.55 + (avgG * 0.62 + ps.greenMax * 0.38) * 2.15 * hueMul + phenomBonus)
         * (1.0 - min(0.45, avgCot * 0.45))
-        * crackMul * stoneMul
-    local revealedVal = max(180, ps.baseBlind * revealedScore)
-    local target = floor((ps.baseBlind * (1.0 - w) + revealedVal * w) / 10) * 10
-    target = max(180, target)
+        * crackMul
+    local minFloor = max(100, floor(ps.baseBlind * 0.15))
+    local revealedVal = max(minFloor, ps.baseBlind * revealedScore)
+    local target = Config.RoundPrice(ps.baseBlind * (1.0 - w) + revealedVal * w)
+    target = max(minFloor, target)
 
     local prev = ps.currentVal
     ps.currentVal = target
-    if target >= prev + 20 then
+    local flashThres = max(20, floor(prev * 0.005))
+    if target >= prev + flashThres then
         ps.flashTimer = 0.75
         ps.flashDir = 1
-    elseif target <= prev - 20 then
+    elseif target <= prev - flashThres then
         ps.flashTimer = 0.75
         ps.flashDir = -1
     end
@@ -336,7 +336,7 @@ end
 function M.CreateSession(rough)
     local costPaid = floor(tonumber(rough.costPaid) or 0)
     local isPurchased = costPaid > 0
-    local baseBlind = max(400, floor(tonumber(rough.ask) or (isPurchased and costPaid or 1000)))
+    local baseBlind = max(250, floor(tonumber(rough.ask) or (isPurchased and costPaid or 2500)))
     local costRef = isPurchased and costPaid or baseBlind
     local ps = {
         isPurchased = isPurchased,
@@ -395,8 +395,8 @@ function M.BuildOffer(ps, rough, tier, tagOverride)
     ps.usedBuyers[b.client] = true
     local tr = (Economy.BUYER_TRAITS and Economy.BUYER_TRAITS[b.trait]) or { name = "急买手", col = C.gold }
     local avgG = ps.sampleCount > 0 and (ps.greenSum / ps.sampleCount) or 0.0
-    local offerPrice = max(200, floor(ps.currentVal * b.offerMul * (1.0 + (tier - 1) * 0.04) / 10) * 10)
-    local raisedPrice = max(offerPrice + 50, floor(offerPrice * 1.15 / 10) * 10)
+    local offerPrice = max(150, Config.RoundPrice(ps.currentVal * b.offerMul * (1.0 + (tier - 1) * 0.04)))
+    local raisedPrice = max(offerPrice + 50, Config.RoundPrice(offerPrice * 1.15))
     local raiseSucc = min(0.90, max(0.15, b.raiseSuccess + (avgG > 0.45 and 0.08 or 0.0)))
     local defaultTag = (tier == 1 and "初见表现") or (tier == 2 and "表现大涨") or "全场抢收"
 
@@ -567,7 +567,7 @@ end
 function M.OnSliced(ps, rough, bestVal)
     if not ps then return nil end
     ps.revealPct = 1.0
-    ps.currentVal = max(180, floor((bestVal or 0) * 0.92 / 10) * 10)
+    ps.currentVal = max(100, Config.RoundPrice((bestVal or 0) * 0.92))
     ps.flashTimer = 0.85
     ps.flashDir = (ps.currentVal >= ps.costRef) and 1 or -1
     if not ps.activeOffer and ps.offersShown < 3 and ps.currentVal >= ps.costRef * 1.15 then
@@ -660,7 +660,7 @@ function M.DrawHud(vg, w, h, ps, rough, isCloseup)
     local bw, bh = 70, 22
     local bx, by = px + pw - bw - 12, py + 10
     local valX = px + 14 + lblW + 8
-    local valStr = string.format("%d 金", floor(ps.displayVal + 0.5))
+    local valStr = Kit.FmtMoney(ps.displayVal, true)
     Draw.TextFit(vg, valX, py + 21, valStr, max(64, bx - valX - 10), 18, valCol, "l", "m", "sans", "bold")
 
     -- 右侧涨跌徽标
@@ -814,9 +814,9 @@ function M.EnsureModal(callbacks)
             local netSign = (netVal >= 0) and "+" or ""
             local netCol = (netVal >= 0) and C.jade or C.warn
             local cols = {
-                { "当前市价", string.format("%d 金", floor(offer.marketPrice)), C.paper2 },
-                { "行家出价", string.format("%d 金", floor(offer.price)), C.gold },
-                { netTitle, string.format("%s%d 金", netSign, netVal), netCol },
+                { "当前市价", Kit.FmtMoney(offer.marketPrice, true), C.paper2 },
+                { "行家出价", Kit.FmtMoney(offer.price, true), C.gold },
+                { netTitle, netSign .. Kit.FmtMoney(netVal, true), netCol },
             }
             for i, col in ipairs(cols) do
                 local midX = cx + (i - 0.5) * colW
@@ -833,7 +833,7 @@ function M.EnsureModal(callbacks)
                 end
             end
 
-            local raiseHint = string.format("硬抬目标 %d 金 · 失败则撤单", floor(offer.raisedPrice))
+            local raiseHint = string.format("硬抬目标 %s 金 · 失败则撤单", Kit.FmtMoney(offer.raisedPrice))
             Draw.TextFit(vg, w * 0.5, 340, raiseHint, w - 32, 11, C.text2, "c", "m", "sans", "normal")
         end,
     }
@@ -872,7 +872,7 @@ function M.EnsureModal(callbacks)
             if won then
                 local price = floor(o.raisedPrice)
                 Audio.Play("sparkle", 0.9)
-                Kit.ShowToast(string.format("成交！硬抬至 %d 金", price))
+                Kit.ShowToast("成交！硬抬至 " .. Kit.FmtMoney(price, true))
                 clearModalSession()
                 if cb and cb.onDeal then cb.onDeal(price, "抬价抢收") end
             else

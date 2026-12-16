@@ -179,16 +179,26 @@ local function goReveal()
     local pol = max(0.5, S.jp:Polish())
     local r = S.rough
     local pieceRecords, outcomes = {}, {}
+    for _, p in ipairs(S.prePieces or {}) do pieceRecords[#pieceRecords + 1] = p end
+    for _, o in ipairs(S.preOutcomes or {}) do outcomes[#outcomes + 1] = o end
     for _, it in ipairs(S.items) do
-        local ev = it.eval or { green = 0.74, cotton = r.J.cotton, cracked = false }
-        local metalId = (it.kind == "cabochon") and "gold" or nil
+        local ev = it.eval or { green = 0.74, cotton = r.J.cotton, dirt = 0, moss = 0, cracked = false, crackCount = 0 }
+        local metalId = nil
+        local cCnt = ev.crackCount or (ev.cracked and 1 or 0)
+        local majC = ev.majorCracks or 0
+        local minC = ev.minorCracks or 0
         local outcome = Judge.JudgeJade({
             stone = r.stone or "jade",
             zhong = r.zhong,
             hue = r.hue,
             green = ev.green,
             cotton = ev.cotton,
-            cracked = ev.cracked,
+            dirt = ev.dirt or 0,
+            moss = ev.moss or 0,
+            cracked = ev.cracked or (cCnt > 0),
+            crackCount = cCnt,
+            majorCracks = majC,
+            minorCracks = minC,
             phenom = r.phenom,
             polish = pol,
             shape = 1.0,
@@ -209,7 +219,15 @@ local function goReveal()
             zhong = r.zhong,
             green = ev.green,
             cotton = ev.cotton,
-            cracked = ev.cracked,
+            dirt = ev.dirt or 0,
+            moss = ev.moss or 0,
+            cracked = ev.cracked or (cCnt > 0),
+            crackCount = cCnt,
+            majorCracks = majC,
+            minorCracks = minC,
+            crack = r.crack,
+            cracks = r.cracks,
+            metal = nil,
             phenom = r.phenom,
             phenomName = phName,
             originId = r.originId,
@@ -452,6 +470,8 @@ function M.Enter(data)
         M = hero.M,
         eval = hero.eval,
         items = items,
+        prePieces = data.prePieces or {},
+        preOutcomes = data.preOutcomes or {},
         phase = startPhase,
         blank = startBlank,
         grindT = 0.0,

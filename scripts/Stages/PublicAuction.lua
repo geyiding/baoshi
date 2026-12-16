@@ -159,7 +159,7 @@ local function openResultModal(res)
     if res.advanced then
         local fin = res.finalist or {}
         resTitleLbl:SetText("晋级次轮暗标")
-        resSubLbl:SetText(string.format("对阵 %s · 起步 %d金", fin.who or "同行", floor(res.floorBid or 0)))
+        resSubLbl:SetText(string.format("对阵 %s · 起步 %s金", fin.who or "同行", Kit.FmtMoney(res.floorBid or 0)))
         resCutBtn:SetVisible(false)
         resKeepBtn:SetVisible(false)
         resCloseBtn:SetText("进入次轮决胜")
@@ -167,15 +167,15 @@ local function openResultModal(res)
     elseif res.won then
         resTitleLbl:SetText(res.isPartner and "合股中标" or "暗标中标")
         local pTxt = res.isPartner
-            and string.format("出价 %d金 · 自付 %d金", floor(res.playerBid), floor(res.playerPay))
-            or string.format("成交 %d金 · %s", floor(res.playerPay), lot.originName)
+            and string.format("出价 %s金 · 自付 %s金", Kit.FmtMoney(res.playerBid), Kit.FmtMoney(res.playerPay))
+            or string.format("成交 %s金 · %s", Kit.FmtMoney(res.playerPay), lot.originName)
         resSubLbl:SetText(pTxt)
         resCutBtn:SetVisible(true)
         resKeepBtn:SetVisible(true)
         resCloseBtn:SetVisible(false)
     else
         resTitleLbl:SetText(res.round == 1 and "首轮止步" or "惜败未中标")
-        resSubLbl:SetText(string.format("我方 %d金 · 最高 %d金", floor(res.playerBid), floor(res.topRival or 0)))
+        resSubLbl:SetText(string.format("我方 %s金 · 最高 %s金", Kit.FmtMoney(res.playerBid), Kit.FmtMoney(res.topRival or 0)))
         resCutBtn:SetVisible(false)
         resKeepBtn:SetVisible(false)
         resCloseBtn:SetText("继续看料")
@@ -189,7 +189,7 @@ local function openResultModal(res)
         if lbl then
             if rv then
                 local tagStr = rv.trait and ("(" .. rv.trait .. ")") or ""
-                lbl:SetText(string.format("%s%s · %d金", rv.who or "同行", tagStr, floor(rv.bid or 0)))
+                lbl:SetText(string.format("%s%s · %s金", rv.who or "同行", tagStr, Kit.FmtMoney(rv.bid or 0)))
                 lbl:SetVisible(true)
             else
                 lbl:SetVisible(false)
@@ -239,9 +239,9 @@ refreshUI = function()
         lotMetaLbl:SetText(string.format("%s · %s", lot.title, lot.wonByPlayer and "已拍得" or "已成交"))
     elseif isR2 then
         local fin = lot.round1 and lot.round1.finalist
-        lotMetaLbl:SetText(string.format("标王次轮 · 对阵%s · 实付 %d金", fin and (fin.short or fin.who) or "同行", pay))
+        lotMetaLbl:SetText(string.format("标王次轮 · 对阵%s · 实付 %s金", fin and (fin.short or fin.who) or "同行", Kit.FmtMoney(pay)))
     else
-        lotMetaLbl:SetText(string.format("%s · 实付 %d金%s", lot.title, pay, coNote))
+        lotMetaLbl:SetText(string.format("%s · 实付 %s金%s", lot.title, Kit.FmtMoney(pay), coNote))
     end
 
     for i = 1, 3 do
@@ -267,7 +267,7 @@ refreshUI = function()
             appraiseBtn:SetText("已看透")
             appraiseBtn:SetDisabled(true)
         else
-            appraiseBtn:SetText(string.format("掌眼%d(%d)", appCost, appLeft))
+            appraiseBtn:SetText(string.format("掌眼%s(%d)", Kit.FmtMoney(appCost), appLeft))
             appraiseBtn:SetDisabled(lot.sold == true or appLeft <= 0 or (Store.state.money or 0) < appCost)
         end
     end
@@ -859,7 +859,7 @@ function M.Enter(data)
                 playerPay = lot.coInvest and floor(lot.reserve * 0.5) or lot.reserve,
                 isPartner = lot.coInvest == true,
                 partner = lot.partner,
-                rivals = { { who = "南市玉器行", bid = lot.reserve - 100 }, { who = "城东藏家", bid = lot.reserve - 200 } },
+                rivals = { { who = "南市玉器行", bid = floor(lot.reserve * 0.92) }, { who = "城东藏家", bid = floor(lot.reserve * 0.85) } },
                 lot = lot,
             })
         end

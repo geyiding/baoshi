@@ -1,5 +1,6 @@
 -- 玉石与名石（翡翠 / 田黄石 / 鸡血石 / 和田玉）：毛料生成、看皮线索、切面评估与品名
 local JadeField = require("Core/JadeField")
+local Config = require("Config")
 
 local M = {}
 
@@ -39,7 +40,7 @@ M.STONES = {
         note = "寿山石帝，温润凝脂带萝卜丝纹",
         products = { "seal", "plaque", "buckle" },
         rinds = { "wuyapi", "huangsha", "baishipi" },
-        priceMul = 1.25,
+        priceMul = 1.0,
     },
     jixue = {
         name = "鸡血石",
@@ -47,7 +48,7 @@ M.STONES = {
         note = "朱砂鲜血入冻地，印石至宝",
         products = { "seal", "plaque", "cabochon" },
         rinds = { "huipiqiao", "heipiqiao", "huangsha" },
-        priceMul = 1.18,
+        priceMul = 1.0,
     },
     hetian = {
         name = "和田玉",
@@ -55,7 +56,7 @@ M.STONES = {
         note = "羊脂油润如凝膏，君子佩玉",
         products = { "plaque", "bangle", "seal" },
         rinds = { "zaohong", "sajin", "qiulipi" },
-        priceMul = 1.12,
+        priceMul = 1.0,
     },
     nanhong = {
         name = "南红玛瑙",
@@ -63,7 +64,7 @@ M.STONES = {
         note = "锦红柿子冻润，中国红宝玉",
         products = { "buckle", "plaque", "cabochon" },
         rinds = { "hongpi", "wuyapi", "huangsha" },
-        priceMul = 1.08,
+        priceMul = 1.0,
     },
     lapis = {
         name = "青金石",
@@ -71,7 +72,7 @@ M.STONES = {
         note = "帝王深蓝洒金点，古域圣石",
         products = { "plaque", "seal", "cabochon" },
         rinds = { "huipiqiao", "baiyan", "wusha" },
-        priceMul = 1.10,
+        priceMul = 1.0,
     },
 }
 
@@ -120,13 +121,49 @@ M.RINDS = {
 }
 
 M.PRODUCTS = {
-    bangle = { name = "手镯", mm = 33.7, note = "最吃料 · 最值钱", mult = 3.0 },
-    buckle = { name = "平安扣", mm = 20.0, note = "寓意好 · 好出手", mult = 1.6 },
-    cabochon = { name = "蛋面", mm = 9.0, note = "只取最好的一小块", mult = 1.25 },
-    plaque = { name = "无事牌", mm = 22.0, note = "端方温润 · 显地显纹", mult = 2.15 },
-    seal = { name = "方章", mm = 18.0, note = "文人印石 · 镇纸藏珍", mult = 2.45 },
-    carving = { name = "雕件", mm = 24.0, note = "因色取巧 · 俏色为王", mult = 2.4 },
+    bangle = { name = "手镯", mm = 33.7, note = "最吃料 · 最值钱", mult = 1.00 },
+    buckle = { name = "平安扣", mm = 20.0, note = "寓意好 · 好出手", mult = 0.26 },
+    cabochon = { name = "蛋面", mm = 9.0, note = "只取最好的一小块", mult = 0.18 },
+    plaque = { name = "无事牌", mm = 22.0, note = "端方温润 · 显地显纹", mult = 0.42 },
+    seal = { name = "方章", mm = 18.0, note = "文人印石 · 镇纸藏珍", mult = 0.65 },
+    carving = { name = "雕件", mm = 24.0, note = "因色取巧 · 俏色为王", mult = 0.46 },
 }
+
+-- 各石种按种水/地子分档的对数价格基准曲线（以手镯基准档=1.0、常规干净好工为锚点）
+M.PRICE_CURVES = {
+    jade = { { 0.0, 500 }, { 0.20, 1200 }, { 0.36, 6000 }, { 0.54, 18000 }, { 0.74, 70000 }, { 0.90, 450000 }, { 1.0, 1000000 } },
+    hetian = { { 0.0, 800 }, { 0.20, 2200 }, { 0.36, 12000 }, { 0.54, 55000 }, { 0.74, 220000 }, { 0.90, 900000 }, { 1.0, 1800000 } },
+    tianhuang = { { 0.0, 80000 }, { 0.20, 200000 }, { 0.36, 380000 }, { 0.54, 1000000 }, { 0.74, 2800000 }, { 0.90, 5500000 }, { 1.0, 9000000 } },
+    jixue = { { 0.0, 2500 }, { 0.20, 6500 }, { 0.36, 18000 }, { 0.54, 42000 }, { 0.74, 160000 }, { 0.90, 350000 }, { 1.0, 650000 } },
+    nanhong = { { 0.0, 400 }, { 0.20, 900 }, { 0.36, 2800 }, { 0.54, 14000 }, { 0.74, 52000 }, { 0.90, 120000 }, { 1.0, 220000 } },
+    lapis = { { 0.0, 500 }, { 0.20, 1000 }, { 0.36, 2000 }, { 0.54, 4000 }, { 0.74, 7200 }, { 0.90, 14000 }, { 1.0, 24000 } },
+}
+
+M.COLOR_GAIN = { jade = 2.6, hetian = 0.45, tianhuang = 0.40, jixue = 0.85, nanhong = 0.45, lapis = 0.35 }
+M.UNIQ_MUL = { jade = 2.4, hetian = 1.6, tianhuang = 1.6, jixue = 1.6, nanhong = 1.5, lapis = 1.4 }
+
+M.ROUGH_ASK = {
+    lapis     = { 300,   300,   250,   150 },
+    nanhong   = { 450,   650,   500,   350 },
+    hetian    = { 1200,  2200,  1800,  1600 },
+    jade      = { 1000,  2200,  1800,  1200 },
+    jixue     = { 1800,  3200,  2600,  1800 },
+    tianhuang = { 18000, 28000, 24000, 15000 },
+}
+
+function M.EstimateRoughAsk(rec, jitter)
+    local st = (rec and rec.stone) or "jade"
+    local cfg = M.ROUGH_ASK[st] or M.ROUGH_ASK.jade
+    local rind = rec and rec.rind
+    local goodRind = (rind == "wusha" or rind == "wuyapi" or rind == "sajin")
+    local raw = cfg[1]
+        + ((rec and rec.songhua) and cfg[2] or 0)
+        + ((rec and rec.mang) and cfg[3] or 0)
+        + (goodRind and cfg[4] or 0)
+    local lump = tonumber(rec and rec.lump) or 1.05
+    local jit = tonumber(jitter) or 1.05
+    return max(200, Config.RoundPrice(raw * jit * lump))
+end
 
 function M.StoneName(stone)
     local def = M.STONES[stone or "jade"] or M.STONES.jade
@@ -208,11 +245,11 @@ end
 
 local STONE_WEIGHTS = {
     { "jade", 38 },
-    { "tianhuang", 14 },
-    { "jixue", 14 },
-    { "hetian", 14 },
-    { "nanhong", 10 },
-    { "lapis", 10 },
+    { "nanhong", 20 },
+    { "lapis", 20 },
+    { "hetian", 12 },
+    { "jixue", 8 },
+    { "tianhuang", 2 },
 }
 
 local function pickStone(r)
@@ -275,6 +312,69 @@ local function pickRind(stone, z, r)
     end
 end
 
+local STONE_DEFECT = {
+    nanhong = 1.12,
+    jixue = 1.02,
+    jade = 1.00,
+    tianhuang = 0.96,
+    lapis = 0.92,
+    hetian = 0.76,
+}
+
+function M.CracksOf(rough)
+    local out = {}
+    local function pushOne(cr, defKind)
+        if type(cr) ~= "table" or type(cr.n) ~= "table" then return end
+        local nx, ny, nz = cr.n[1] or 0, cr.n[2] or 1, cr.n[3] or 0
+        local l = sqrt(nx * nx + ny * ny + nz * nz)
+        if l < 1e-5 then nx, ny, nz, l = 0, 1, 0, 1 end
+        local rVal = tonumber(cr.r) or 0.65
+        out[#out + 1] = {
+            n = { nx / l, ny / l, nz / l },
+            d = tonumber(cr.d) or 0,
+            r = rVal,
+            kind = cr.kind or (rVal >= 0.70 and "major" or (defKind or "minor")),
+        }
+    end
+    if type(rough) == "table" then
+        if type(rough.cracks) == "table" and #rough.cracks > 0 then
+            for i = 1, min(3, #rough.cracks) do
+                pushOne(rough.cracks[i], i == 1 and "major" or "minor")
+            end
+        elseif type(rough.crack) == "table" then
+            pushOne(rough.crack, "major")
+        end
+    end
+    return out
+end
+
+function M.AnyCrackNear(rough, x, y, z, tol)
+    local cracks = M.CracksOf(rough)
+    if #cracks == 0 then return false end
+    tol = tol or 0.16
+    local seed = rough and rough.J and rough.J.seed or 0
+    for _, cr in ipairs(cracks) do
+        local cx, cy, cz = cr.n[1] * cr.d, cr.n[2] * cr.d, cr.n[3] * cr.d
+        local dx, dy, dz = x - cx, y - cy, z - cz
+        if sqrt(dx * dx + dy * dy + dz * dz) <= (cr.r + 0.06) then
+            local sd = JadeField.CrackSD(x, y, z, cr, seed)
+            if math.abs(sd) < tol then
+                return true, cr
+            end
+        end
+    end
+    return false
+end
+
+function M.FlawColor(stone)
+    if stone == "lapis" then
+        return { 0.86, 0.85, 0.80 }
+    elseif stone == "hetian" then
+        return { 0.82, 0.78, 0.68 }
+    end
+    return { 0.09, 0.11, 0.08 }
+end
+
 function M.MakeJadeRough(seed, force)
     force = force or {}
     local r = JadeField.Rng((JadeField.Imul32(seed + 17, 2654435761) ~ 0x5bd1e995) & 0xFFFFFFFF)
@@ -292,7 +392,7 @@ function M.MakeJadeRough(seed, force)
             thr = 0.62 - colorAmt * 0.32,
             vein = 0.55 + r() * 0.35,
             warp = 0.9 + r() * 0.7,
-            cotton = force.cotton ~= nil and force.cotton or min(0.65, (1.0 - z) * 0.55 * r() + 0.04),
+            cotton = force.cotton ~= nil and force.cotton or min(0.90, (0.16 + (1.0 - z) * 0.58) * (0.55 + r() * 0.85)),
         }
     elseif stone == "jixue" then
         J = {
@@ -301,7 +401,7 @@ function M.MakeJadeRough(seed, force)
             thr = 0.76 - colorAmt * 0.44,
             vein = 0.65 + r() * 0.32,
             warp = 0.8 + r() * 0.8,
-            cotton = force.cotton ~= nil and force.cotton or min(0.75, (1.0 - z) * 0.65 * r() + 0.06),
+            cotton = force.cotton ~= nil and force.cotton or min(0.95, (0.22 + (1.0 - z) * 0.65) * (0.55 + r() * 0.85)),
         }
     elseif stone == "hetian" then
         J = {
@@ -310,7 +410,7 @@ function M.MakeJadeRough(seed, force)
             thr = 0.54 - colorAmt * 0.28,
             vein = 0.16 + r() * 0.25,
             warp = 0.4 + r() * 0.5,
-            cotton = force.cotton ~= nil and force.cotton or min(0.45, (1.0 - z) * 0.40 * r() + 0.02),
+            cotton = force.cotton ~= nil and force.cotton or min(0.85, (0.14 + (1.0 - z) * 0.55) * (0.55 + r() * 0.85)),
         }
     else
         J = {
@@ -319,25 +419,66 @@ function M.MakeJadeRough(seed, force)
             thr = 0.78 - colorAmt * 0.42,
             vein = 0.3 + r() * 0.6,
             warp = 0.6 + r() * 0.9,
-            cotton = force.cotton ~= nil and force.cotton or min(1.0, (1.0 - z) * 0.9 * r() + 0.1),
+            cotton = force.cotton ~= nil and force.cotton or min(1.0, (0.20 + (1.0 - z) * 0.68) * (0.55 + r() * 0.85)),
         }
     end
+    J.dirt = force.dirt ~= nil and force.dirt or (r() < 0.68 and min(1.0, 0.28 + (1.0 - z) * 0.42 + r() * 0.28) or 0.0)
+    local mossChance = (stone == "lapis") and 0.72 or 0.52
+    J.moss = force.moss ~= nil and force.moss or (r() < mossChance and min(1.0, 0.25 + (1.0 - z) * 0.45 + r() * 0.30) or 0.0)
 
     local rind = force.rind or pickRind(stone, z, r)
-    local crack = nil
-    if r() < 0.22 then
-        local nx, ny, nz = r() - 0.5, r() - 0.5, r() - 0.5
-        local cd = (r() - 0.5) * 0.6
-        local cr = 0.5 + r() * 0.5
-        local L = sqrt(nx * nx + ny * ny + nz * nz)
-        if L == 0 then L = 1 end
-        crack = { n = { nx / L, ny / L, nz / L }, d = cd, r = cr }
+    local cracks = {}
+    if type(force.cracks) == "table" then
+        for i = 1, min(3, #force.cracks) do
+            local fc = force.cracks[i]
+            if type(fc) == "table" and type(fc.n) == "table" then
+                local nx, ny, nz = fc.n[1] or 0, fc.n[2] or 1, fc.n[3] or 0
+                local l = sqrt(nx * nx + ny * ny + nz * nz)
+                if l < 1e-5 then nx, ny, nz, l = 0, 1, 0, 1 end
+                cracks[#cracks + 1] = {
+                    n = { nx / l, ny / l, nz / l },
+                    d = tonumber(fc.d) or 0,
+                    r = tonumber(fc.r) or 0.65,
+                    kind = fc.kind or (i == 1 and "major" or "minor"),
+                }
+            end
+        end
+    else
+        local defect = max(0.4, min(1.5, (STONE_DEFECT[stone] or 1.0) * (1.10 - z * 0.20) * (force.defectMul or 1.0)))
+        local p0 = max(0.08, min(0.55, 0.22 / defect))
+        local rem = 1.0 - p0
+        local p1 = rem * max(0.34, min(0.62, 0.51 / (0.85 + 0.15 * defect)))
+        local p2 = rem * 0.36
+        local rc = r()
+        local nCracks = (rc < p0 and 0) or (rc < p0 + p1 and 1) or (rc < p0 + p1 + p2 and 2) or 3
+        if force.minCracks ~= nil then nCracks = max(force.minCracks, nCracks) end
+        if force.maxCracks ~= nil then nCracks = min(force.maxCracks, nCracks) end
+        for i = 1, nCracks do
+            local nx, ny, nz, L = 0.6, 0.7, 0.38, 1.0
+            for _ = 1, 6 do
+                local ax, ay, az = r() - 0.5, r() - 0.5, r() - 0.5
+                local al = sqrt(ax * ax + ay * ay + az * az)
+                if al >= 0.05 then
+                    nx, ny, nz, L = ax, ay, az, al
+                    break
+                end
+            end
+            local isMajor = (i == 1)
+            local cd = isMajor and ((r() - 0.5) * 0.58) or ((r() < 0.5 and -1 or 1) * (0.18 + r() * 0.42))
+            local cr = isMajor and (0.78 + r() * 0.52) or (0.36 + r() * 0.30)
+            cracks[#cracks + 1] = {
+                n = { nx / L, ny / L, nz / L },
+                d = cd,
+                r = cr,
+                kind = isMajor and "major" or "minor",
+            }
+        end
     end
+    local crack = cracks[1]
     local lump = 0.94 + r() * 0.34
     local songhua = (colorAmt > 0.45 and hue ~= "none") and true or (r() < 0.15)
     local mang = z > 0.55 and (r() < 0.75) or (r() < 0.2)
-    local sMul = (M.STONES[stone] and M.STONES[stone].priceMul) or 1.0
-    local ask = round((620 + (songhua and 1180 or 0) + (mang and 960 or 0) + ((rind == "wusha" or rind == "wuyapi" or rind == "sajin") and 620 or 0)) * (0.8 + r() * 0.5) * lump * sMul / 10) * 10
+    local ask = M.EstimateRoughAsk({ stone = stone, songhua = songhua, mang = mang, rind = rind, lump = lump }, 0.8 + r() * 0.5)
     return {
         kind = "jade",
         stone = stone,
@@ -349,6 +490,7 @@ function M.MakeJadeRough(seed, force)
         J = J,
         rind = rind,
         crack = crack,
+        cracks = cracks,
         lump = lump,
         songhua = songhua,
         mang = mang,
@@ -357,19 +499,27 @@ function M.MakeJadeRough(seed, force)
 end
 
 function M.SampleStats(rough, pts)
-    local g, gmax, cot, n = 0.0, 0.0, 0.0, 0
+    local g, gmax, cot, dirtSum, dirtMax, mossSum, mossMax, n = 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0
     local vals = {}
     for _, p in ipairs(pts) do
-        local gr, ct = JadeField.JadeAt(p[1], p[2], p[3], rough.J)
+        local gr, ct, dt, ms = JadeField.JadeAt(p[1], p[2], p[3], rough.J)
         g = g + gr
         if gr > gmax then gmax = gr end
         cot = cot + ct
+        dt = dt or 0.0
+        ms = ms or 0.0
+        dirtSum = dirtSum + dt
+        if dt > dirtMax then dirtMax = dt end
+        mossSum = mossSum + ms
+        if ms > mossMax then mossMax = ms end
         n = n + 1
         vals[n] = gr
     end
     local denom = max(1, n)
     g = g / denom
     cot = cot / denom
+    local dirt = min(1.0, (dirtSum / denom) * 0.65 + dirtMax * 0.35)
+    local moss = min(1.0, (mossSum / denom) * 0.65 + mossMax * 0.35)
     local varr = 0.0
     for i = 1, n do
         local d = vals[i] - g
@@ -379,6 +529,8 @@ function M.SampleStats(rough, pts)
         green = g,
         gmax = gmax,
         cotton = cot,
+        dirt = dirt,
+        moss = moss,
         even = 1.0 - sqrt(varr / denom) * 2.0,
     }
 end

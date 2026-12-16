@@ -303,6 +303,19 @@ M.JadePiece = JadePiece
 
 local JADE_SHADER = "Shaders/BLGL/Jade.shader"
 
+function M.ApplyFlawUniforms(mat, rough)
+    if not mat or not rough then return end
+    local cracks = JadeData.CracksOf(rough)
+    local c1, c2, c3 = cracks[1], cracks[2], cracks[3]
+    mat:SetShaderParameter("u_crack", Variant(c1 and Vector4(c1.n[1], c1.n[2], c1.n[3], c1.d) or Vector4(0, 1, 0, 99)))
+    mat:SetShaderParameter("u_crack2", Variant(c2 and Vector4(c2.n[1], c2.n[2], c2.n[3], c2.d) or Vector4(0, 1, 0, 99)))
+    mat:SetShaderParameter("u_crack3", Variant(c3 and Vector4(c3.n[1], c3.n[2], c3.n[3], c3.d) or Vector4(0, 1, 0, 99)))
+    local J = rough.J or {}
+    mat:SetShaderParameter("u_flaw", Variant(Vector4(J.dirt or 0.0, J.moss or 0.0, c2 and c2.r or 0.0, c3 and c3.r or 0.0)))
+    local fc = JadeData.FlawColor(rough.stone)
+    mat:SetShaderParameter("u_flaw_col", Variant(Vector3(fc[1], fc[2], fc[3])))
+end
+
 local function toMatrix4(m)
     -- m is 16-element column-major array; UrhoX Matrix4 constructor takes row-major 16 floats
     return Matrix4(
@@ -370,7 +383,8 @@ function M.CreatePiece(parent, rough, opts)
 
     local H = JadeData.HUES[rough.hue] or JadeData.HUES.green
     local bc = JadeData.BodyColor(rough.zhong or 0.6, rough.stone)
-    local cr = type(rough.crack) == "table" and rough.crack or nil
+    local cracks = JadeData.CracksOf(rough)
+    local cr = cracks[1]
     local toRough = opts.toRough or Poly.MatIdentity()
 
     mat:SetShaderParameter("u_to_rough", Variant(toMatrix4(toRough)))
@@ -382,11 +396,7 @@ function M.CreatePiece(parent, rough, opts)
     mat:SetShaderParameter("u_hue", Variant(Vector3(H.col[1], H.col[2], H.col[3])))
     mat:SetShaderParameter("u_hue_deep", Variant(Vector3(H.deep[1], H.deep[2], H.deep[3])))
     mat:SetShaderParameter("u_body", Variant(Vector3(bc[1], bc[2], bc[3])))
-    if cr then
-        mat:SetShaderParameter("u_crack", Variant(Vector4(cr.n[1], cr.n[2], cr.n[3], cr.d)))
-    else
-        mat:SetShaderParameter("u_crack", Variant(Vector4(0, 1, 0, 99)))
-    end
+    M.ApplyFlawUniforms(mat, rough)
     mat:SetShaderParameter("u_lab", Variant(Vector4(0, 0, 0, 0)))
 
     self.mm = mm
@@ -510,7 +520,8 @@ function M.BoulderMaterial(rough)
     local H = JadeData.HUES[rough.hue] or JadeData.HUES.green
     local bc = JadeData.BodyColor(rough.zhong or 0.6, rough.stone)
     local rindCol = (JadeData.RINDS[rough.rind] or JadeData.RINDS.huangsha).col
-    local cr = type(rough.crack) == "table" and rough.crack or nil
+    local cracks = JadeData.CracksOf(rough)
+    local cr = cracks[1]
 
     mat:SetShaderParameter("u_j", Variant(Vector4(rough.J.scale, rough.J.thr, rough.J.vein, rough.J.warp)))
     mat:SetShaderParameter("u_j2", Variant(Vector4(rough.J.cotton, rough.zhong, rough.J.seed, 0.0)))
@@ -521,11 +532,7 @@ function M.BoulderMaterial(rough)
     mat:SetShaderParameter("u_flags", Variant(Vector4(rough.songhua and 1.0 or 0.0, rough.mang and 1.0 or 0.0, cr and cr.r or 0.0, 0.0)))
     mat:SetShaderParameter("u_mang_axis", Variant(Vector3(0.28, 0.94, 0.19)))
     mat:SetShaderParameter("u_rind", Variant(Vector3(rindCol[1], rindCol[2], rindCol[3])))
-    if cr then
-        mat:SetShaderParameter("u_crack", Variant(Vector4(cr.n[1], cr.n[2], cr.n[3], cr.d)))
-    else
-        mat:SetShaderParameter("u_crack", Variant(Vector4(0, 1, 0, 99)))
-    end
+    M.ApplyFlawUniforms(mat, rough)
     mat:SetShaderParameter("u_lab", Variant(Vector4(0, 0, 0, 0)))
     mat:SetShaderParameter("u_env_log", Variant(Vector2(-14.0, 24.0)))
     return mat

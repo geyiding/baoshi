@@ -18,6 +18,7 @@ local SAVE_FILE = "save.json"
 local TMP_FILE = "save.json.tmp"
 local BAK_FILE = "save.json.bak"
 local VERSION = 1
+local PRICE_VER = Config.PRICE_VER or 2
 
 local KEY_META = "bj_meta"
 local KEY_PROG = "bj_prog"
@@ -74,6 +75,7 @@ end
 local function freshState()
     local st = {
         v = VERSION,
+        priceVer = PRICE_VER,
         savedAt = 0,
         saveSeq = 0,
         money = Config.START_MONEY,
@@ -121,6 +123,83 @@ local function freshState()
         stats = { mined = 0, cut = 0, jadeCut = 0, carved = 0, paved = 0, forged = 0, sold = 0, unique = 0, deepestFloor = 1, geodes = 0, fakesCaught = 0, fakesSold = 0 },
     }
     return st
+end
+
+local function reappraiseSavedPiece(p, st)
+    if type(p) ~= "table" or p.master then return end
+    local oldVal = tonumber(p.price) or 0
+    local outVal = nil
+    if p.kind == "jade" then
+        local prod = p.product or (p.design and "carving" or "buckle")
+        local out = Judge.JudgeJade({
+            stone = p.stone or "jade",
+            zhong = p.zhong or 0.5,
+            hue = p.hue or "green",
+            green = p.green or 0.5,
+            cotton = p.cotton or 0.10,
+            dirt = p.dirt or 0,
+            moss = p.moss or 0,
+            cracked = p.cracked or false,
+            crackCount = p.crackCount or (p.cracked and 1 or 0),
+            majorCracks = p.majorCracks,
+            minorCracks = p.minorCracks,
+            phenom = p.phenom,
+            polish = p.polish or 0.92,
+            shape = p.shape or 1.0,
+            product = prod,
+            metal = p.metal,
+            treat = p.treat,
+        })
+        outVal = out and out.value
+    elseif p.kind == "gem" then
+        local out = Judge.JudgeGem({
+            species = p.species or "amethyst",
+            sat = p.sat or 0.9,
+            clarity = p.clarity or 0.10,
+            rare = p.rare,
+            phenom = p.phenom or p.rare,
+            crackInside = p.crackInside,
+            crackSevere = p.crackSevere,
+            tierErr = p.tierErr or { crown = 0.02, pav = 0.02 },
+            polish = p.polish or 0.92,
+            carat = p.carat or p.ct or 1.2,
+            cut = p.cut or "round",
+            kind = p.mount or "ring",
+            mount = p.mount or "ring",
+            metal = p.metal or "gold",
+            treat = p.treat,
+        })
+        outVal = out and out.value
+        if outVal and type(p.halo) == "table" and p.halo.seats then
+            local hSeats, hN = MultiData.DecodeSeats(p.halo.seats)
+            local hEv = MultiData.Evaluate(hSeats, hN)
+            local mv = MultiData.MeleeValue(hEv, p.halo.craft or 0.85) * (p.halo.double and 1.8 or 1.0)
+            outVal = outVal * 1.12 + mv
+        end
+    elseif p.kind == "metal" then
+        local out = MetalData.JudgeMetal(p)
+        outVal = out and out.value
+    elseif p.kind == "multi" and p.seats then
+        local seats, n = MultiData.DecodeSeats(p.seats)
+        local ev = MultiData.Evaluate(seats, n)
+        local out = MultiData.JudgeTennis(ev, p.craft or 0.85, p.metal or "gold", p.product or "tennis", p.accessory)
+        outVal = out and out.value
+    end
+    if not outVal or outVal <= 0 then return end
+    local mult = (p.bought or p.fromAuction) and 1.0 or Config.SaleMultiplier(st)
+    local newVal = math.max(50, Config.RoundPrice(outVal * mult))
+    p.price = newVal
+    if p.apparentPrice ~= nil then
+        if type(p.treat) == "table" and p.treat.known then
+            p.apparentPrice = Config.RoundPrice(newVal / math.max(0.05, tonumber(p.treat.trueMul) or 0.1))
+        else
+            p.apparentPrice = newVal
+        end
+    end
+    if (tonumber(p.costPaid) or 0) > 0 and oldVal > 0 then
+        local ratio = math.max(1.0, math.min(50.0, newVal / oldVal))
+        p.costPaid = Config.RoundPrice((tonumber(p.costPaid) or 0) * ratio)
+    end
 end
 
 local function sanitizeRawOre(r, idx)
@@ -252,6 +331,9 @@ local function normalizeState(d)
             if p.green == nil then p.green = tonumber(p.color) or 0.75 end
             if p.crack ~= nil and type(p.crack) ~= "table" then p.crack = nil end
             if not p.J then p.J = JadeData.MakeJadeRough(p.seed or 319, { stone = p.stone }).J end
+            if p.product == "cabochon" and not p.metal and type(p.name) == "string" and p.name:sub(-3) == "戒" then
+                p.metal = "gold"
+            end
         end
     end
     for _, r in ipairs(st.haul) do
@@ -357,6 +439,36 @@ local function normalizeState(d)
         end
         st.stats.deepestFloor = math.max(1, math.floor(st.stats.deepestFloor or 1))
     end
+    local pv = math.floor(tonumber(d.priceVer) or 1)
+    if pv < PRICE_VER then
+        st.money = math.max(Config.START_MONEY, math.floor((tonumber(st.money) or 0) * 10))
+        for _, p in ipairs(st.pieces) do
+            reappraiseSavedPiece(p, st)
+        end
+        for _, r in ipairs(st.warehouse) do
+            if type(r) == "table" and r.kind == "jade" and not r.rescue then
+                r.ask = JadeData.EstimateRoughAsk(r)
+            end
+        end
+        for _, r in ipairs(st.haul) do
+            if type(r) == "table" and r.kind == "jade" and not r.rescue then
+                r.ask = JadeData.EstimateRoughAsk(r)
+            end
+        end
+        st.sellers = {}
+        st.sellersDay = 0
+        st.buyers = {}
+        st.buyersDay = 0
+        st.parlorQueue = {}
+        st.parlorDay = 0
+        st.parlorTotal = 0
+        st.market = {}
+        st.marketDay = 0
+        st.auction = {}
+        st.pubAuction = nil
+        st._migratedPriceVer = true
+    end
+    st.priceVer = PRICE_VER
     return st
 end
 
@@ -466,6 +578,7 @@ local function packCloudData()
     local st = M.state
     local meta = {
         v = VERSION,
+        priceVer = st.priceVer or PRICE_VER,
         savedAt = st.savedAt,
         saveSeq = st.saveSeq,
         day = st.day,
@@ -637,6 +750,7 @@ function M.FetchCloud(cb)
                     local cloudNewer = (cAt > lAt) or (cAt == lAt and cSeq > lSeq)
                     if cloudNewer then
                         local merged = {
+                            priceVer = cMeta.priceVer,
                             savedAt = cAt,
                             saveSeq = cSeq,
                             day = cMeta.day,
@@ -684,6 +798,7 @@ function M.FetchCloud(cb)
                             pieces = cPieces,
                         }
                         M.state = normalizeState(merged)
+                        M.state._migratedPriceVer = nil
                         M.SaveLocal(true)
                         M.cloudSavedAt = cAt
                     end
@@ -729,6 +844,10 @@ function M.Load()
     if not decoded then decoded = readJsonFile(BAK_FILE) end
     if decoded and decoded.v == VERSION and type(decoded.data) == "table" then
         M.state = normalizeState(decoded.data)
+        if M.state._migratedPriceVer then
+            M.state._migratedPriceVer = nil
+            M.SaveLocal(false)
+        end
         M.localSavedAt = M.state.savedAt
         M.localStatus = "已读取"
     else
@@ -854,7 +973,9 @@ function M.AddOre(kind, delta)
         end
         M.MarkDirty()
     end
-    return M.OreCount(kind)
+    M._NormalizeState = normalizeState
+
+return M.OreCount(kind)
 end
 
 function M.DustCount(kind)
@@ -1075,5 +1196,7 @@ function M.NewId()
     idSeq = idSeq + 1
     return string.format("p%x%02x%x", os.time() % 65536, idSeq % 256, math.random(0, 4095))
 end
+
+M._NormalizeState = normalizeState
 
 return M

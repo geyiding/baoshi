@@ -46,13 +46,19 @@ local function judgeCarving(ev, carveQ, polish)
     local def = CarveData.DESIGNS[S.design]
     local green = min(1.0, ev.green * 0.55 + ev.greenMax * 0.45)
     if not ev.hasWhite and ev.green <= 0.0 then green = ev.greenAll end
+    local cCnt = S.crackCount or (S.cracked and 1 or 0)
     local out = Judge.JudgeJade({
         stone = r.stone or "jade",
         zhong = r.zhong,
         hue = r.hue,
         green = green,
         cotton = ev.cotton,
-        cracked = S.cracked,
+        dirt = ev.dirt or 0,
+        moss = ev.moss or 0,
+        cracked = S.cracked or (cCnt > 0),
+        crackCount = cCnt,
+        majorCracks = S.majorCracks or 0,
+        minorCracks = S.minorCracks or 0,
         phenom = r.phenom,
         polish = polish,
         shape = 0.5 + 0.5 * carveQ,
@@ -233,7 +239,14 @@ local function goReveal()
         zhong = r.zhong,
         green = outcome.green,
         cotton = ev.cotton,
+        dirt = ev.dirt or 0,
+        moss = ev.moss or 0,
         cracked = S.cracked,
+        crackCount = S.crackCount or (S.cracked and 1 or 0),
+        majorCracks = S.majorCracks or 0,
+        minorCracks = S.minorCracks or 0,
+        crack = r.crack,
+        cracks = r.cracks,
         phenom = r.phenom,
         phenomName = outcome.phenomName,
         originId = r.originId,
@@ -255,7 +268,40 @@ local function goReveal()
     Store.state.stats.carved = (Store.state.stats.carved or 0) + 1
     if outcome.unique then Store.state.stats.unique = (Store.state.stats.unique or 0) + 1 end
     Store.MarkDirty()
-    App.Goto("reveal", { piece = rec, outcome = outcome, pieces = { rec }, outcomes = { outcome } })
+    local pieces = {}
+    for _, p in ipairs(S.prePieces or {}) do pieces[#pieces + 1] = p end
+    pieces[#pieces + 1] = rec
+    local outs = {}
+    for _, o in ipairs(S.preOutcomes or {}) do outs[#outs + 1] = o end
+    outs[#outs + 1] = outcome
+    if S.pendingCarves and #S.pendingCarves > 0 then
+        local nxt = S.pendingCarves[1]
+        local rest = {}
+        for i = 2, #S.pendingCarves do rest[#rest + 1] = S.pendingCarves[i] end
+        App.Goto("jadecarve", {
+            rough = r,
+            M = nxt.M,
+            eval = nxt.eval,
+            pendingCarves = rest,
+            pendingShape = S.pendingShape,
+            prePieces = pieces,
+            preOutcomes = outs,
+        })
+    elseif S.pendingShape and S.pendingShape.items and #S.pendingShape.items > 0 then
+        local sh = S.pendingShape
+        local mainIt = sh.items[1]
+        App.Goto("jadeshape", {
+            rough = sh.rough or r,
+            kind = mainIt.kind,
+            M = mainIt.M,
+            eval = mainIt.eval,
+            items = sh.items,
+            prePieces = pieces,
+            preOutcomes = outs,
+        })
+    else
+        App.Goto("reveal", { piece = pieces[1], outcome = outs[1], pieces = pieces, outcomes = outs })
+    end
 end
 
 -- ---------------------------------------------------------------------------
@@ -500,7 +546,7 @@ function M.Build()
                         { ev.word, "俏色", qc },
                         { string.format("%d%%", floor(ev.green * 100 + 0.5)), "要绿处", C.gold },
                         { whiteW, "要白处", C.gold },
-                        { string.format("%d金", S.estValue or 0), "估价", C.gold },
+                        { Kit.FmtMoney(S.estValue or 0, "金"), "估价", C.gold },
                     }
                     local colW = (w - 32) / 4
                     for i, item in ipairs(vals) do
@@ -702,6 +748,13 @@ function M.Enter(data)
         rough = rough,
         M = matM,
         cracked = planEval.cracked == true,
+        crackCount = planEval.crackCount or (planEval.cracked and 1 or 0),
+        majorCracks = planEval.majorCracks or 0,
+        minorCracks = planEval.minorCracks or 0,
+        pendingCarves = data.pendingCarves,
+        pendingShape = data.pendingShape,
+        prePieces = data.prePieces or {},
+        preOutcomes = data.preOutcomes or {},
         design = data.design or "leaf",
         place = CarveData.DefaultPlace(),
         flip = false,

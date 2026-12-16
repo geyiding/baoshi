@@ -15,8 +15,8 @@ M.STRATA = {
         id = 1,
         name = "浅岩砾层",
         geodeChance = 0.20,
-        goldMin = 60,
-        goldMax = 110,
+        goldMin = 300,
+        goldMax = 550,
         stabDrain = 0,
         jadeChance = 0.34,
         rareBias = 0,
@@ -38,8 +38,8 @@ M.STRATA = {
         id = 2,
         name = "石英晶脉",
         geodeChance = 0.45,
-        goldMin = 100,
-        goldMax = 175,
+        goldMin = 550,
+        goldMax = 950,
         stabDrain = 0,
         jadeChance = 0.44,
         rareBias = 1,
@@ -61,8 +61,8 @@ M.STRATA = {
         id = 3,
         name = "赤铁老坑",
         geodeChance = 0.65,
-        goldMin = 150,
-        goldMax = 250,
+        goldMin = 900,
+        goldMax = 1500,
         stabDrain = 3.0,
         jadeChance = 0.50,
         rareBias = 2,
@@ -84,8 +84,8 @@ M.STRATA = {
         id = 4,
         name = "暗河玄岩",
         geodeChance = 0.78,
-        goldMin = 210,
-        goldMax = 340,
+        goldMin = 1400,
+        goldMax = 2200,
         stabDrain = 3.6,
         jadeChance = 0.54,
         rareBias = 3,
@@ -107,8 +107,8 @@ M.STRATA = {
         id = 5,
         name = "地心宝窟",
         geodeChance = 0.88,
-        goldMin = 290,
-        goldMax = 460,
+        goldMin = 2000,
+        goldMax = 3200,
         stabDrain = 4.2,
         jadeChance = 0.52,
         rareBias = 4,
@@ -139,7 +139,7 @@ M.DISTRICTS = {
         pin = { 0.28, 0.72 },
         unlockFame = 0,
         unlockCost = 0,
-        leaseCost = 2200,
+        leaseCost = 12000,
         leaseBatch = 2,
         fragileMul = 1.0,
         specialty = "和田·田黄·入门料",
@@ -150,8 +150,8 @@ M.DISTRICTS = {
         name = "帕敢场口",
         pin = { 0.28, 0.50 },
         unlockFame = 20,
-        unlockCost = 3200,
-        leaseCost = 5500,
+        unlockCost = 25000,
+        leaseCost = 45000,
         leaseBatch = 2,
         fragileMul = 1.0,
         specialty = "莫西沙·木那·帝王绿",
@@ -162,8 +162,8 @@ M.DISTRICTS = {
         name = "抹谷红宝",
         pin = { 0.71, 0.54 },
         unlockFame = 60,
-        unlockCost = 7500,
-        leaseCost = 9800,
+        unlockCost = 68000,
+        leaseCost = 95000,
         leaseBatch = 2,
         fragileMul = 1.05,
         specialty = "鸽血红·矢车菊·星光",
@@ -174,8 +174,8 @@ M.DISTRICTS = {
         name = "木佐矿崖",
         pin = { 0.29, 0.28 },
         unlockFame = 120,
-        unlockCost = 14000,
-        leaseCost = 16000,
+        unlockCost = 140000,
+        leaseCost = 180000,
         leaseBatch = 2,
         fragileMul = 1.35,
         specialty = "达碧兹·祖母绿·猫眼",
@@ -186,8 +186,8 @@ M.DISTRICTS = {
         name = "金伯利筒",
         pin = { 0.71, 0.21 },
         unlockFame = 200,
-        unlockCost = 24000,
-        leaseCost = 26000,
+        unlockCost = 280000,
+        leaseCost = 360000,
         leaseBatch = 2,
         fragileMul = 1.15,
         specialty = "艳彩粉蓝钻·巨晶",
@@ -225,8 +225,8 @@ local DISTRICT_THEME = {
         title = "深岩老坑",
         jadeChance = 0.44,
         geodeChance = 0.58,
-        goldMin = 95,
-        goldMax = 185,
+        goldMin = 450,
+        goldMax = 900,
         bigChance = 0.34,
         galaxyChance = 0.09,
         zhongMin = 0.28,
@@ -510,24 +510,26 @@ function M.MakeFloorRough(seed, floorNum, rareBonus, opts)
             local cAmt = min(0.98, orig.greenBias * 0.65 + rng() * 0.55)
             rough = JadeData.MakeJadeRough(seed, {
                 stone = "jade", zhong = z, hue = hue, colorAmt = cAmt, rind = orig.rind,
+                defectMul = 0.72 + (orig.crackOdd or 0.25) * 1.1,
             })
-            if rng() < orig.crackOdd and not rough.crack then
-                rough.crack = { n = { 0.4, 0.8, 0.44 }, d = 0.12, r = 0.65 }
-            end
             rough.originId = orig.id
             rough.originName = orig.name
             if z >= 0.72 and rng() < (0.22 + rb * 0.04) then
                 rough.phenom = orig.phenoms[floor(rng() * #orig.phenoms) + 1]
             end
         else
-            local stWeights = { { "jade", 40 }, { "hetian", 14 }, { "tianhuang", 13 }, { "jixue", 13 }, { "nanhong", 10 }, { "lapis", 10 } }
-            local stone = pickWeighted(stWeights, rng)
             local depthTier = dTier
-            local zBase = (depthTier == 1 and 0.22) or (depthTier == 2 and 0.36) or 0.50
+            local stWeights = (depthTier >= 3)
+                and { { "jade", 38 }, { "nanhong", 16 }, { "lapis", 12 }, { "hetian", 16 }, { "jixue", 14 }, { "tianhuang", 4 } }
+                or ((depthTier == 2)
+                    and { { "jade", 38 }, { "nanhong", 20 }, { "lapis", 18 }, { "hetian", 13 }, { "jixue", 9 }, { "tianhuang", 2 } }
+                    or { { "jade", 36 }, { "nanhong", 24 }, { "lapis", 24 }, { "hetian", 10 }, { "jixue", 5 }, { "tianhuang", 1 } })
+            local stone = pickWeighted(stWeights, rng)
+            local zBase = (depthTier == 1 and 0.14) or (depthTier == 2 and 0.28) or 0.44
             local zMin = zBase + rb * 0.03
             if minTier >= 2 then zMin = max(zMin, 0.80)
             elseif minTier >= 1 then zMin = max(zMin, 0.62) end
-            local z = min(0.97, zMin + (1.0 - zMin) * (rng() ^ 1.25))
+            local z = min(0.97, zMin + (1.0 - zMin) * (rng() ^ 1.45))
             if stone == "jade" then
                 local orig = M.HPAKANT_ORIGINS[floor(rng() * #M.HPAKANT_ORIGINS) + 1]
                 local hue = rng() < 0.72 and "green" or (rng() < 0.6 and "lavender" or "none")
@@ -537,10 +539,8 @@ function M.MakeFloorRough(seed, floorNum, rareBonus, opts)
                 elseif minTier >= 1 then zOrig = max(zOrig, 0.62) end
                 rough = JadeData.MakeJadeRough(seed, {
                     stone = "jade", zhong = zOrig, hue = hue, colorAmt = cAmt, rind = orig.rind,
+                    defectMul = 0.72 + (orig.crackOdd or 0.25) * 1.1,
                 })
-                if rng() < orig.crackOdd and not rough.crack then
-                    rough.crack = { n = { 0.4, 0.8, 0.44 }, d = 0.12, r = 0.65 }
-                end
                 rough.originId = orig.id
                 rough.originName = orig.name
                 if zOrig >= 0.70 and rng() < (0.18 + depthTier * 0.06 + rb * 0.03) then

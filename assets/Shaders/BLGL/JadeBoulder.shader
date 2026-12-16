@@ -14,6 +14,11 @@ uniform vec4 u_flags = vec4(0.0, 0.0, 0.0, 0.0);
 uniform vec3 u_mang_axis = vec3(0.28, 0.94, 0.19);
 uniform vec3 u_rind = vec3(0.5, 0.42, 0.3);
 uniform vec4 u_crack = vec4(0.0, 1.0, 0.0, 99.0);
+uniform vec4 u_crack2 = vec4(0.0, 1.0, 0.0, 99.0);
+uniform vec4 u_crack3 = vec4(0.0, 1.0, 0.0, 99.0);
+// x = dirt, y = moss, z = crack2R, w = crack3R
+uniform vec4 u_flaw = vec4(0.0, 0.0, 0.0, 0.0);
+uniform vec3 u_flaw_col = vec3(0.09, 0.11, 0.08);
 uniform vec2 u_env_log = vec2(-14.0, 24.0);
 uniform vec4 u_key_dir = vec4(-0.4, 0.82, -0.45, 0.65);
 uniform vec3 u_key_col = vec3(1.0, 0.95, 0.88);
@@ -74,7 +79,12 @@ float jfbm(vec3 x, int oct, uint s) {
     return v;
 }
 
-vec2 jadeAt(vec3 p) {
+float crackSD(vec3 p, vec4 cr, uint s) {
+    float wig = jfbm(vec3(p.x * 3.2 + 4.1, p.y * 3.2 - 2.7, p.z * 3.2 + 1.9), 2, s + 67u) * 0.045;
+    return dot(cr.xyz, p) - cr.w + wig;
+}
+
+vec4 jadeAt4(vec3 p) {
     uint s = uint(u_j2.z + 0.5);
     vec3 w = vec3(
         jfbm(p * 0.6 + 11.0, 2, s + 1u),
@@ -86,9 +96,35 @@ vec2 jadeAt(vec3 p) {
     float green = smoothstep(u_j.y, u_j.y + 0.16, g);
     float vv = max(0.0, 1.0 - abs(jfbm(q * 1.9 + 7.0, 3, s + 9u)));
     green = max(green, pow(vv, 10.0) * u_j.z);
-    float c = jfbm(p * 9.0 + w * 0.5, 3, s + 13u) * 0.5 + 0.5;
-    float cotton = smoothstep(0.4, 0.64, c) * u_j2.x;
-    return vec2(green, cotton);
+
+    float clump = smoothstep(0.32, 0.68, jfbm(vec3(p.x * 2.3 + w.x * 0.8 + 5.2, p.y * 2.3 + w.y * 0.8, p.z * 2.3 + w.z * 0.8 - 3.1), 3, s + 11u) * 0.5 + 0.5);
+    float wisp = smoothstep(0.36, 0.68, jfbm(p * 7.8 + w * 0.5, 3, s + 13u) * 0.5 + 0.5);
+    float cotton = min(1.0, (clump * 0.72 + wisp * 0.58) * (0.45 + 0.75 * clump) * u_j2.x);
+
+    float dirt = 0.0;
+    if (u_flaw.x > 0.001) {
+        float dZone = smoothstep(0.38, 0.68, jfbm(vec3(p.x * 2.7 - 8.3, p.y * 2.7 + 4.1, p.z * 2.7 + 2.9), 2, s + 29u) * 0.5 + 0.5);
+        float dSpeck = smoothstep(0.62, 0.78, jn(p * 16.5 + w * 0.6, s + 31u) * 0.5 + 0.5);
+        dirt = min(1.0, dSpeck * (0.25 + 0.95 * dZone) * u_flaw.x);
+    }
+
+    float moss = 0.0;
+    if (u_flaw.y > 0.001) {
+        vec3 mp = vec3(
+            (p.x * 0.8 + p.y * 0.6) * 4.2 + w.x * 1.85 - 3.7,
+            (-p.x * 0.6 + p.y * 0.8) * 4.2 + w.y * 1.85 + 6.4,
+            (p.z * 0.86 + p.x * 0.51) * 4.2 + w.z * 1.85 + 1.9
+        );
+        float mN = jfbm(mp, 3, s + 43u) * 0.5 + 0.5;
+        float mDet = jn(mp * 2.7 + vec3(2.3, -5.1, 3.4), s + 47u) * 0.10;
+        moss = smoothstep(0.54, 0.84, mN + mDet) * u_flaw.y;
+    }
+
+    return vec4(green, cotton, dirt, moss);
+}
+
+vec2 jadeAt(vec3 p) {
+    return jadeAt4(p).xy;
 }
 
 float rindHeight(vec3 p, float fineLod) {
@@ -105,12 +141,15 @@ float rindHeight(vec3 p, float fineLod) {
     return ridge1 * 0.48 + ridge2 * 0.24 + sand * 0.18 + grit * 0.10;
 }
 
-vec3 jadeSurf(vec3 p, out float cot) {
-    vec2 gc = jadeAt(p);
+vec3 jadeSurf(vec3 p, out float cot, out float flawRough) {
+    vec4 gc = jadeAt4(p);
     vec3 hue = mix(u_hue, u_hue_deep, smoothstep(0.45, 1.0, gc.x));
     vec3 alb = mix(u_body, hue, gc.x);
+    alb = mix(alb, u_flaw_col, gc.w * 0.58);
+    alb = mix(alb, vec3(0.06, 0.05, 0.05), gc.z * 0.92);
     cot = gc.y;
-    return mix(alb, vec3(0.92, 0.92, 0.89), gc.y * 0.85);
+    flawRough = clamp(gc.y * 0.35 + gc.z * 0.25 + gc.w * 0.25, 0.0, 0.65);
+    return mix(alb, vec3(0.96, 0.96, 0.94), gc.y * 0.88);
 }
 
 vec3 sample_env_strip(vec3 w, float strip_idx) {
@@ -157,11 +196,33 @@ void fragment() {
 
     float zz = u_j2.y;
     float cot;
-    vec3 jc = jadeSurf(v_rp, cot);
+    float flawRough;
+    vec3 jc = jadeSurf(v_rp, cot, flawRough);
 
-    float cd = abs(dot(u_crack.xyz, v_rp) - u_crack.w);
-    float crackLine = (1.0 - smoothstep(0.0, 0.012, cd)) * step(length(v_rp - u_crack.xyz * u_crack.w), u_flags.z);
-    jc = mix(jc, vec3(0.95), crackLine * 0.9);
+    uint cSeed = uint(u_j2.z + 0.5);
+    float maxCore = 0.0;
+    vec4 crArr[3];
+    crArr[0] = u_crack; crArr[1] = u_crack2; crArr[2] = u_crack3;
+    float crRad[3];
+    crRad[0] = u_flags.z; crRad[1] = u_flaw.z; crRad[2] = u_flaw.w;
+    for (int ci = 0; ci < 3; ci++) {
+        float crR = crRad[ci];
+        if (crR > 0.005) {
+            vec4 crV = crArr[ci];
+            float inDisc = step(length(v_rp - crV.xyz * crV.w), crR);
+            float cd = abs(crackSD(v_rp, crV, cSeed));
+            float isMaj = step(0.70, crR);
+            float coreW = mix(0.0055, 0.0115, isMaj);
+            float haloW = mix(0.014, 0.025, isMaj);
+            float coreA = mix(0.68, 0.94, isMaj);
+            float haloA = mix(0.30, 0.48, isMaj);
+            float core = (1.0 - smoothstep(0.0, coreW, cd)) * inDisc;
+            float halo = (1.0 - smoothstep(coreW * 0.6, haloW, cd)) * (1.0 - core) * inDisc;
+            jc = mix(jc, vec3(0.88, 0.87, 0.84), halo * haloA);
+            jc = mix(jc, vec3(0.09, 0.07, 0.06), core * coreA);
+            maxCore = max(maxCore, core * isMaj);
+        }
+    }
     vec3 jDiff = mix(pow(jc, vec3(1.6)), jc, 1.0 - zz) * mix(0.9, 0.3, zz);
 
     float mBroad = jfbm(v_rp * 1.9 + vec3(h0 * 0.35), 3, 73u) * 0.5 + 0.5;
@@ -201,7 +262,8 @@ void fragment() {
     vec3 V = normalize(CAMERA_POSITION_WORLD - VERTEX);
 
     float stageMix = clamp(u_amb_sky.w, 0.0, 1.0);
-    float rough = mix(0.90 - 0.12 * band - 0.24 * wetHalo, mix(0.16, 0.22, stageMix), inner);
+    float innerRough = clamp(mix(0.16, 0.22, stageMix) + flawRough + maxCore * 0.55, 0.14, 0.88);
+    float rough = mix(0.90 - 0.12 * band - 0.24 * wetHalo, innerRough, inner);
     vec3 keyDir = normalize(u_key_dir.xyz);
     vec3 rimDir = normalize(u_rim_dir.xyz);
     float ndl = max(dot(N, keyDir), 0.0);
@@ -250,15 +312,25 @@ void fragment() {
     // 水头自发光
     lit += jc * inner * zz * zz * 0.18;
 
-    // 强光手电打灯（含真实隔裂阻光断影）
+    // 强光手电打灯（含真实隔裂阻光断影，多道裂隙联动）
     if (u_torch.w > 0.0) {
         float dist = length(v_rp - u_torch.xyz);
-        float sd_p = dot(u_crack.xyz, v_rp) - u_crack.w;
-        float sd_t = dot(u_crack.xyz, u_torch.xyz) - u_crack.w;
-        float inCrackDisc = step(length(v_rp - u_crack.xyz * u_crack.w), u_flags.z) * step(0.01, u_flags.z);
-        float acrossCrack = step(0.0, -sd_p * sd_t) * smoothstep(0.0, 0.016, abs(sd_p)) * inCrackDisc;
-        float crackShadow = mix(1.0, 0.06, acrossCrack);
-        float crackSeam = (1.0 - smoothstep(0.0, 0.024, abs(sd_p))) * inCrackDisc;
+        float crackShadow = 1.0;
+        float crackSeam = 0.0;
+        for (int ci = 0; ci < 3; ci++) {
+            float crR = crRad[ci];
+            if (crR > 0.005) {
+                vec4 crV = crArr[ci];
+                float sd_p = crackSD(v_rp, crV, cSeed);
+                float sd_t = crackSD(u_torch.xyz, crV, cSeed);
+                float inCrackDisc = step(length(v_rp - crV.xyz * crV.w), crR);
+                float isMajT = step(0.70, crR);
+                float acrossCrack = step(0.0, -sd_p * sd_t) * smoothstep(0.0, 0.016, abs(sd_p)) * inCrackDisc;
+                crackShadow = min(crackShadow, mix(1.0, mix(0.30, 0.06, isMajT), acrossCrack));
+                float seam = (1.0 - smoothstep(0.0, 0.024, abs(sd_p))) * inCrackDisc;
+                crackSeam = max(crackSeam, seam);
+            }
+        }
 
         float k = mix(13.5, 1.8, zz);
         float glow = exp(-dist * k) * u_torch.w * crackShadow;

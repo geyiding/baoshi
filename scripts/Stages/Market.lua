@@ -74,7 +74,7 @@ local function openPiecePicker(candidates, onPick)
         if row then
             if p then
                 local g = Judge.GRADES[p.grade or 2] or Judge.GRADES[2]
-                row.btn:SetText(string.format("%s · %s · %d金", p.name or "藏品", g.name, floor(p.price or 0)))
+                row.btn:SetText(string.format("%s · %s · %s金", p.name or "藏品", g.name, Kit.FmtMoney(p.price or 0)))
                 row.btn:SetVisible(true)
                 row.piece = p
             else
@@ -99,11 +99,11 @@ local function deliverCurrentOrder()
         Audio.Play("coin")
         refreshAll()
         if certed then
-            Kit.ShowToast(string.format("带证加成！+%d金 +%d声望", rew, fg))
+            Kit.ShowToast(string.format("带证加成！+%s金 +%d声望", Kit.FmtMoney(rew), fg))
         elseif early then
-            Kit.ShowToast(string.format("提前交付+10%%！+%d金 +%d声望", rew, fg))
+            Kit.ShowToast(string.format("提前交付+10%%！+%s金 +%d声望", Kit.FmtMoney(rew), fg))
         else
-            Kit.ShowToast(string.format("成交 +%d金 +%d声望", rew, fg))
+            Kit.ShowToast(string.format("成交 +%s金 +%d声望", Kit.FmtMoney(rew), fg))
         end
     end
     if #cands == 1 then
@@ -154,7 +154,7 @@ local function runHaggle(action, pointId)
     if outcome == "sold" then
         Audio.Play("coin")
         Audio.Play("stamp")
-        Kit.ShowToast(string.format("成交 +%d金 +%d声望", floor(info.price or 0), floor(info.fame or 0)))
+        Kit.ShowToast(string.format("成交 +%s金 +%d声望", Kit.FmtMoney(info.price or 0), floor(info.fame or 0)))
     elseif outcome == "walked" then
         Audio.Play("drop", 0.7)
         Kit.ShowToast("客人拂袖离席，藏品留柜", true)
@@ -198,7 +198,7 @@ local function refreshActiveOrdersModal()
                 local urg = urgencyLabel(ord)
                 row.ordIdx = i
                 row.title:SetText(string.format("[%s] %s", urg, ord.title or "委托"))
-                row.sub:SetText(string.format("赏%d金 · %s · 扣%d金", floor(ord.reward or 0), remStr, floor(ord.penalty or 0)))
+                row.sub:SetText(string.format("赏%s金 · %s · 扣%s金", Kit.FmtMoney(ord.reward or 0), remStr, Kit.FmtMoney(ord.penalty or 0)))
                 if #matches > 0 then
                     row.btn:SetText(string.format("交付(%d)", #matches))
                     row.btn:SetVisualState("gold", { 24, 28, 24, 255 }, 1.0)
@@ -246,8 +246,8 @@ local function refreshGuestDocks()
         dockOrdIdxLbl:SetText(string.format("来客 %d/%d · %s", curPos, total, ord.title))
         local urgTxt = string.format("%s%d天", urgencyLabel(ord), ord.span or 5)
         local matches = Economy.FindMatchingPieces(ord)
-        local tailTxt = #matches > 0 and string.format("可交%d件", #matches) or string.format("违约扣%d金", floor(ord.penalty or 0))
-        dockSubLbl:SetText(string.format("赏%d金 · %s · %s", floor(ord.reward or 0), urgTxt, tailTxt))
+        local tailTxt = #matches > 0 and string.format("可交%d件", #matches) or string.format("违约扣%s金", Kit.FmtMoney(ord.penalty or 0))
+        dockSubLbl:SetText(string.format("赏%s金 · %s · %s", Kit.FmtMoney(ord.reward or 0), urgTxt, tailTxt))
 
         if #matches > 0 then
             dockPrimaryBtn:SetText(string.format("交付(%d)", #matches))
@@ -272,8 +272,8 @@ local function refreshGuestDocks()
         local sl, p = g.seller, g.piece
         dockSellIdxLbl:SetText(string.format("来客 %d/%d · %s", curPos, total, p.name or "待检货"))
         local appV = floor(sl.apparentPrice or p.apparentPrice or p.price or 0)
-        dockSellSubLbl:SetText(string.format("外观估 %d金 · 卖家开价 %d金", appV, floor(sl.ask or 0)))
-        sellBuyBtn:SetText(string.format("收 %d金", floor(sl.ask or 0)))
+        dockSellSubLbl:SetText(string.format("外观估 %s金 · 卖家开价 %s金", Kit.FmtMoney(appV), Kit.FmtMoney(sl.ask or 0)))
+        sellBuyBtn:SetText("收 " .. Kit.FmtMoney(sl.ask or 0, "金"))
     else
         if orderDock then orderDock:SetVisible(false) end
         if sellerDock then sellerDock:SetVisible(false) end
@@ -319,7 +319,7 @@ local function refreshGuestDocks()
             if pitchCancelBtn then pitchCancelBtn:SetVisible(true) end
         else
             st.pickingPitch = false
-            dockBuySubLbl:SetText(string.format("估价 %d金 · 出价 %d金 (%s)", baseV, offerV, pctTag))
+            dockBuySubLbl:SetText(string.format("估价 %s金 · 出价 %s金 (%s)", Kit.FmtMoney(baseV), Kit.FmtMoney(offerV), pctTag))
             if buyDismissBtn then buyDismissBtn:SetVisible(true) end
             buyAcceptBtn:SetVisible(true)
             buySmallBtn:SetVisible(true)
@@ -346,7 +346,7 @@ local function openReservePicker(piece)
     st.consignPiece = piece
     local base = max(200, floor(piece.price or 400))
     if resvSubLbl then
-        resvSubLbl:SetText(string.format("%s · 估价 %d金 · 成交抽佣8%%", piece.name or "藏品", base))
+        resvSubLbl:SetText(string.format("%s · 估价 %s金 · 成交抽佣8%%", piece.name or "藏品", Kit.FmtMoney(base)))
     end
     for i, rCfg in ipairs(Economy.CONSIGN_RESERVES) do
         local b = resvBtns[i]
@@ -355,7 +355,7 @@ local function openReservePicker(piece)
                 b:SetText("无保留价（必成交）")
             else
                 local rp = floor(base * rCfg.mul / 10) * 10
-                b:SetText(string.format("%s（%d金 · 流拍退柜扣3%%）", rCfg.label, rp))
+                b:SetText(string.format("%s（%s金 · 流拍退柜扣3%%）", rCfg.label, Kit.FmtMoney(rp)))
             end
         end
     end
@@ -376,12 +376,12 @@ local function submitConsignWithReserve(tierIdx)
         if res.passed then
             Audio.Play("drop", 0.7)
             refreshAll()
-            Kit.ShowToast(string.format("流拍退柜（最高%d < %d）扣%d金", floor(res.topBid or 0), floor(res.reservePrice or 0), floor(res.fee or 0)), true)
+            Kit.ShowToast(string.format("流拍退柜（最高%s < %s）扣%s金", Kit.FmtMoney(res.topBid or 0), Kit.FmtMoney(res.reservePrice or 0), Kit.FmtMoney(res.fee or 0)), true)
         else
             Audio.Play("stamp")
             Audio.Play("coin")
             refreshAll()
-            Kit.ShowToast(string.format("成交%d金 佣%d 实得+%d金", floor(res.finalPrice or 0), floor(res.commission or 0), floor(res.netIncome or 0)))
+            Kit.ShowToast(string.format("成交%s金 佣%s 实得+%s金", Kit.FmtMoney(res.finalPrice or 0), Kit.FmtMoney(res.commission or 0), Kit.FmtMoney(res.netIncome or 0)))
         end
     else
         Kit.ShowToast(type(res) == "string" and res or "无法送拍", true)
@@ -402,7 +402,7 @@ local function runAucBidAction(action)
         Audio.Play("coin")
         local lot = info and info.lot
         local kindTxt = (lot and lot.lotType == "piece") and "已收入展柜" or "已入工坊仓库"
-        Kit.ShowToast(string.format("落槌拍得！-%d金 · %s", floor(info and info.price or 0), kindTxt))
+        Kit.ShowToast(string.format("落槌拍得！-%s金 · %s", Kit.FmtMoney(info and info.price or 0), kindTxt))
         st.aucBid = nil
     elseif outcome == "folded" then
         Audio.Play("drop", 0.7)
@@ -430,13 +430,13 @@ local function refreshAuctionBidDock()
     local ld = (bid.leadIdx and bid.leadIdx > 0 and bid.bidders) and bid.bidders[bid.leadIdx] or nil
     local leadTxt = bid.playerLeading and "我方领衔" or (ld and (ld.client .. "领衔") or "起拍")
     aucBidTitleLbl:SetText(string.format("图录竞拍 #%d · %s", bid.lotIdx or 1, lot.title or "拍品"))
-    aucBidSubLbl:SetText(string.format("现价 %d金 · %s · 估价 %d金", cur, leadTxt, floor(lot.estPrice or cur)))
+    aucBidSubLbl:SetText(string.format("现价 %s金 · %s · 估价 %s金", Kit.FmtMoney(cur), leadTxt, Kit.FmtMoney(lot.estPrice or cur)))
 
     local followAmt = cur + step
     local raiseAmt = cur + step * 2
-    aucFollowBtn:SetText(string.format("跟 +%d", step))
+    aucFollowBtn:SetText("跟 +" .. Kit.FmtMoney(step))
     aucFollowBtn:SetDisabled((Store.state.money or 0) < followAmt)
-    aucRaiseBtn:SetText(string.format("加档 +%d", step * 2))
+    aucRaiseBtn:SetText("加档 +" .. Kit.FmtMoney(step * 2))
     aucRaiseBtn:SetDisabled((Store.state.money or 0) < raiseAmt)
 end
 
@@ -465,7 +465,7 @@ local function refreshAuctionDock()
         if #st.lastAucLogs > 0 and isDay then
             aucLogLbl:SetText("上件喊价：" .. table.concat(st.lastAucLogs, " → "))
         else
-            aucLogLbl:SetText(string.format("%s · 起拍 %d金 · 估价 %d金", lot.certLine or "", floor(lot.startPrice or 0), floor(lot.estPrice or 0)))
+            aucLogLbl:SetText(string.format("%s · 起拍 %s金 · 估价 %s金", lot.certLine or "", Kit.FmtMoney(lot.startPrice or 0), Kit.FmtMoney(lot.estPrice or 0)))
         end
         aucLogLbl:SetVisible(true)
     else
@@ -476,7 +476,7 @@ local function refreshAuctionDock()
     end
 
     if isDay and lot then
-        aucBuyBtn:SetText(lot.bought and (lot.soldTo == "player" and "已拍得" or "已流转") or string.format("举牌 %d金+", floor(lot.startPrice or 0)))
+        aucBuyBtn:SetText(lot.bought and (lot.soldTo == "player" and "已拍得" or "已流转") or string.format("举牌 %s金+", Kit.FmtMoney(lot.startPrice or 0)))
         aucBuyBtn:SetDisabled(lot.bought == true or (Store.state.money or 0) < (lot.startPrice or 0))
         aucBuyBtn:SetVisible(true)
         aucSellBtn:SetVisible(true)
@@ -507,7 +507,7 @@ local function runVipAction(action)
         local p = info and info.price or 0
         local f = info and info.fame or 0
         Kit.RefreshChrome()
-        Kit.ShowToast(string.format("落槌成交 +%d金 +%d声望", floor(p), floor(f)))
+        Kit.ShowToast(string.format("落槌成交 +%s金 +%d声望", Kit.FmtMoney(p), floor(f)))
         st.vip = nil
         App.Goto("cabinet", { tab = 2 })
         return
@@ -532,7 +532,7 @@ local function refreshVipDock()
     local pct = floor((cur - base) / base * 100 + 0.5)
     local ld = vip.bidders and vip.bidders[vip.leadIdx or 1]
     vipTitleLbl:SetText(string.format("包厢抢拍 · 第%d/%d轮 · %s", vip.round or 1, vip.maxRounds or 3, p.name or "珍宝"))
-    vipSubLbl:SetText(string.format("现价 %d金 (+%d%%) · %s领衔", cur, pct, ld and ld.client or ""))
+    vipSubLbl:SetText(string.format("现价 %s金 (+%d%%) · %s领衔", Kit.FmtMoney(cur), pct, ld and ld.client or ""))
     vipLampBtn:SetText(vip.usedLamp and "已压灯" or "压灯显宝")
     vipLampBtn:SetDisabled(vip.usedLamp == true or vip.closed == true)
     vipPushBtn:SetDisabled((vip.round or 1) >= (vip.maxRounds or 3) or vip.closed == true)
@@ -594,9 +594,9 @@ function M.Build()
             refreshAll()
             if type(returns) == "table" and #returns > 0 then
                 local r0 = returns[1]
-                Kit.ShowToast(string.format("售假退赔！退%d金 声望-%d", floor(r0.refund or 0), #returns * 25), true)
+                Kit.ShowToast(string.format("售假退赔！退%s金 声望-%d", Kit.FmtMoney(r0.refund or 0), #returns * 25), true)
             elseif (expired or 0) > 0 then
-                Kit.ShowToast(string.format("第%d天 · %d单违约扣%d金", d, expired, floor(totalFine or 0)), true)
+                Kit.ShowToast(string.format("第%d天 · %d单违约扣%s金", d, expired, Kit.FmtMoney(totalFine or 0)), true)
             elseif (delivered or 0) > 0 then
                 Kit.ShowToast(string.format("第%d天 · 矿队送%d石", d, delivered))
             else
@@ -1034,7 +1034,13 @@ function M.Build()
                     local ok, rew, fg, early, certed = Economy.DeliverOrder(row.ordIdx, cands[1].id)
                     if ok then
                         Audio.Play("coin")
-                        Kit.ShowToast(certed and string.format("带证！+%d金 +%d声望", rew, fg) or (early and string.format("提前+10%%！+%d金", rew) or string.format("成交 +%d金 +%d声望", rew, fg)))
+                        if certed then
+                            Kit.ShowToast(string.format("带证！+%s金 +%d声望", Kit.FmtMoney(rew), fg))
+                        elseif early then
+                            Kit.ShowToast(string.format("提前+10%%！+%s金", Kit.FmtMoney(rew)))
+                        else
+                            Kit.ShowToast(string.format("成交 +%s金 +%d声望", Kit.FmtMoney(rew), fg))
+                        end
                         refreshAll()
                     end
                 elseif #cands > 1 then
@@ -1044,7 +1050,7 @@ function M.Build()
                         local ok, rew, fg = Economy.DeliverOrder(targetIdx, p.id)
                         if ok then
                             Audio.Play("coin")
-                            Kit.ShowToast(string.format("成交 +%d金 +%d声望", rew, fg))
+                            Kit.ShowToast(string.format("成交 +%s金 +%d声望", Kit.FmtMoney(rew), fg))
                             refreshAll()
                         end
                     end)
@@ -1159,7 +1165,7 @@ function M.Build()
                     local cTex = isLead and "Textures/UI/btn_ink_active.png" or "Textures/UI/card_jade_item.png"
                     local cSpec = isLead and { dstX = 10, dstY = 10, srcX = 40, srcY = 36 } or { dstX = 10, dstY = 10, srcX = 24, srcY = 24 }
                     Draw.NineSlice(vg, cTex, chipX, chipY, chipW, 28, cSpec, bd.dropped and 0.55 or 0.96)
-                    local bStr = bd.dropped and "弃权" or ((bd.bid and bd.bid > 0) and string.format("%d金", floor(bd.bid)) or "观望")
+                    local bStr = bd.dropped and "弃权" or ((bd.bid and bd.bid > 0) and Kit.FmtMoney(bd.bid, "金") or "观望")
                     Draw.TextFit(vg, chipX + chipW * 0.5, chipY + 14, bStr, chipW - 10, 11, isLead and C.gold or C.paper, "c", "m", "sans", "bold")
                 end
 
@@ -1170,7 +1176,7 @@ function M.Build()
                     local qx = floor((w - qw) * 0.5)
                     local qy = 122
                     Draw.PaperCard(vg, qx, qy, qw, qh, 8)
-                    Draw.TextFit(vg, qx + 14, qy + 18, string.format("%s · %s（%d金）", ld.client, ld.tag, floor(ld.bid or 0)), qw - 28, 12, { 156, 34, 42, 255 }, "l", "m", "serif", "bold")
+                    Draw.TextFit(vg, qx + 14, qy + 18, string.format("%s · %s（%s金）", ld.client, ld.tag, Kit.FmtMoney(ld.bid or 0)), qw - 28, 12, { 156, 34, 42, 255 }, "l", "m", "serif", "bold")
                     Draw.TextFit(vg, qx + 14, qy + 39, ld.quote or "", qw - 28, 12, { 40, 26, 18, 255 }, "l", "m", "serif", "bold")
                 end
 
@@ -1253,7 +1259,7 @@ function M.Build()
                         Draw.TextFit(vg, bx + bw - 37, by + 22, "卖货客", 46, 9.5, { 255, 248, 236, 255 }, "c", "m", "serif", "bold")
                         Draw.TextFit(vg, bx + 14, by + 22, clientName, bw - 82, 12, { 126, 46, 36, 255 }, "l", "m", "serif", "bold")
                         Draw.TextFit(vg, bx + 14, by + 48, sl.quote or "祖传老货出手，看看成色？", bw - 26, 12, { 40, 26, 18, 255 }, "l", "m", "serif", "bold")
-                        Draw.TextFit(vg, bx + 14, by + 75, string.format("开价 %d 金", floor(sl.ask or 0)), bw - 28, 12.5, { 156, 34, 42, 255 }, "l", "m", "serif", "bold")
+                        Draw.TextFit(vg, bx + 14, by + 75, "开价 " .. Kit.FmtMoney(sl.ask or 0, true), bw - 28, 12.5, { 156, 34, 42, 255 }, "l", "m", "serif", "bold")
 
                         local sw = nvgRadialGradient and nvgRadialGradient(vg, w * 0.5, deskY + 26, 6, 44, nvgRGBA(0, 0, 0, 130), nvgRGBA(0, 0, 0, 0))
                         if sw then
@@ -1284,7 +1290,7 @@ function M.Build()
                         Draw.TextFit(vg, bx + bw - 40, by + 22, dueTag, 52, 9.5, { tagR, tagG, tagB, 255 }, "c", "m", "serif", "bold")
                         Draw.TextFit(vg, bx + 14, by + 23, clientName, bw - 86, 12, { 156, 34, 42, 255 }, "l", "m", "serif", "bold")
                         Draw.TextFit(vg, bx + 14, by + 46, "求制：" .. ord.title, bw - 28, 13.5, { 40, 26, 18, 255 }, "l", "m", "serif", "bold")
-                        Draw.TextFit(vg, bx + 14, by + 67, string.format("赏 %d金 · 违约扣 %d金", floor(ord.reward or 0), floor(ord.penalty or 0)), bw - 28, 11, { 118, 86, 46, 255 }, "l", "m", "serif", "bold")
+                        Draw.TextFit(vg, bx + 14, by + 67, string.format("赏 %s金 · 违约扣 %s金", Kit.FmtMoney(ord.reward or 0), Kit.FmtMoney(ord.penalty or 0)), bw - 28, 11, { 118, 86, 46, 255 }, "l", "m", "serif", "bold")
                         st.deskHit = nil
                     else
                         ---@type table
@@ -1297,7 +1303,7 @@ function M.Build()
                         Draw.TextFit(vg, bx + bw - badgeW * 0.5 - 12, by + 22, tr.name, badgeW - 6, 9.5, { 255, 250, 240, 255 }, "c", "m", "serif", "bold")
                         Draw.TextFit(vg, bx + 14, by + 22, clientName, bw - badgeW - 32, 12, { 126, 46, 36, 255 }, "l", "m", "serif", "bold")
                         Draw.TextFit(vg, bx + 14, by + 48, b.moodLine or tr.lines.intro, bw - 26, 12.0, { 40, 26, 18, 255 }, "l", "m", "serif", "bold", 0, 255, 8.5)
-                        Draw.TextFit(vg, bx + 14, by + 75, string.format("出价 %d 金", floor(b.offer or 0)), bw - 82, 12.5, { 156, 34, 42, 255 }, "l", "m", "serif", "bold")
+                        Draw.TextFit(vg, bx + 14, by + 75, "出价 " .. Kit.FmtMoney(b.offer or 0, true), bw - 82, 12.5, { 156, 34, 42, 255 }, "l", "m", "serif", "bold")
 
                         -- 耐心条（右上角点格）
                         local maxP = max(1, b.maxPatience or 3)
@@ -1380,7 +1386,7 @@ function M.Build()
                         Draw.RoundRect(vg, px + pw - 68, py + 11, 56, 18, 4, nvgRGBA(196, 146, 48, 42), nvgRGBA(218, 178, 92, 185), 0.9)
                         Draw.TextFit(vg, px + pw - 40, py + 20, dayBadge, 50, 9.5, C.gold, "c", "m", "serif", "bold")
                         Draw.TextFit(vg, px + 14, py + 20, string.format("#%d %s", st.aucLotIdx, lot.title or "拍品"), pw - 90, 14, C.gold, "l", "m", "serif", "bold")
-                        Draw.TextFit(vg, px + 14, py + 44, string.format("起拍 %d金 · 估价 %d金", floor(lot.startPrice or 0), floor(lot.estPrice or 0)), pw - 28, 12, C.paper, "l", "m", "sans", "bold")
+                        Draw.TextFit(vg, px + 14, py + 44, string.format("起拍 %s金 · 估价 %s金", Kit.FmtMoney(lot.startPrice or 0), Kit.FmtMoney(lot.estPrice or 0)), pw - 28, 12, C.paper, "l", "m", "sans", "bold")
                         Draw.TextFit(vg, px + 14, py + 66, lot.certLine or "", pw - 28, 11, lot.hasCert and C.jade or C.warn, "l", "m", "serif", "bold")
 
                         if nvgRadialGradient then

@@ -1,4 +1,5 @@
 -- 金银矿料与纯金属首饰配置（自然金/银矿 -> 熔炉提炼金/银/玫瑰金锭 -> 锻造足金足银成件 & 镶饰材料）
+local Config = require("Config")
 local M = {}
 
 local floor, max, min = math.floor, math.max, math.min
@@ -10,7 +11,7 @@ M.ORES = {
         id = "gold",
         name = "自然金矿",
         short = "金矿",
-        sellPrice = 110,
+        sellPrice = 3200,
         icon = "Textures/Metal/ore_gold.png",
         col = { 246, 212, 118, 255 },
         tint = { 1.0, 0.80, 0.24 },
@@ -19,7 +20,7 @@ M.ORES = {
         id = "silver",
         name = "自然银矿",
         short = "银矿",
-        sellPrice = 45,
+        sellPrice = 40,
         icon = "Textures/Metal/ore_silver.png",
         col = { 214, 230, 246, 255 },
         tint = { 0.92, 0.95, 1.0 },
@@ -36,9 +37,11 @@ M.INGOTS = {
         name = "精银锭",
         short = "银锭",
         purity = "足银999",
-        shopPrice = 160,
-        urgentPrice = 200,
-        sellPrice = 115,
+        shopPrice = 110,
+        urgentPrice = 130,
+        sellPrice = 85,
+        retailPerGram = 22,
+        craftPerGram = 6,
         recipe = nil,
         recipeText = "坊市提纯",
         icon = "Textures/Metal/ingot_silver.png",
@@ -49,9 +52,11 @@ M.INGOTS = {
         name = "纯金锭",
         short = "金锭",
         purity = "足金999",
-        shopPrice = 580,
-        urgentPrice = 690,
-        sellPrice = 300,
+        shopPrice = 8000,
+        urgentPrice = 8800,
+        sellPrice = 7600,
+        retailPerGram = 1080,
+        craftPerGram = 100,
         recipe = nil,
         recipeText = "坊市提纯",
         icon = "Textures/Metal/ingot_gold.png",
@@ -62,13 +67,15 @@ M.INGOTS = {
         name = "玫瑰金锭",
         short = "玫金锭",
         purity = "18K玫瑰金",
-        shopPrice = 620,
-        urgentPrice = 740,
-        sellPrice = 320,
+        shopPrice = 6100,
+        urgentPrice = 6700,
+        sellPrice = 5600,
+        retailPerGram = 800,
+        craftPerGram = 100,
         recipe = nil,
-        alloyRecipe = { gold = 1, silver = 1 },
-        alloyYield = 2,
-        recipeText = "1金锭+1银锭",
+        alloyRecipe = { gold = 3, silver = 1 },
+        alloyYield = 4,
+        recipeText = "3金锭+1银锭",
         icon = "Textures/Metal/ingot_silver.png",
         tint = { 0.97, 0.66, 0.55 },
     },
@@ -77,9 +84,11 @@ M.INGOTS = {
         name = "铂金锭",
         short = "铂锭",
         purity = "PT950铂金",
-        shopPrice = 960,
-        urgentPrice = 1150,
-        sellPrice = 480,
+        shopPrice = 3400,
+        urgentPrice = 3800,
+        sellPrice = 3000,
+        retailPerGram = 520,
+        craftPerGram = 80,
         recipe = nil,
         recipeText = "市购珍料",
         icon = "Textures/Metal/ingot_silver.png",
@@ -111,7 +120,7 @@ M.MOLDS = {
         short = "凤羽模",
         finish = "feather",
         patternName = "凤羽细丝纹",
-        price = 500,
+        price = 1500,
         moldBonus = 1.10,
         icon = "Textures/Metal/metal_earring.png",
     },
@@ -122,7 +131,7 @@ M.MOLDS = {
         short = "缠枝模",
         finish = "cloud",
         patternName = "缠枝云纹",
-        price = 600,
+        price = 2800,
         moldBonus = 1.12,
         icon = "Textures/Metal/metal_bangle.png",
     },
@@ -133,7 +142,7 @@ M.MOLDS = {
         short = "如意模",
         finish = "ruyi",
         patternName = "如意云肩纹",
-        price = 750,
+        price = 3600,
         moldBonus = 1.14,
         icon = "Textures/Metal/metal_lock.png",
     },
@@ -170,7 +179,7 @@ M.PRODUCTS = {
     bangle = {
         id = "bangle",
         name = "古法手镯",
-        ingots = 2,
+        ingots = 3,
         grams = 28.0,
         valMul = 1.95,
         icon = "Textures/Metal/metal_bangle.png",
@@ -179,7 +188,7 @@ M.PRODUCTS = {
         id = "lock",
         name = "平安金锁",
         ingots = 2,
-        grams = 22.5,
+        grams = 20.0,
         valMul = 2.05,
         icon = "Textures/Metal/metal_lock.png",
     },
@@ -195,10 +204,10 @@ M.INLAY_NAMES = {
 }
 M.INLAY_VALUE = {
     none = 0,
-    diamond = 280,
-    ruby = 240,
-    emerald = 220,
-    sapphire = 210,
+    diamond = 800,
+    ruby = 600,
+    emerald = 550,
+    sapphire = 500,
 }
 
 function M.IngotDef(key)
@@ -251,14 +260,14 @@ end
 
 M.ORE_VEINS = {
     gold = {
-        { id = "sand",   depth = 1, name = "浅层砂金", pMin = 0.15, pMax = 0.78, pMean = 0.42, clues = { "金星稀疏", "表皮泛淡黄", "砂岩夹金星" }, sell1 = 95,  sell4 = 260 },
-        { id = "quartz", depth = 2, name = "石英金脉", pMin = 0.28, pMax = 0.92, pMean = 0.60, clues = { "脉丝偶现", "白脉缠金丝", "手感略沉实" }, sell1 = 125, sell4 = 350 },
-        { id = "iron",   depth = 3, name = "赤铁老金", pMin = 0.42, pMax = 0.99, pMean = 0.78, clues = { "暗铁裹金", "黑铁抱金核", "沉手泛暗金" }, sell1 = 165, sell4 = 460 },
+        { id = "sand",   depth = 1, name = "浅层砂金", pMin = 0.15, pMax = 0.78, pMean = 0.42, clues = { "金星稀疏", "表皮泛淡黄", "砂岩夹金星" }, sell1 = 2800, sell4 = 8400 },
+        { id = "quartz", depth = 2, name = "石英金脉", pMin = 0.28, pMax = 0.92, pMean = 0.60, clues = { "脉丝偶现", "白脉缠金丝", "手感略沉实" }, sell1 = 4000, sell4 = 12000 },
+        { id = "iron",   depth = 3, name = "赤铁老金", pMin = 0.42, pMax = 0.99, pMean = 0.78, clues = { "暗铁裹金", "黑铁抱金核", "沉手泛暗金" }, sell1 = 5200, sell4 = 15600 },
     },
     silver = {
-        { id = "sand",   depth = 1, name = "浅层铅银", pMin = 0.18, pMax = 0.80, pMean = 0.44, clues = { "银点稀疏", "灰岩夹银斑", "表皮泛冷灰" }, sell1 = 40,  sell4 = 110 },
-        { id = "quartz", depth = 2, name = "石英银脉", pMin = 0.30, pMax = 0.92, pMean = 0.62, clues = { "银丝细弱", "白脉隐银线", "质地较沉实" }, sell1 = 55,  sell4 = 150 },
-        { id = "iron",   depth = 3, name = "玄岩辉银", pMin = 0.45, pMax = 0.99, pMean = 0.80, clues = { "乌岩嵌银", "玄铁抱银核", "沉手泛亮银" }, sell1 = 75,  sell4 = 205 },
+        { id = "sand",   depth = 1, name = "浅层铅银", pMin = 0.18, pMax = 0.80, pMean = 0.44, clues = { "银点稀疏", "灰岩夹银斑", "表皮泛冷灰" }, sell1 = 35, sell4 = 105 },
+        { id = "quartz", depth = 2, name = "石英银脉", pMin = 0.30, pMax = 0.92, pMean = 0.62, clues = { "银丝细弱", "白脉隐银线", "质地较沉实" }, sell1 = 50, sell4 = 150 },
+        { id = "iron",   depth = 3, name = "玄岩辉银", pMin = 0.45, pMax = 0.99, pMean = 0.80, clues = { "乌岩嵌银", "玄铁抱银核", "沉手泛亮银" }, sell1 = 65, sell4 = 195 },
     },
 }
 
@@ -282,16 +291,16 @@ function M.RefineFee(ore)
     ore = ore or {}
     local isBig = (ore.shapeId == "s2x2") or ((tonumber(ore.mass) or 1) >= 3)
     if ore.oreType == "silver" then
-        return isBig and 60 or 25
+        return isBig and 40 or 15
     end
-    return isBig and 140 or 60
+    return isBig and 900 or 350
 end
 
 function M.OreSellPrice(ore)
     ore = ore or {}
     local v = findOreVein(ore.oreType, ore.veinId, ore.depthTier)
     local isBig = (ore.shapeId == "s2x2") or ((tonumber(ore.mass) or 1) >= 3)
-    return isBig and (v.sell4 or 260) or (v.sell1 or 95)
+    return isBig and (v.sell4 or 8400) or (v.sell1 or 2800)
 end
 
 function M.OrePurityTier(purity)
@@ -365,12 +374,12 @@ end
 
 function M.ShopPrice(ingotKey)
     local def = M.INGOTS[ingotKey]
-    return def and def.shopPrice or 580
+    return def and def.shopPrice or 8000
 end
 
 function M.UrgentPrice(ingotKey)
     local def = M.INGOTS[ingotKey]
-    return def and def.urgentPrice or 690
+    return def and def.urgentPrice or 8800
 end
 
 local METAL_WORD = {
@@ -425,9 +434,10 @@ function M.JudgeMetal(rec)
     local q = max(0.35, min(0.99, craft * 0.88 + (inlayKey and 0.08 or 0.04) + (mode == "hand" and 0.02 or 0.0)))
     local g = q >= 0.86 and 4 or (q >= 0.72 and 3 or (q >= 0.55 and 2 or 1))
     local gm = GRADE_META[g] or GRADE_META[2]
-    local gMul = g == 4 and 1.38 or (g == 3 and 1.18 or (g == 2 and 1.00 or 0.84))
-    local baseVal = mDef.shopPrice * pDef.ingots * pDef.valMul * gMul * handBonus * moldBonus + inlayBonus
-    local val = max(120, floor(baseVal / 10 + 0.5) * 10)
+    local gMul = g == 4 and 1.24 or (g == 3 and 1.12 or (g == 2 and 1.00 or 0.90))
+    local perG = (mDef.retailPerGram or 1080) + (mDef.craftPerGram or 100)
+    local baseVal = pDef.grams * perG * gMul * handBonus * moldBonus + inlayBonus
+    local val = max(120, Config.RoundPrice(baseVal))
     local cw
     if mode == "hand" then
         cw = "手打·" .. M.FinishName(finish or "hammer")

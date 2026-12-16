@@ -216,7 +216,8 @@ function M.CreateCarving(parent, rough, opts)
 
     local H = JadeData.HUES[rough.hue] or JadeData.HUES.green
     local bc = JadeData.BodyColor(rough.zhong or 0.6, rough.stone)
-    local cr = type(rough.crack) == "table" and rough.crack or nil
+    local cracks = JadeData.CracksOf(rough)
+    local cr = cracks[1]
     self.mm = CarveData.MM
     self.steps = opts.steps or 20
     self.sigma = JadeData.SigmaMM(rough.zhong or 0.6)
@@ -230,11 +231,7 @@ function M.CreateCarving(parent, rough, opts)
     mat:SetShaderParameter("u_hue", Variant(Vector3(H.col[1], H.col[2], H.col[3])))
     mat:SetShaderParameter("u_hue_deep", Variant(Vector3(H.deep[1], H.deep[2], H.deep[3])))
     mat:SetShaderParameter("u_body", Variant(Vector3(bc[1], bc[2], bc[3])))
-    if cr then
-        mat:SetShaderParameter("u_crack", Variant(Vector4(cr.n[1], cr.n[2], cr.n[3], cr.d)))
-    else
-        mat:SetShaderParameter("u_crack", Variant(Vector4(0, 1, 0, 99)))
-    end
+    JadeMat.ApplyFlawUniforms(mat, rough)
     mat:SetShaderParameter("u_carve", Variant(Vector4(GX, GZ, self.vw, self.nz + 1)))
     self:_uploadCarve2()
 

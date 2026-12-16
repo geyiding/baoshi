@@ -3,10 +3,11 @@ local Species = require("Data/Species")
 local JadeData = require("Data/JadeData")
 local JadeField = require("Core/JadeField")
 local Cuts = require("Data/Cuts")
+local Config = require("Config")
 
 local M = {}
 
-local floor, abs, max, min = math.floor, math.abs, math.max, math.min
+local floor, abs, max, min, exp, log = math.floor, math.abs, math.max, math.min, math.exp, math.log
 
 local function round(x)
     return floor(x + 0.5)
@@ -27,7 +28,7 @@ M.PHENOMENA = {
     galaxy       = { name = "星河", mult = 3.0, note = "体内金星流转，明灭如河" },
     pigeon_blood = { name = "鸽血红", mult = 3.4, tint = { 0.96, 0.03, 0.11 }, note = "赤血荧光炽烈，红宝极境" },
     cornflower   = { name = "矢车菊蓝", mult = 3.2, tint = { 0.14, 0.34, 0.98 }, note = "丝绒皇家蓝调，沉静高贵" },
-    paraiba      = { name = "帕拉伊巴", mult = 3.8, tint = { 0.06, 0.88, 0.94 }, note = "霓虹电光蓝绿，稀世艳彩" },
+    paraiba      = { name = "帕拉伊巴", mult = 12.0, tint = { 0.06, 0.88, 0.94 }, note = "霓虹电光蓝绿，稀世艳彩" },
     star         = { name = "六射星光", mult = 4.0, needCut = "cabochon", note = "高拱素面聚出六射星芒" },
     catseye      = { name = "灵动猫眼", mult = 3.8, needCut = "cabochon", note = "素面弧顶现灵动眼线" },
     trapiche     = { name = "达碧兹", mult = 3.8, note = "六辐天然星轮，世间奇观" },
@@ -38,8 +39,8 @@ M.PHENOMENA = {
     watermelon    = { name = "西瓜双彩", mult = 3.4, tint = { 0.96, 0.28, 0.58 }, note = "红绿双色共生，碧玺名品" },
     jedi_neon     = { name = "绝地霓虹", mult = 3.6, tint = { 1.0, 0.14, 0.46 }, note = "暗光亦耀霓虹粉红" },
     -- 翡翠名石异象
-    dragon_stone   = { name = "龙石种", mult = 3.8, note = "寒光起荧似龙鳞，无棉无裂" },
-    imperial_green = { name = "帝王绿", mult = 3.0, note = "满色正阳浓绿，灯下起荧" },
+    dragon_stone   = { name = "龙石种", mult = 3.4, note = "寒光起荧似龙鳞，无棉无裂" },
+    imperial_green = { name = "帝王绿", mult = 2.6, note = "满色正阳浓绿，灯下起荧" },
     spring_color   = { name = "春带彩", mult = 2.6, note = "紫春翠彩双色共生" },
     tricolor       = { name = "福禄寿", mult = 3.4, note = "红绿紫三彩齐聚，万中无一" },
     snow_cotton    = { name = "木那雪花", mult = 2.5, note = "点点雪花绵浮，意境清绝" },
@@ -170,7 +171,8 @@ local function appraisalGem(rec, s)
     return table.concat(lines)
 end
 
-local MULT_LIST = { [0] = 0.06, [1] = 0.25, [2] = 0.7, [3] = 1.25, [4] = 2.3 }
+local MULT_LIST = { [0] = 0.06, [1] = 0.25, [2] = 0.55, [3] = 1.15, [4] = 2.30 }
+local MOUNT_MUL = { ring = 1.0, pendant = 0.85, earrings = 1.15, brooch = 1.8 }
 
 local TREAT_LABELS = {
     b_jade     = "酸洗充胶（B货）",
@@ -184,7 +186,7 @@ local function applyKnownTreat(rec, value, g, unique, phenomName, words, text)
         return value, g, unique, phenomName, text
     end
     local mul = tonumber(tr.trueMul) or 0.1
-    value = max(20, round((value or 100) * mul / 10) * 10)
+    value = max(30, Config.RoundPrice((value or 100) * mul))
     local lbl = TREAT_LABELS[tr.kind] or "人工处理"
     if tr.level == "处理" then
         g = min(g, 1)
@@ -256,13 +258,14 @@ function M.JudgeGem(rec)
     end
 
     local carat = rec.carat or 0.0
-    local metal = rec.metal and Species.METALS[rec.metal].price or 0
+    local mKey = rec.kind or rec.mount or "ring"
+    local metal = (rec.metal and Species.METALS[rec.metal]) and (Species.METALS[rec.metal].price * (MOUNT_MUL[mKey] or 1.0)) or 0
     local mult = MULT_LIST[g]
     local dispExtra = (sp.disp >= 0.04) and (spec.dispBonus or 0) or 0
     local colorExtra = (rec.species ~= "diamond" and (rec.sat or 1.0) >= 0.85) and (spec.colorBonus or 0) or 0
     local cutMul = (spec.priceMul or 1.0) + dispExtra + colorExtra
-    local settingFee = (rec.kind and rec.kind ~= "loose") and 120 or 0
-    local value = round((sp.price * (max(0.05, carat) ^ 1.5) * mult * cutMul * phenomMul + metal + settingFee) / 10) * 10
+    local settingFee = (rec.kind and rec.kind ~= "loose") and 350 or 0
+    local value = max(20, Config.RoundPrice(sp.price * (max(0.05, carat) ^ 1.5) * mult * cutMul * phenomMul + metal + settingFee))
     local words = {
         color = M.ColorWord(rec.species, rec.sat),
         clarity = M.ClarityWord(clarityEff),
@@ -332,13 +335,26 @@ function M.PieceName(rec)
 end
 
 local HUE_MUL = {
-    green = 1.0, lavender = 0.75, yellow = 0.55, black = 0.6, none = 0.25,
-    juhuang = 1.05, jinyou = 0.92, guihua = 0.78,
-    dahong = 1.05, xianxue = 0.92, niuxue = 0.72,
-    yangzhi = 1.02, biyu = 0.88, tangyu = 0.72, qingbai = 0.68,
-    shizihong = 1.02, jinhong = 0.96, meiguihong = 0.86,
-    diwanglan = 1.02, sajinlan = 0.92,
+    green = 1.0, lavender = 0.65, yellow = 0.45, black = 0.40, none = 0.0,
+    juhuang = 1.0, jinyou = 0.92, guihua = 0.72,
+    dahong = 1.0, xianxue = 0.82, niuxue = 0.55,
+    yangzhi = 1.0, biyu = 0.75, tangyu = 0.55, qingbai = 0.45,
+    shizihong = 1.0, jinhong = 0.96, meiguihong = 0.78,
+    diwanglan = 1.0, sajinlan = 0.80,
 }
+
+local function logInterpCurve(knots, z)
+    if not knots or #knots == 0 then return 1000 end
+    if z <= knots[1][1] then return knots[1][2] end
+    for i = 1, #knots - 1 do
+        local k0, k1 = knots[i], knots[i + 1]
+        if z <= k1[1] then
+            local t = (z - k0[1]) / max(1e-6, k1[1] - k0[1])
+            return exp(log(k0[2]) * (1 - t) + log(k1[2]) * t)
+        end
+    end
+    return knots[#knots][2]
+end
 
 local function jadeText(rec, w, unique, g, ph)
     local stone = rec.stone or "jade"
@@ -375,12 +391,29 @@ local function jadeText(rec, w, unique, g, ph)
     else
         L[#L + 1] = w.color .. "。"
     end
-    if rec.cracked then
-        L[#L + 1] = "惜有一道裂，走了价。"
+    local cCnt = rec.crackCount or (rec.cracked and 1 or 0)
+    local majorC = rec.majorCracks or ((rec.minorCracks == nil and cCnt > 0 and not ((rec.product == "carving" or rec.product == "seal") and cCnt == 1)) and cCnt or 0)
+    local isCracked = (rec.cracked == true) or (cCnt > 0)
+    local dirt = rec.dirt or 0
+    local moss = rec.moss or 0
+    if majorC >= 2 then
+        L[#L + 1] = "惜有多道暗裂穿心，折价颇重。"
+    elseif majorC >= 1 then
+        L[#L + 1] = "惜有大裂穿心，折价颇重。"
+    elseif isCracked then
+        if rec.product == "carving" then
+            L[#L + 1] = "顺细裂巧雕掩瑕，仍略损价值。"
+        else
+            L[#L + 1] = "略带细裂，价值有所折损。"
+        end
+    elseif dirt >= 0.16 or moss >= 0.24 then
+        L[#L + 1] = "略见脏杂斑点。"
+    elseif rec.cotton >= 0.26 then
+        L[#L + 1] = "棉翳偏多，底子略糊。"
     elseif rec.cotton > 0.18 then
         L[#L + 1] = "棉翳略多，底子偏糊。"
     end
-    if g >= 3 and not rec.cracked then
+    if g >= 3 and not isCracked and dirt < 0.16 then
         L[#L + 1] = "值得珍藏。"
     end
     return table.concat(L)
@@ -397,15 +430,43 @@ function M.JudgeJade(rec)
         colorS = min(1.0, rec.green * 1.25) * hueMul + 0.25 * (1.0 - hueMul) * rec.green
     end
     local ph = rec.phenom and M.PHENOMENA[rec.phenom] or nil
-    local clean = max(0.0, 1.0 - rec.cotton * 1.4 - (rec.cracked and 0.6 or 0.0))
-    if rec.phenom == "snow_cotton" and not rec.cracked then
-        clean = max(0.86, 1.0 - (rec.cracked and 0.6 or 0.0))
+    local cCnt = rec.crackCount or (rec.cracked and 1 or 0)
+    local majorC = rec.majorCracks
+    local minorC = rec.minorCracks
+    if majorC == nil and minorC == nil then
+        if cCnt > 0 then
+            if (rec.product == "carving" or rec.product == "seal") and cCnt == 1 then
+                majorC, minorC = 0, 1
+            else
+                majorC, minorC = cCnt, 0
+            end
+        else
+            majorC, minorC = 0, 0
+        end
+    else
+        majorC = majorC or 0
+        minorC = minorC or 0
+        cCnt = max(cCnt, majorC + minorC)
+    end
+    local isCracked = (rec.cracked == true) or (cCnt > 0)
+    local dirt = rec.dirt or 0
+    local moss = rec.moss or 0
+    local cot = rec.cotton or 0
+    local isSnow = (rec.phenom == "snow_cotton" and not isCracked)
+    local crackPen = majorC >= 2 and 0.85 or (majorC == 1 and 0.72 or (minorC >= 2 and 0.50 or (minorC == 1 and 0.34 or 0.0)))
+    local clean = max(0.0, 1.0 - cot * 1.4 - dirt * 0.95 - moss * 0.70 - crackPen)
+    if isSnow then
+        clean = max(0.72, 1.0 - dirt * 0.95 - moss * 0.70)
     end
     local shape = rec.shape ~= nil and rec.shape or 1.0
     local work = (max(0.0, min(1.0, rec.polish)) ^ 1.4) * shape
     local q = 0.36 * z + 0.32 * colorS + 0.18 * clean + 0.14 * work
-    if rec.cracked then
-        q = min(q, 0.5)
+    if majorC >= 1 then
+        q = min(q, 0.34)
+    elseif minorC >= 2 then
+        q = min(q, 0.44)
+    elseif minorC == 1 then
+        q = min(q, 0.56)
     end
     local g
     if q >= 0.8 then g = 4
@@ -415,28 +476,104 @@ function M.JudgeJade(rec)
     else g = 0 end
 
     local unique = false
-    if not rec.cracked then
+    if not isCracked and dirt < 0.16 and moss < 0.24 then
         if stone == "jade" and rec.hue == "green" and z > 0.82 and rec.green > 0.62 then unique = true
         elseif stone == "tianhuang" and rec.hue == "juhuang" and z > 0.78 and rec.green > 0.52 then unique = true
         elseif stone == "jixue" and rec.hue == "dahong" and z > 0.76 and rec.green > 0.56 then unique = true
-        elseif stone == "hetian" and rec.hue == "yangzhi" and z > 0.84 and rec.cotton < 0.06 then unique = true
+        elseif stone == "hetian" and rec.hue == "yangzhi" and z > 0.84 and cot < 0.06 then unique = true
         elseif stone == "nanhong" and rec.hue == "shizihong" and z > 0.78 and rec.green > 0.54 then unique = true
-        elseif stone == "lapis" and rec.hue == "diwanglan" and z > 0.78 and rec.cotton < 0.08 then unique = true
+        elseif stone == "lapis" and rec.hue == "diwanglan" and z > 0.78 and cot < 0.08 then unique = true
         end
         if ph and (z >= 0.62 or (rec.phenom == "snow_cotton" and z >= 0.55)) then
             unique = true
         end
     end
-    local phMul = (unique and ph and ph.mult) or (unique and 2.5 or 1.0)
-    local zMul = 24.0 + (z ^ 3) * 1600.0
-    local cMul = 1.0 + colorS * 9.0 * hueMul
-    local prod = JadeData.PRODUCTS[rec.product] or JadeData.PRODUCTS.buckle
-    local sMul = (JadeData.STONES[stone] and JadeData.STONES[stone].priceMul) or 1.0
-    local value = round(zMul * cMul * prod.mult * sMul * (0.35 + clean * 0.65) * (0.6 + work * 0.4) * phMul * (rec.metal and 1.1 or 1.0) / 10) * 10 + (rec.metal and 260 or 0)
+    local uniqBase = (JadeData.UNIQ_MUL and JadeData.UNIQ_MUL[stone]) or 1.8
+    local phMul = (unique and ph and ph.mult) or (unique and uniqBase or 1.0)
+    local curves = JadeData.PRICE_CURVES or {}
+    local zBase = logInterpCurve(curves[stone] or curves.jade, z)
+    local cMul = 1.0
+    if rec.hue ~= "none" and hueMul > 0 then
+        local cs = min(1.0, (rec.green or 0) * 1.25) * hueMul
+        local cGain = (JadeData.COLOR_GAIN and JadeData.COLOR_GAIN[stone]) or 1.0
+        cMul = 1.0 + (cs ^ 1.35) * cGain
+    end
+    local prodKey = rec.product or "buckle"
+    local prod = JadeData.PRODUCTS[prodKey] or JadeData.PRODUCTS.buckle
+    local cleanPriceBase = isSnow and 1.0 or (1.0 - min(0.10, cot) * 1.4)
+    local qualMul = (0.35 + cleanPriceBase * 0.65) * (0.6 + work * 0.4) / 0.885
+
+    local isCarve = (prodKey == "carving")
+    local isSeal = (prodKey == "seal")
+    local sens = (prodKey == "cabochon" or prodKey == "plaque") and 1.25
+        or ((prodKey == "bangle" or prodKey == "buckle") and 1.05
+        or (isSeal and 0.85 or 0.72))
+    local cottonMul = 1.0
+    if not isSnow and cot > 0.10 then
+        local cotRate = (stone == "hetian") and 0.65 or 1.05
+        cottonMul = max(0.40, 1.0 - (cot - 0.10) * cotRate * sens)
+    end
+    local dirtMul = (dirt > 0) and max(0.35, 1.0 - dirt * 0.95 * sens) or 1.0
+    local mossMul = 1.0
+    if moss > 0 then
+        local mossRate = (stone == "lapis") and 1.25 or ((stone == "hetian") and 1.10 or 0.95)
+        local mossFloor = (stone == "lapis") and 0.18 or ((stone == "hetian") and 0.35 or 0.38)
+        mossMul = max(mossFloor, 1.0 - moss * mossRate * sens)
+    end
+    local crackMul = 1.0
+    if majorC >= 2 then
+        crackMul = 0.12
+    elseif majorC == 1 then
+        crackMul = 0.20
+    elseif minorC >= 1 then
+        if isCarve then
+            crackMul = (minorC >= 2) and 0.48 or ((shape >= 0.85) and 0.80 or 0.68)
+        elseif isSeal then
+            crackMul = (minorC >= 2) and 0.45 or ((stone == "tianhuang") and 0.72 or 0.65)
+        else
+            crackMul = (minorC >= 2) and 0.42 or 0.55
+        end
+    end
+    local flawMul = max(0.10, cottonMul * dirtMul * mossMul * crackMul)
+
+    local metalAdd = rec.metal and ((Species.METALS[rec.metal] and Species.METALS[rec.metal].price or 2200) + 350) or 0
+    local value = max(80, Config.RoundPrice(zBase * cMul * prod.mult * qualMul * flawMul * phMul + metalAdd))
+    local cleanW
+    if majorC >= 1 and cCnt >= 2 then
+        cleanW = "多裂穿心"
+    elseif majorC >= 1 then
+        cleanW = "大裂穿心"
+    elseif minorC >= 2 then
+        cleanW = isCarve and "多绺巧雕" or "多道细裂"
+    elseif minorC == 1 then
+        cleanW = isCarve and "避裂巧雕" or (isSeal and (stone == "tianhuang" and "带浅格" or "带细裂") or "带细裂")
+    elseif dirt >= 0.16 or moss >= 0.24 then
+        if stone == "lapis" and moss >= dirt then
+            cleanW = moss >= 0.42 and "白斑重" or "带白斑"
+        elseif stone == "hetian" and moss >= dirt then
+            cleanW = moss >= 0.40 and "僵性重" or "带僵斑"
+        elseif dirt >= 0.30 or moss >= 0.42 then
+            cleanW = "脏杂重"
+        else
+            cleanW = "带脏点"
+        end
+    elseif rec.phenom == "snow_cotton" then
+        cleanW = "雪花意境"
+    elseif cot < 0.06 then
+        cleanW = "无棉"
+    elseif cot < 0.15 then
+        cleanW = "少棉"
+    elseif cot < 0.26 then
+        cleanW = "略带棉"
+    elseif cot < 0.40 then
+        cleanW = "多棉"
+    else
+        cleanW = "死棉重"
+    end
     local words = {
         zhong = (ph and rec.phenom == "dragon_stone") and "龙石种" or JadeData.ZhongWord(z, stone),
         color = (ph and unique) and ph.name or JadeData.ColorWord(rec.hue, rec.green, stone),
-        clean = rec.cracked and "有裂" or (rec.phenom == "snow_cotton" and "雪花意境" or (rec.cotton < 0.06 and "无棉" or (rec.cotton < 0.18 and "少棉" or "多棉"))),
+        clean = cleanW,
         work = work > 0.9 and "极佳" or (work > 0.75 and "很好" or (work > 0.55 and "好" or "一般")),
     }
     local text = jadeText(rec, words, unique, g, ph)

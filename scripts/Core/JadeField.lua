@@ -77,8 +77,15 @@ local function smoothstep(a, b, x)
     return t * t * (3.0 - 2.0 * t)
 end
 
--- J: { seed, scale, thr, vein, warp, cotton }
--- 返回 green (0..1), cotton (0..1)
+-- J: { seed, scale, thr, vein, warp, cotton, dirt, moss }
+-- 内部辅助：按真实走势扰动计算裂隙有向距离（与 GLSL crackSD 逐位对应）
+function M.CrackSD(x, y, z, cr, seed)
+    local s = ((seed or 0) + 67) & MASK32
+    local wig = M.Jfbm(x * 3.2 + 4.1, y * 3.2 - 2.7, z * 3.2 + 1.9, 2, s) * 0.045
+    return cr.n[1] * x + cr.n[2] * y + cr.n[3] * z - cr.d + wig
+end
+
+-- 返回 green (0..1), cotton (0..1), dirt (0..1), moss (0..1)
 function M.JadeAt(x, y, z, J)
     local s = (J.seed or 0) & MASK32
     local wx = M.Jfbm(x * 0.6 + 11.0, y * 0.6 + 11.0, z * 0.6 + 11.0, 2, (s + 1) & MASK32)
@@ -91,9 +98,32 @@ function M.JadeAt(x, y, z, J)
     local green = smoothstep(J.thr, J.thr + 0.16, g)
     local vv = max(0.0, 1.0 - abs(M.Jfbm(qx * 1.9 + 7.0, qy * 1.9 + 7.0, qz * 1.9 + 7.0, 3, (s + 9) & MASK32)))
     green = max(green, (vv ^ 10) * J.vein)
-    local c = M.Jfbm(x * 9.0 + wx * 0.5, y * 9.0 + wy * 0.5, z * 9.0 + wz * 0.5, 3, (s + 13) & MASK32) * 0.5 + 0.5
-    local cotton = smoothstep(0.4, 0.64, c) * J.cotton
-    return green, cotton
+
+    -- 团棉 + 丝棉非均匀结块
+    local clump = smoothstep(0.32, 0.68, M.Jfbm(x * 2.3 + wx * 0.8 + 5.2, y * 2.3 + wy * 0.8, z * 2.3 + wz * 0.8 - 3.1, 3, (s + 11) & MASK32) * 0.5 + 0.5)
+    local wisp = smoothstep(0.36, 0.68, M.Jfbm(x * 7.8 + wx * 0.5, y * 7.8 + wy * 0.5, z * 7.8 + wz * 0.5, 3, (s + 13) & MASK32) * 0.5 + 0.5)
+    local cotton = min(1.0, (clump * 0.72 + wisp * 0.58) * (0.45 + 0.75 * clump) * (J.cotton or 0.0))
+
+    local dirt = 0.0
+    local dAmt = J.dirt or 0.0
+    if dAmt > 0.001 then
+        local dZone = smoothstep(0.38, 0.68, M.Jfbm(x * 2.7 - 8.3, y * 2.7 + 4.1, z * 2.7 + 2.9, 2, (s + 29) & MASK32) * 0.5 + 0.5)
+        local dSpeck = smoothstep(0.62, 0.78, M.Jn(x * 16.5 + wx * 0.6, y * 16.5 + wy * 0.6, z * 16.5 + wz * 0.6, (s + 31) & MASK32) * 0.5 + 0.5)
+        dirt = min(1.0, dSpeck * (0.25 + 0.95 * dZone) * dAmt)
+    end
+
+    local moss = 0.0
+    local mAmt = J.moss or 0.0
+    if mAmt > 0.001 then
+        local mx = (x * 0.8 + y * 0.6) * 4.2 + wx * 1.85 - 3.7
+        local my = (-x * 0.6 + y * 0.8) * 4.2 + wy * 1.85 + 6.4
+        local mz = (z * 0.86 + x * 0.51) * 4.2 + wz * 1.85 + 1.9
+        local mN = M.Jfbm(mx, my, mz, 3, (s + 43) & MASK32) * 0.5 + 0.5
+        local mDet = M.Jn(mx * 2.7 + 2.3, my * 2.7 - 5.1, mz * 2.7 + 3.4, (s + 47) & MASK32) * 0.10
+        moss = smoothstep(0.54, 0.84, mN + mDet) * mAmt
+    end
+
+    return green, cotton, dirt, moss
 end
 
 return M

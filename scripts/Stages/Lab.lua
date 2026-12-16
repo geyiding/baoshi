@@ -80,14 +80,14 @@ local function refreshButtons()
     local hasUv = (tools.uv or 0) >= 1
     local hasSpec = (tools.spec or 0) >= 1
 
-    loupeBtn:SetText(S.tool == "loupe" and "镜检中" or "十倍镜")
-    loupeBtn:SetStyle({ borderColor = S.tool == "loupe" and C.gold or C.line2 })
+    loupeBtn:SetText(S.tool == "loupe" and "关十倍镜" or "十倍镜")
+    loupeBtn:SetActive(S.tool == "loupe", "jade")
 
-    uvBtn:SetText(hasUv and (S.tool == "uv" and "关紫外" or "紫外灯") or string.format("紫外%d", Config.LAB_TOOLS.uv.price))
-    uvBtn:SetStyle({ borderColor = S.tool == "uv" and C.jade or C.line2 })
+    uvBtn:SetText(hasUv and (S.tool == "uv" and "关紫外" or "紫外灯") or ("紫外" .. Kit.FmtMoney(Config.LAB_TOOLS.uv.price)))
+    uvBtn:SetActive(S.tool == "uv", "jade")
 
-    specBtn:SetText(hasSpec and "光谱仪" or string.format("光谱%d", Config.LAB_TOOLS.spec.price))
-    specBtn:SetStyle({ borderColor = S.tool == "spec" and C.gold or C.line2 })
+    specBtn:SetText(hasSpec and ((S.tool == "spec" and S.specDone) and "关光谱" or "光谱仪") or ("光谱" .. Kit.FmtMoney(Config.LAB_TOOLS.spec.price)))
+    specBtn:SetActive(S.tool == "spec", "gold")
 
     local fromCab = S.fromCabinet == true
     if fromCab then
@@ -95,12 +95,12 @@ local function refreshButtons()
             sendBtn:SetText("看证书")
             sendBtn:SetDisabled(false)
         else
-            sendBtn:SetText(string.format("出证%d", CertData.Fee(S.piece, "std")))
+            sendBtn:SetText("出证" .. Kit.FmtMoney(CertData.Fee(S.piece, "std")))
             sendBtn:SetDisabled(false)
         end
     else
         local sent = (Store.state.lab and Store.state.lab.sentDay == (Store.state.day or 1)) and (Store.state.lab.sentToday or 0) or 0
-        sendBtn:SetText(string.format("外检%d金", Economy.LabSendFee(S.piece)))
+        sendBtn:SetText("外检" .. Kit.FmtMoney(Economy.LabSendFee(S.piece), "金"))
         sendBtn:SetDisabled(sent >= 2)
     end
     buyBtn:SetVisible(not fromCab)
@@ -110,7 +110,7 @@ local function refreshButtons()
 
     if not fromCab and S.seller then
         local tr = S.piece and S.piece.treat
-        buyBtn:SetText(string.format("收 %d金", floor(S.seller.ask or 0)))
+        buyBtn:SetText("收 " .. Kit.FmtMoney(S.seller.ask or 0, "金"))
         haggleBtn:SetText((tr and tr.known and tr.level == "处理") and "识破压价" or "压价")
     end
 end
@@ -136,8 +136,16 @@ local function applyEnvironment()
         if Gfx.rimLight then Gfx.rimLight.brightness = 0.90 end
         if S.handle then S.handle:SetLight(1.0) end
     end
-    S.camTargetPos = isLoupe and Vector3(0, 0.82, -4.55) or Vector3(0, 1.35, -7.2)
-    S.fovTarget = isLoupe and 17.5 or 34.0
+    local isBangle = S.piece and S.piece.product == "bangle"
+    if isLoupe then
+        S.camTargetPos = isBangle and Vector3(0, 0.35, -5.0) or Vector3(0, 0.82, -4.55)
+        S.fovTarget = isBangle and 22.0 or 17.5
+        S.lookTarget = isBangle and Vector3(0, -0.52, 0) or Vector3(0, 0.05, 0)
+    else
+        S.camTargetPos = isBangle and Vector3(0, 1.35, -8.8) or Vector3(0, 1.35, -7.2)
+        S.fovTarget = 34.0
+        S.lookTarget = Vector3(0, 0.08, 0)
+    end
     if S.laserNode then S.laserNode:SetEnabled(S.tool == "spec" and (not S.specDone or S.qaKeepLaser == true)) end
     for _, m in ipairs(S.markers or {}) do
         m.node:SetEnabled(isLoupe and m.active)
@@ -184,6 +192,8 @@ local function selectTool(key)
         S.tool = "idle"
     elseif key == "loupe" and S.tool == "loupe" then
         S.tool = "idle"
+    elseif key == "spec" and S.tool == "spec" and S.specDone then
+        S.tool = "idle"
     else
         S.tool = key
     end
@@ -196,7 +206,9 @@ local function selectTool(key)
         S.specDone = false
         S.verdict = "激光扫描拉曼光谱中…"
     elseif S.tool == "loupe" then
-        S.verdict = "拖动 3D 实物 · 对准放大镜细察"
+        S.loupeSweepT = 0
+        S.loupeAutoDone = (S.piece and S.piece.treat and S.piece.treat.found and S.piece.treat.found.loupe) == true
+        S.verdict = "拖动360°细察 · 再点「关十倍镜」恢复"
     else
         S.verdict = "选择仪器 · 拖动旋转360°鉴伪"
     end
@@ -260,7 +272,7 @@ local function drawSpectrumCard(vg, w, h)
             local px = gx + pk[1] * gw
             local py = gy + gh * (1.0 - pk[2]) - 10
             px = max(gx + 34, min(gx + gw - 34, px))
-            Draw.TextFit(vg, px, max(gy + 8, py), pk[3], 68, 9.5, isBad and C.danger or C.jade, "c", "m", "sans", "bold")
+            Draw.TextFit(vg, px, max(gy + 8, py), pk[3], 68, 10, isBad and C.danger or C.jade, "c", "m", "sans", "normal")
         end
     end
 end
@@ -273,14 +285,15 @@ function M.Build()
         end,
     }
 
-    loupeBtn = Kit.Btn { text = "十倍镜", variant = "secondary", flexGrow = 1, flexBasis = 0, height = 38, fontSize = 11.5, paddingHorizontal = 2, onClick = function() selectTool("loupe") end }
-    uvBtn    = Kit.Btn { text = "紫外灯", variant = "secondary", flexGrow = 1, flexBasis = 0, height = 38, fontSize = 11.5, paddingHorizontal = 2, onClick = function() selectTool("uv") end }
-    specBtn  = Kit.Btn { text = "光谱仪", variant = "secondary", flexGrow = 1, flexBasis = 0, height = 38, fontSize = 11.5, paddingHorizontal = 2, onClick = function() selectTool("spec") end }
+    loupeBtn = Kit.Btn { text = "十倍镜", variant = "secondary", flexGrow = 1, flexBasis = 0, flexShrink = 1, height = 38, fontSize = 11.5, paddingHorizontal = 2, onClick = function() selectTool("loupe") end }
+    uvBtn    = Kit.Btn { text = "紫外灯", variant = "secondary", flexGrow = 1, flexBasis = 0, flexShrink = 1, height = 38, fontSize = 11.5, paddingHorizontal = 2, onClick = function() selectTool("uv") end }
+    specBtn  = Kit.Btn { text = "光谱仪", variant = "secondary", flexGrow = 1, flexBasis = 0, flexShrink = 1, height = 38, fontSize = 11.5, paddingHorizontal = 2, onClick = function() selectTool("spec") end }
     sendBtn  = Kit.Btn {
         text = "外检",
         variant = "gold",
         flexGrow = 1,
         flexBasis = 0,
+        flexShrink = 1,
         height = 38,
         fontSize = 11.5,
         paddingHorizontal = 2,
@@ -309,7 +322,7 @@ function M.Build()
                     applyEnvironment()
                     refreshButtons()
                     if cert then
-                        Kit.ShowToast(cert.authentic and string.format("出证！-%d金", res) or string.format("检出处理货！-%d金", res), not cert.authentic)
+                        Kit.ShowToast(cert.authentic and ("出证！-" .. Kit.FmtMoney(res, "金")) or ("检出处理货！-" .. Kit.FmtMoney(res, "金")), not cert.authentic)
                         PieceDetailModal.Open(S.piece, {})
                     end
                 end)
@@ -346,6 +359,7 @@ function M.Build()
         variant = "gold",
         flexGrow = 1.25,
         flexBasis = 0,
+        flexShrink = 1,
         height = 44,
         fontSize = 12.5,
         paddingHorizontal = 4,
@@ -367,6 +381,7 @@ function M.Build()
         variant = "primary",
         flexGrow = 0.9,
         flexBasis = 0,
+        flexShrink = 1,
         height = 44,
         fontSize = 12.5,
         paddingHorizontal = 4,
@@ -378,7 +393,7 @@ function M.Build()
                 return
             end
             Audio.Play("click")
-            S.verdict = string.format("%s · 改口 %d金", reason or "让价", floor(newAsk or 0))
+            S.verdict = string.format("%s · 改口 %s金", reason or "让价", Kit.FmtMoney(newAsk or 0))
             refreshButtons()
         end,
     }
@@ -387,6 +402,7 @@ function M.Build()
         variant = "secondary",
         flexGrow = 0.75,
         flexBasis = 0,
+        flexShrink = 1,
         height = 44,
         fontSize = 12.5,
         paddingHorizontal = 4,
@@ -507,8 +523,9 @@ function M.Enter(data)
         return
     end
 
+    local isBangle = piece and piece.product == "bangle"
     local root = Gfx.scene:CreateChild("LabStage")
-    Bench.Setup(root, { cam = { 0, 1.35, -7.2 }, look = { 0, 0.05, 0 }, fov = 34, floor = "leather", floorY = -1.25 })
+    Bench.Setup(root, { cam = isBangle and { 0, 1.35, -8.8 } or { 0, 1.35, -7.2 }, look = { 0, 0.08, 0 }, fov = 34, floor = "leather", floorY = -1.25 })
     local itemNode = root:CreateChild("LabItem")
     itemNode.position = (piece.kind == "jade" or piece.mount == "pendant") and Vector3(0, 0.22, 0) or Vector3(0, 0.06, 0)
     local handle = Piece.Build(itemNode, piece, { bounces = 5, steps = 20 })
@@ -556,12 +573,15 @@ function M.Enter(data)
         piece = piece,
         seller = seller,
         fromCabinet = data.fromCabinet == true or (seller == nil),
-        tool = data.qaTool or "loupe",
+        tool = data.qaTool or "idle",
         t = 0,
         specProg = data.qaSpecDone and 1.0 or 0.0,
         specDone = data.qaSpecDone == true,
         qaKeepLaser = data.qaSpecDone == true,
         loupeSweepT = 0,
+        loupeAutoDone = false,
+        curLook = Vector3(0, 0.08, 0),
+        lookTarget = Vector3(0, 0.08, 0),
         laserNode = laserNode,
         laserHit = laserHit,
         sparks = sparks,
@@ -587,9 +607,12 @@ function M.Update(dt)
     -- 平滑推进 3D 镜头焦距与放大镜倍率
     if Gfx.cameraNode and Gfx.camera then
         local k = 1 - exp(-dt * 6.5)
+        if S.lookTarget and S.curLook then
+            S.curLook = S.curLook:Lerp(S.lookTarget, k)
+        end
         if S.camTargetPos then
             Gfx.cameraNode.position = Gfx.cameraNode.position:Lerp(S.camTargetPos, k)
-            Gfx.cameraNode:LookAt(Vector3(0, 0.05, 0))
+            Gfx.cameraNode:LookAt(S.curLook or Vector3(0, 0.05, 0))
         end
         if S.fovTarget then
             Gfx.camera.fov = Gfx.camera.fov + (S.fovTarget - Gfx.camera.fov) * k
@@ -626,7 +649,8 @@ function M.Update(dt)
         end
         if not anyHit and #(S.markers or {}) == 0 then
             S.loupeSweepT = S.loupeSweepT + dt
-            if S.loupeSweepT >= 2.2 and S.verdict == "拖动 3D 实物 · 用光学仪器验货" then
+            if S.loupeSweepT >= 2.2 and not S.loupeAutoDone then
+                S.loupeAutoDone = true
                 markFound("loupe")
             end
         end
@@ -654,6 +678,20 @@ function M.Exit()
         if S.root then S.root:Remove() end
     end
     S = nil
+end
+
+function M._GetQa()
+    return {
+        S = S,
+        loupeBtn = loupeBtn,
+        uvBtn = uvBtn,
+        specBtn = specBtn,
+        sendBtn = sendBtn,
+        buyBtn = buyBtn,
+        haggleBtn = haggleBtn,
+        refuseBtn = refuseBtn,
+        selectTool = selectTool,
+    }
 end
 
 return M

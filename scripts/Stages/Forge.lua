@@ -363,7 +363,7 @@ local function refreshUI()
                 craftCostLbl:SetText(string.format("缺少%s配石（点下方前往补货）", MultiData.SHORT[S.inlay] or "宝石"))
                 craftCostLbl:SetStyle({ fontColor = C.warn })
             elseif missing > 0 then
-                craftCostLbl:SetText(string.format("缺 %d 锭%s · 市价急购 %d 金", missing, md.name, needGold))
+                craftCostLbl:SetText(string.format("缺 %d 锭%s · 市价急购 %s 金", missing, md.name, Kit.FmtMoney(needGold)))
                 craftCostLbl:SetStyle({ fontColor = C.warn })
             else
                 local inlayNote = (S.inlay == "none") and "素工" or ((MultiData.SHORT[S.inlay] or "") .. "×1")
@@ -372,7 +372,7 @@ local function refreshUI()
             end
         end
         if mold and not Store.HasMold(mold.id) then
-            craftBtn:SetText(string.format("购%s(%d金)", mold.short, mold.price))
+            craftBtn:SetText(string.format("购%s(%s金)", mold.short, Kit.FmtMoney(mold.price)))
             craftBtn:SetVisualState("gold", { 24, 28, 24, 255 }, 1.0)
             craftBtn:SetDisabled((Store.state.money or 0) < mold.price)
             if hintLbl then
@@ -395,7 +395,7 @@ local function refreshUI()
                 end
             end
         else
-            craftBtn:SetText(string.format("急购(%d金)", needGold))
+            craftBtn:SetText(string.format("急购(%s金)", Kit.FmtMoney(needGold)))
             craftBtn:SetVisualState("gold", { 24, 28, 24, 255 }, 1.0)
             craftBtn:SetDisabled((Store.state.money or 0) < needGold)
             if hintLbl then

@@ -33,7 +33,7 @@ local min, max, floor, abs, sin, cos, sqrt, PI =
 ---@type table|nil
 local S = nil
 ---@type table|nil
-local page, topbar, nextBtn, altBtn, undoBtn, brushRow, brushSlider
+local page, topbar, nextBtn, altBtn, undoBtn, brushRow, brushSlider, halfSwitchRow, halfBtnB, halfBtnA
 ---@type table<string, table>
 local toolBtns = {}
 
@@ -110,6 +110,20 @@ end
 local setTorch
 local applyPublicView
 local switchPublicView
+local setStudioCamLevel
+local switchActiveHalf
+
+local function quatAlignOut(outNorm, target)
+    local dot = outNorm:DotProduct(target)
+    if dot < -0.9995 then
+        local ax = math.abs(outNorm.y) < 0.9 and Vector3.UP or Vector3.RIGHT
+        local perp = outNorm:CrossProduct(ax):Normalized()
+        return Quaternion(180, perp)
+    end
+    local q = Quaternion()
+    q:FromRotationTo(outNorm, target)
+    return q
+end
 
 local function getBrush()
     local t = max(0, min(1, (S and S.brushT) or DEFAULT_BRUSH_T))
@@ -188,12 +202,13 @@ local function refreshToolButtons()
     end
 
     if S.sliced then
-        local costRef = max(600, S.rough.costPaid or S.rough.ask or 1200)
+        local costRef = max(250, S.rough.costPaid or S.rough.ask or 2500)
         local hasPartner = S.rough.partner ~= nil
-        local showAlt = hasPartner or S.fromAuction or S.publicMode or (S.bestVal or 0) >= costRef * 2.0
+        local isScrap = (S.bestVal or 0) <= 0
+        local showAlt = isScrap or hasPartner or S.fromAuction or S.publicMode or (S.bestVal or 0) >= costRef * 2.0
         if altBtn then
             altBtn:SetVisible(showAlt)
-            altBtn:SetText(hasPartner and "合股分红" or (S.publicMode and "当场出手" or "现场卖料"))
+            altBtn:SetText(hasPartner and "合股分红" or (S.publicMode and "当场出手" or (isScrap and "碎料回收" or "现场卖料")))
             altBtn:SetDisabled(S.cutting or S.soldOut or blocked)
         end
         nextBtn:SetVisible(true)
@@ -216,11 +231,21 @@ local function refreshToolButtons()
         local canUndo = S.sliced and not S.cutting and not S.soldOut and not blocked and Config.HasAbility(Store.state, "saw") and not S.undoUsed and S.undoField ~= nil
         undoBtn:SetVisible(canUndo)
     end
+    if halfSwitchRow and halfBtnB and halfBtnA then
+        local showHalf = S.sliced and not S.cutting and not S.soldOut and ((not S.publicMode) or (S.viewMode == "closeup"))
+        halfSwitchRow:SetVisible(showHalf)
+        if showHalf then
+            local cur = S.activeHalf or "B"
+            halfBtnB:SetActive(cur == "B", "gold")
+            halfBtnA:SetActive(cur == "A", "gold")
+        end
+    end
 end
 
 local function undoLastCut()
     if not S or not S.sliced or S.cutting or S.soldOut or isInputBlocked() or S.undoUsed or not S.undoField then return end
     Audio.Play("whoosh", 0.7)
+    Task.Cancel("jadecut_half")
     if S.halfANode then S.halfANode:Remove(); S.halfANode = nil end
     if S.halfBNode then S.halfBNode:Remove(); S.halfBNode = nil end
     if S.halfA then S.halfA:Destroy(); S.halfA = nil end
@@ -230,7 +255,10 @@ local function undoLastCut()
     S.undoUsed = true
     S.sliced = false
     S.cut = nil
+    S.cutA = nil
     S.bests = nil
+    S.bestsA = nil
+    S.activeHalf = "B"
     S.bestVal = nil
     S.verdict = nil
     S.buyoutCost = nil
@@ -245,6 +273,7 @@ local function undoLastCut()
     end
     S.hintMain = "已回刀复原 · 可重新划线一刀切"
     Kit.ShowToast("油青玉锯回刀 · 仅此一次机会")
+    setStudioCamLevel(S.tool == "saw", true)
     refreshToolButtons()
 end
 
@@ -262,7 +291,7 @@ local function buildWindowOffer(winG)
     local cand = WINDOW_BUYERS[idx]
     if cand and cand ~= r.partner then buyer = cand end
 
-    local baseRef = max(900, floor(r.costPaid or r.ask or 1400))
+    local baseRef = max(250, floor(r.costPaid or r.ask or 2500))
     local phBonus = r.phenom and 0.30 or 0
     local qWin = (r.zhong or 0.5) * 0.55 + (winG or 0.4) * 0.45 + phBonus
     local offer = floor(baseRef * (0.95 + qWin * 2.15) / 50) * 50
@@ -416,16 +445,11 @@ end
 
 local function sampleWindowCarve(lp)
     if not S or S.sliced or not lp then return end
-    local gr, cot = JadeField.JadeAt(lp.x, lp.y, lp.z, S.rough.J)
+    local gr, cot, dirt, moss = JadeField.JadeAt(lp.x, lp.y, lp.z, S.rough.J)
     if S.publicMode and S.pub then
-        local nearCrack = false
-        local ck = S.rough.crack
-        if type(ck) == "table" and type(ck.n) == "table" then
-            local cn = ck.n
-            local dist = abs(lp.x * (cn[1] or 0) + lp.y * (cn[2] or 1) + lp.z * (cn[3] or 0) - (ck.d or 0))
-            nearCrack = dist < 0.24
-        end
-        local offer, priceEv = PublicCut.OnSample(S.pub, S.rough, lp, gr, cot, nearCrack)
+        local nearCrack = JadeData.AnyCrackNear(S.rough, lp.x, lp.y, lp.z, 0.20)
+        local effCot = max(cot or 0, (dirt or 0) * 0.9, (moss or 0) * 0.75)
+        local offer, priceEv = PublicCut.OnSample(S.pub, S.rough, lp, gr, effCot, nearCrack)
         if priceEv then
             queuePricePop(priceEv, lp)
         end
@@ -494,7 +518,7 @@ local function finishQuickSale(grossGold, soldVia)
     local r = S.rough
     local isCo = r.partner ~= nil
     local netGold = isCo and floor(grossGold * 0.5) or floor(grossGold)
-    local costRef = max(1, floor(r.costPaid or r.ask or 1200))
+    local costRef = max(1, floor(r.costPaid or r.ask or 2500))
     local mult = netGold / costRef
 
     Economy.AddMoney(netGold, soldVia or "开石直售")
@@ -524,7 +548,7 @@ local function finishQuickSale(grossGold, soldVia)
     Audio.Play("coin")
     Audio.Play("stamp")
     Kit.RefreshChrome()
-    Kit.ShowToast(string.format("%s +%d金", isCo and "合股分红" or soldVia, netGold))
+    Kit.ShowToast(string.format("%s +%s金", isCo and "合股分红" or soldVia, Kit.FmtMoney(netGold)))
     App.Goto(returnDest(), {})
 end
 
@@ -545,12 +569,68 @@ setTorch = function(on, lp)
     end
 end
 
+setStudioCamLevel = function(level, instant)
+    if not S or not Gfx.cameraNode or not Gfx.camera then return end
+    if S.publicMode and S.viewMode ~= "closeup" then return end
+    Task.Cancel("jadecut_cam")
+    local spinY = (S.spin and S.spin.position.y) or 0.05
+    local targetPos = level and Vector3(0, spinY, -5.8) or Vector3(0, 1.0, -5.6)
+    local targetLook = level and Vector3(0, spinY, 0) or Vector3(0, -0.05, 0)
+    local targetFov = level and 36.0 or 38.0
+    if instant then
+        Gfx.cameraNode.position = targetPos
+        Gfx.cameraNode:LookAt(targetLook)
+        Gfx.camera.fov = targetFov
+        S.camLevel = level == true
+        return
+    end
+    local p0 = Vector3(Gfx.cameraNode.position.x, Gfx.cameraNode.position.y, Gfx.cameraNode.position.z)
+    local l0 = (S.camLevel and Vector3(0, spinY, 0)) or Vector3(0, -0.05, 0)
+    local f0 = Gfx.camera.fov or 38.0
+    S.camLevel = level == true
+    Task.Run("jadecut_cam", function()
+        Task.Tween(0.24, function(k)
+            if not S or not Gfx.cameraNode or not Gfx.camera then return end
+            Gfx.cameraNode.position = p0:Lerp(targetPos, k)
+            Gfx.cameraNode:LookAt(l0:Lerp(targetLook, k))
+            Gfx.camera.fov = f0 + (targetFov - f0) * k
+        end)
+    end)
+end
+
+switchActiveHalf = function(halfKey)
+    if not S or not S.sliced or S.cutting then return end
+    halfKey = (halfKey == "A") and "A" or "B"
+    S.activeHalf = halfKey
+    if S.halfANode then S.halfANode:SetDeepEnabled(halfKey == "A") end
+    if S.halfBNode then S.halfBNode:SetDeepEnabled(halfKey == "B") end
+    local cutUse = (halfKey == "A") and S.cutA or S.cut
+    if S.spin and cutUse and S.turn then
+        local localOut = Vector3(-cutUse.n.x, -cutUse.n.y, -cutUse.n.z)
+        local q0 = Quaternion(S.spin.rotation)
+        local alignQ = quatAlignOut((q0 * localOut):Normalized(), Vector3(0, 0, -1))
+        local targetQ = (alignQ * q0):Normalized()
+        S.turn.auto = 0
+        Task.Cancel("jadecut_half")
+        Task.Run("jadecut_half", function()
+            Task.Tween(0.28, function(k)
+                if not S or not S.spin or not S.turn then return end
+                local q = q0:Slerp(targetQ, k)
+                S.spin.rotation = q
+                S.turn:SetQuaternion(q)
+            end)
+        end)
+    end
+    refreshToolButtons()
+end
+
 applyPublicView = function(mode, afterTool)
     if not S or not S.publicMode then return end
     mode = (mode == "closeup") and "closeup" or "overview"
     S.viewMode = mode
     if afterTool then S.tool = afterTool end
     setTorch(false)
+    Task.Cancel("jadecut_cam")
 
     if mode == "closeup" then
         if S.bench then S.bench:SetFloorVisible(true) end
@@ -565,14 +645,10 @@ applyPublicView = function(mode, afterTool)
             Gfx.zone.fogStart = 5.5
             Gfx.zone.fogEnd = 13.5
         end
-        if Gfx.cameraNode and Gfx.camera then
-            Gfx.cameraNode.position = Vector3(0, 1.0, -5.6)
-            Gfx.cameraNode:LookAt(Vector3(0, -0.05, 0))
-            Gfx.camera.fov = 38.0
-        end
         local sc = S.closeupSc or 1.0
         S.spin.scale = Vector3(sc, sc, sc)
         S.spin.position = Vector3(0, -0.06, 0)
+        setStudioCamLevel(S.tool == "saw" or S.sliced == true, true)
         PublicCut.ConfigureStudioMat(S.boulderMat)
         if S.sparks then S.sparks.size = 0.14 end
         if S.dust then
@@ -779,16 +855,15 @@ local function performSawCut(x0, y0, x1, y1, w, h)
             S.hullPts = PublicCut.SampleFieldHull(fieldB)
         end
 
-        -- 把 halfB 的切面（外法线为 -n）缓缓撬开并转向相机
+        -- 把 halfB 的切面（外法线为 -n）缓缓撬开并正对相机，同时保留 halfA 供切半预览与双半取料
         ---@type Quaternion
-        local qCur = S.spin.rotation
+        local qCur = Quaternion(S.spin.rotation)
         ---@type Vector3
-        local worldOut = qCur * (-n)
-        local alignQ = Quaternion()
-        local camBack = -Gfx.cameraNode.worldDirection
-        alignQ:FromRotationTo(worldOut, camBack)
+        local worldOut = (qCur * (-n)):Normalized()
+        local alignQ = quatAlignOut(worldOut, Vector3(0, 0, -1))
         ---@type Quaternion
-        local targetSpinQ = alignQ * qCur
+        local targetSpinQ = (alignQ * qCur):Normalized()
+        setStudioCamLevel(true, false)
 
         Task.Tween(0.55, function(k)
             if not S then return end
@@ -798,21 +873,32 @@ local function performSawCut(x0, y0, x1, y1, w, h)
             S.spin.rotation = qCur:Slerp(targetSpinQ, k)
         end)
         if not S then return end
-        if S.halfANode then S.halfANode:SetEnabled(false) end
+        if S.halfANode then
+            S.halfANode.position = Vector3(0, 0, 0)
+            S.halfANode:SetDeepEnabled(false)
+        end
 
         -- 同步 Turn 控制器，避免 Update 覆盖对准旋转
         S.turn:SetQuaternion(targetSpinQ)
         S.turn.auto = 0
 
+        S.activeHalf = "B"
         S.cut = { n = cutN, d = d }
+        S.cutA = { n = V(-cutN.x, -cutN.y, -cutN.z), d = -d }
         S.bests = Pick.BestPlacements(S.rough, fieldB, S.cut)
+        S.bestsA = Pick.BestPlacements(S.rough, fieldA, S.cutA)
         local bestVal = 0
         for _, v in pairs(S.bests) do
             if v.e and v.e.value > bestVal then bestVal = v.e.value end
         end
-        local ask = max(600, S.rough.costPaid or S.rough.ask or 1200)
+        for _, v in pairs(S.bestsA) do
+            if v.e and v.e.value > bestVal then bestVal = v.e.value end
+        end
+        local ask = max(250, S.rough.costPaid or S.rough.ask or 2500)
         local verdict = "平局收手"
-        if bestVal >= ask * 2.2 then
+        if bestVal <= 0 then
+            verdict = "满裂切垮"
+        elseif bestVal >= ask * 2.2 then
             verdict = "大涨！"
             Audio.Play("sparkle")
         elseif bestVal >= ask * 1.15 then
@@ -826,7 +912,9 @@ local function performSawCut(x0, y0, x1, y1, w, h)
         S.buyoutCost = S.rough.partner and floor(bestVal * 0.36) or 0
         S.sliced = true
         S.cutting = false
-        S.hintMain = string.format("%s · 最高可取 %d 金", verdict, floor(bestVal + 0.5))
+        S.hintMain = bestVal <= 0
+            and "满裂切垮 · 可回刀或碎料回收"
+            or string.format("%s · 最高可取 %s 金", verdict, Kit.FmtMoney(bestVal))
         if S.publicMode and S.pub then
             local postOffer = PublicCut.OnSliced(S.pub, S.rough, bestVal)
             if postOffer then triggerPublicOffer(postOffer) end
@@ -875,9 +963,45 @@ function M.Build()
 
     local bWin = toolBtn("window", "擦窗", function()
         S.hintMain = toolHint("window")
+        setStudioCamLevel(false, false)
     end)
-    local bTorch = toolBtn("torch", "打灯", function() S.hintMain = toolHint("torch") end)
-    local bSaw = toolBtn("saw", "切石", function() S.hintMain = toolHint("saw") end)
+    local bTorch = toolBtn("torch", "打灯", function()
+        S.hintMain = toolHint("torch")
+        setStudioCamLevel(false, false)
+    end)
+    local bSaw = toolBtn("saw", "切石", function()
+        S.hintMain = toolHint("saw")
+        setStudioCamLevel(true, false)
+    end)
+
+    halfBtnB = Kit.Btn {
+        text = "半料甲",
+        variant = "secondary",
+        width = 96,
+        height = 32,
+        fontSize = 12,
+        onClick = function() switchActiveHalf("B") end,
+    }
+    halfBtnA = Kit.Btn {
+        text = "半料乙",
+        variant = "secondary",
+        width = 96,
+        height = 32,
+        fontSize = 12,
+        onClick = function() switchActiveHalf("A") end,
+    }
+    halfSwitchRow = UI.Panel {
+        position = "absolute",
+        left = 0,
+        right = 0,
+        top = 104,
+        flexDirection = "row",
+        justifyContent = "center",
+        gap = 10,
+        visible = false,
+        pointerEvents = "box-none",
+        children = { halfBtnB, halfBtnA },
+    }
 
     brushSlider = Kit.Canvas {
         id = "brushSliderBar",
@@ -1038,8 +1162,11 @@ function M.Build()
             if not S.sliced and S.windowOffer then
                 finishQuickSale(S.windowOffer.offer, "转手半明料")
             elseif S.sliced then
-                local v = floor((S.bestVal or 1000) * 0.85)
-                finishQuickSale(v, S.rough.partner and "合股分红" or (S.publicMode and "当场出手" or "公盘抢收"))
+                local askRef = max(250, S.rough.costPaid or S.rough.ask or 1000)
+                local scrapVal = max(80, Config.RoundPrice(askRef * 0.08))
+                local isScrap = (S.bestVal or 0) <= 0
+                local v = max(scrapVal, floor((S.bestVal or 0) * 0.85))
+                finishQuickSale(v, S.rough.partner and "合股分红" or (S.publicMode and "当场出手" or (isScrap and "碎料回收" or "公盘抢收")))
             end
         end,
     }
@@ -1071,7 +1198,7 @@ function M.Build()
             if S.rough.partner then
                 local buyout = S.buyoutCost or floor((S.bestVal or 1000) * 0.36)
                 if not Economy.SpendMoney(buyout, "买断合股毛料") then
-                    Kit.ShowToast(string.format("买断需 %d 金，金币不足", buyout), true)
+                    Kit.ShowToast(string.format("买断需 %s 金，金币不足", Kit.FmtMoney(buyout)), true)
                     return
                 end
                 S.rough.costPaid = (S.rough.costPaid or 0) + buyout
@@ -1080,15 +1207,18 @@ function M.Build()
                 Kit.RefreshChrome()
                 Audio.Play("coin")
             end
-            local fb = S.halfB
-            if S.halfA then S.halfA:Destroy(); S.halfA = nil end
+            local fa, fb = S.halfA, S.halfB
             if S.undoField then S.undoField:Destroy(); S.undoField = nil end
+            S.halfA = nil
             S.halfB = nil
             App.Goto("jadeplan", {
                 rough = S.rough,
                 fieldB = fb,
+                fieldA = fa,
                 cut = S.cut,
+                cutA = S.cutA,
                 bests = S.bests,
+                bestsA = S.bestsA,
             })
         end,
     }
@@ -1124,17 +1254,19 @@ function M.Build()
                 local plY = S.publicMode and (h - 148) or (h - 196)
                 Draw.PlaqueBox(vg, 26, plY, w - 52, 56, 10)
                 Draw.TextFit(vg, w * 0.5, plY + 18, string.format("%s · %s · %s", S.verdict or "", zw, cw), w - 72, 15, C.gold, "c", "m", "serif", "bold", 0.8)
-                local subStr = S.rough.partner
-                    and string.format("成品预估 %d金 · 买断伙伴需 %d金", floor((S.bestVal or 0) + 0.5), floor(S.buyoutCost or 0))
-                    or string.format("成品预估最高 %d 金", floor((S.bestVal or 0) + 0.5))
+                local subStr = (S.bestVal or 0) <= 0
+                    and "主裂纵横 · 可回刀或碎料回收"
+                    or (S.rough.partner
+                        and string.format("成品预估 %s金 · 买断伙伴需 %s金", Kit.FmtMoney(S.bestVal or 0), Kit.FmtMoney(S.buyoutCost or 0))
+                        or ("成品预估最高 " .. Kit.FmtMoney(S.bestVal or 0, true)))
                 Draw.TextFit(vg, w * 0.5, plY + 42, subStr, w - 72, 12, C.paper, "c", "m", "sans", "normal")
             elseif S.windowOffer and not S.publicMode then
                 local wo = S.windowOffer
                 Draw.PaperCard(vg, 22, h - 208, w - 44, 58, 10)
                 Draw.TextFit(vg, 38, h - 190, "擦窗见料 · " .. wo.desc, w - 76, 12.5, { 48, 32, 20, 255 }, "l", "m", "serif", "bold")
                 local actTip = S.rough.partner
-                    and string.format("%s半明料出价 %d金(五五分成)", wo.buyer, wo.offer)
-                    or string.format("%s出价 %d金 · 可转手或再切一刀", wo.buyer, wo.offer)
+                    and string.format("%s半明料出价 %s金(五五分成)", wo.buyer, Kit.FmtMoney(wo.offer))
+                    or string.format("%s出价 %s金 · 可转手或再切一刀", wo.buyer, Kit.FmtMoney(wo.offer))
                 Draw.TextFit(vg, 38, h - 166, actTip, w - 76, 12, { 156, 34, 42, 255 }, "l", "m", "serif", "bold")
             elseif S.publicMode then
                 if S.hintMain and S.hintMain ~= "" then
@@ -1552,6 +1684,7 @@ function M.Build()
         children = {
             canvas,
             topbar,
+            halfSwitchRow,
             brushRow,
             UI.Panel {
                 position = "absolute",
@@ -1755,6 +1888,8 @@ end
 
 function M.Exit()
     Task.Cancel("jadecut_view")
+    Task.Cancel("jadecut_cam")
+    Task.Cancel("jadecut_half")
     PublicCut.HideModal()
     Audio.Loop("saw", 0)
     clearBrushState()
@@ -1787,6 +1922,9 @@ function M._GetQa()
         BrushSlider = brushSlider,
         FlushPricePop = flushPricePop,
         SpawnPricePop = spawnPricePop,
+        PerformCut = performSawCut,
+        SwitchHalf = switchActiveHalf,
+        SetCamLevel = setStudioCamLevel,
     }
 end
 

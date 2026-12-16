@@ -413,8 +413,8 @@ local function collectSpecial(sp)
         local gSeed = (os.time() * 43 + S.floor * 311 + S.geodesOpened * 197 + math.random(1, 999)) % 99999
         local r1 = MineData.MakeFloorRough(gSeed + 11, depthTier, rb, { minTier = 1, districtId = S.districtId })
         local r2 = MineData.MakeFloorRough(gSeed + 79, depthTier, rb, { minTier = (depthTier >= 3 and 2 or 1), districtId = S.districtId })
-        S.overlay:TriggerBanner("爆", "晶洞爆宝", string.format("珍料×2 · +%d金", floor(bonusGold)), sp.glowRgb, true)
-        S.overlay:SpawnFloat(sp.pos, string.format("+%d 金", floor(bonusGold)), C.gold, 1.1)
+        S.overlay:TriggerBanner("爆", "晶洞爆宝", string.format("珍料×2 · +%s金", Kit.FmtMoney(bonusGold)), sp.glowRgb, true)
+        S.overlay:SpawnFloat(sp.pos, "+" .. Kit.FmtMoney(bonusGold, true), C.gold, 1.1)
         refreshExposures(true)
         enqueueRoughs({ r1, r2 }, 1, nil, sp.pos)
     elseif sp.kind == "artifact" and sp.findDef then

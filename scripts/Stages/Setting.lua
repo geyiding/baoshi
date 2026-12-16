@@ -41,8 +41,9 @@ local optBtns = { kind = {}, metal = {}, craft = {}, halo = {} }
 ---@type table|nil
 local prongToggleBtn, crownAccBtn
 
-local CRAFT_EXTRA = { plain = 0, twist = 120, filigree = 220 }
+local CRAFT_EXTRA = { plain = 0, twist = 300, filigree = 600 }
 local CRAFT_MUL   = { plain = 1.0, twist = 1.10, filigree = 1.16 }
+local MOUNT_MUL   = { ring = 1.0, pendant = 0.85, earrings = 1.15, brooch = 1.8 }
 local MOUNT_WORDS = { ring = "戒", pendant = "坠", earrings = "耳饰", brooch = "胸针" }
 local CRAFT_WORDS = { plain = "", twist = "扭绳", filigree = "花丝" }
 
@@ -53,7 +54,7 @@ end
 local function metalAndCraftCost(opt)
     local m = Species.METALS[opt.metal] or Species.METALS.gold
     local c = CRAFT_EXTRA[opt.craft or "plain"] or 0
-    return m.price + c
+    return Config.RoundPrice(m.price * (MOUNT_MUL[opt.kind or "ring"] or 1.0)) + c
 end
 
 local BAND_TOP = 8.6 + 1.7
@@ -152,13 +153,8 @@ local function refreshOptUI()
             mb:SetText(string.format("%s(%d)", lbl, Store.IngotCount(k)))
         end
     end
-    local ingotN = Store.IngotCount(S.opt.metal)
-    local craftFee = CRAFT_EXTRA[S.opt.craft or "plain"] or 0
-    if ingotN >= 1 then
-        setBtn:SetText(craftFee > 0 and string.format("落石(1锭+%d金)", craftFee) or "落石(耗1锭)")
-    else
-        setBtn:SetText(string.format("急购(%d金)", MetalData.UrgentPrice(S.opt.metal) + craftFee))
-    end
+    local payGold = metalAndCraftCost(S.opt)
+    setBtn:SetText(string.format("落石(%s金)", Kit.FmtMoney(payGold)))
     local hasDouble = Config.HasAbility(Store.state, "setting")
     local db = optBtns.halo["double"]
     if db then db:SetVisible(hasDouble) end
@@ -183,6 +179,7 @@ local function finishSetting()
         phenom = phenomKey,
         crackInside = sess.crackInside,
         crackSevere = sess.crackSevere,
+        crackLocal = sess.crackLocal,
         craftFlaw = sess.craftFlaw,
         tierErr = sess.facet.tierErr,
         polish = sess.polish or 0.96,
@@ -268,6 +265,7 @@ local function finishSetting()
         polish = sess.polish or 0.96,
         crackInside = sess.crackInside,
         crackSevere = sess.crackSevere,
+        crackLocal = sess.crackLocal,
         craftFlaw = sess.craftFlaw,
         score = outcome.q,
         grade = outcome.grade,
@@ -286,7 +284,7 @@ local function finishSetting()
     if outcome.unique then Store.state.stats.unique = (Store.state.stats.unique or 0) + 1 end
     Store.MarkDirty()
 
-    S.hintMain = string.format("%s · %s · 估价 %d金", g.name, pieceName, finalPrice)
+    S.hintMain = string.format("%s · %s · 估价 %s金", g.name, pieceName, Kit.FmtMoney(finalPrice))
     Task.Run("setting", function()
         Task.Sleep(0.55)
         if not S then return end
@@ -296,21 +294,13 @@ end
 
 local function startSetting()
     local m = Species.METALS[S.opt.metal]
-    local craftFee = CRAFT_EXTRA[S.opt.craft or "plain"] or 0
-    local hasIngot = Store.IngotCount(S.opt.metal) >= 1
-    local urgentCost = hasIngot and 0 or MetalData.UrgentPrice(S.opt.metal)
-    local payGold = craftFee + urgentCost
+    local payGold = metalAndCraftCost(S.opt)
     if payGold > 0 and (Store.state.money or 0) < payGold then
-        Kit.ShowToast(hasIngot and "工费金币不足" or "金锭与金币皆不足", true)
+        Kit.ShowToast("戒托工费金币不足", true)
         return
     end
-    if hasIngot then
-        Store.ConsumeIngot(S.opt.metal, 1)
-    else
-        Kit.ShowToast("无自备锭，已市价急购", true)
-    end
     if payGold > 0 then
-        Economy.SpendMoney(payGold, "起版金料：" .. m.name)
+        Economy.SpendMoney(payGold, "托架金料工费：" .. m.name)
     end
     Kit.RefreshChrome()
     Audio.Play("coin")
@@ -583,7 +573,7 @@ function M.Build()
             Store.Flush()
             Audio.Play("coin")
             Kit.RefreshChrome()
-            Kit.ShowToast(string.format("售得 %d 金", math.floor(S.pieceRecord.price)))
+            Kit.ShowToast("售得 " .. Kit.FmtMoney(S.pieceRecord.price, true))
             App.Goto("cabinet", {})
         end,
     }

@@ -110,11 +110,11 @@ local function refreshUI()
         local price = MetalData.OreSellPrice(sel)
         local fee = MetalData.RefineFee(sel)
         if sellBtn then
-            sellBtn:SetText(string.format("直卖 %d金", price))
+            sellBtn:SetText("直卖 " .. Kit.FmtMoney(price, "金"))
             sellBtn:SetDisabled(false)
         end
         if refineBtn then
-            refineBtn:SetText(string.format("提纯 %d金", fee))
+            refineBtn:SetText("提纯 " .. Kit.FmtMoney(fee, "金"))
             refineBtn:SetDisabled((Store.state.money or 0) < fee)
         end
     else
@@ -182,7 +182,7 @@ local function doDirectSell()
     Economy.AddMoney(price, "直卖原矿")
     Store.Flush()
     Audio.Play("coin", 0.9)
-    Kit.ShowToast(string.format("售出矿石 +%d金", price))
+    Kit.ShowToast("售出矿石 +" .. Kit.FmtMoney(price, "金"))
     refreshUI()
 end
 

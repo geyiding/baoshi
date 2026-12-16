@@ -106,7 +106,7 @@ function M.new(cb)
             local sp = self.sel
             local cost = MultiData.PackCost(sp)
             if not Economy.SpendMoney(cost, "购入配石：" .. (MultiData.SHORT[sp] or sp)) then
-                Kit.ShowToast(string.format("一包%s配石要 %d 金", MultiData.SHORT[sp], cost), true)
+                Kit.ShowToast(string.format("一包%s配石要 %s 金", MultiData.SHORT[sp], Kit.FmtMoney(cost)), true)
                 return
             end
             MultiData.Add(Store.state, sp, MultiData.PACK)
@@ -199,7 +199,7 @@ function M:Refresh()
         end
     end
     self.pageLbl:SetText(string.format("%d/%d", self.pageIdx, self.pageCount))
-    self.buyBtn:SetText(string.format("补包%d金", MultiData.PackCost(self.sel)))
+    self.buyBtn:SetText("补包" .. Kit.FmtMoney(MultiData.PackCost(self.sel), "金"))
 end
 
 return M

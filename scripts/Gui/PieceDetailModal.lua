@@ -27,7 +27,7 @@ local function priceSummary(piece, hideTruth)
     if not piece then return "" end
     if piece.master then return "恩师赠藏" end
     local v = hideTruth and (piece.apparentPrice or piece.price or 0) or (piece.price or 0)
-    return string.format(hideTruth and "外观估 %d 金" or "估价 %d 金", floor(v))
+    return (hideTruth and "外观估 " or "估价 ") .. Kit.FmtMoney(v, true)
 end
 
 local function refreshButtons()
@@ -571,9 +571,9 @@ function M.OpenCertConfirm(piece, tier, onConfirm)
     local after = bal - fee
     confirmTitleLbl:SetText("确认出证缴费")
     confirmItemLbl:SetText(string.format("%s · %s", piece.name or "藏品", tierName))
-    confirmFeeLbl:SetText(string.format("鉴证费：%d 金", fee))
+    confirmFeeLbl:SetText("鉴证费：" .. Kit.FmtMoney(fee, true))
     confirmFeeLbl:SetStyle({ fontColor = after >= 0 and C.gold or C.warn })
-    confirmBalLbl:SetText(after >= 0 and string.format("余额：%d → %d 金", bal, after) or string.format("余额不足（现有 %d 金）", bal))
+    confirmBalLbl:SetText(after >= 0 and string.format("余额：%s → %s 金", Kit.FmtMoney(bal), Kit.FmtMoney(after)) or ("余额不足（现有 " .. Kit.FmtMoney(bal, true) .. "）"))
     confirmBalLbl:SetStyle({ fontColor = after >= 0 and C.text2 or C.warn })
     confirmOkBtn:SetDisabled(after < 0)
     confirmCb = onConfirm

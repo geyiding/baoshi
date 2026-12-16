@@ -60,7 +60,7 @@ local function refreshStallModal()
                     card.btn:SetText("已开切")
                     card.btn:SetDisabled(true)
                 else
-                    card.btn:SetText(cost <= 0 and "免费取" or string.format("%d金", cost))
+                    card.btn:SetText(cost <= 0 and "免费取" or Kit.FmtMoney(cost, "金"))
                     card.btn:SetDisabled((Store.state.money or 0) < cost)
                 end
                 card.root:SetVisible(true)
@@ -99,7 +99,7 @@ local function refreshUpgradeModal()
                 card.btn:SetDisabled(true)
             else
                 local cost = u.costs[lv + 1] or 0
-                card.btn:SetText(string.format("%d金", cost))
+                card.btn:SetText(Kit.FmtMoney(cost, "金"))
                 card.btn:SetDisabled((Store.state.money or 0) < cost)
             end
             card.key = key

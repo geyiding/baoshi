@@ -28,6 +28,10 @@ uniform vec3 u_hue = vec3(0.06, 0.55, 0.2);
 uniform vec3 u_hue_deep = vec3(0.015, 0.36, 0.09);
 uniform vec3 u_body = vec3(0.85, 0.88, 0.82);
 uniform vec4 u_crack = vec4(0.0, 1.0, 0.0, 99.0);
+uniform vec4 u_crack2 = vec4(0.0, 1.0, 0.0, 99.0);
+uniform vec4 u_crack3 = vec4(0.0, 1.0, 0.0, 99.0);
+uniform vec4 u_flaw = vec4(0.0, 0.0, 0.0, 0.0);
+uniform vec3 u_flaw_col = vec3(0.09, 0.11, 0.08);
 // u_carve: HX, HZ, mapW, mapH
 uniform vec4 u_carve = vec4(0.7, 0.95, 57.0, 77.0);
 // u_carve2: HY, rimR, heat, unused
@@ -100,7 +104,12 @@ float jfbm(vec3 x, int oct, uint s) {
     return v;
 }
 
-vec2 jadeAt(vec3 p) {
+float crackSD(vec3 p, vec4 cr, uint s) {
+    float wig = jfbm(vec3(p.x * 3.2 + 4.1, p.y * 3.2 - 2.7, p.z * 3.2 + 1.9), 2, s + 67u) * 0.045;
+    return dot(cr.xyz, p) - cr.w + wig;
+}
+
+vec4 jadeAt4(vec3 p) {
     uint s = uint(u_j2.z + 0.5);
     vec3 w = vec3(
         jfbm(p * 0.6 + 11.0, 2, s + 1u),
@@ -112,9 +121,35 @@ vec2 jadeAt(vec3 p) {
     float green = smoothstep(u_j.y, u_j.y + 0.16, g);
     float vv = max(0.0, 1.0 - abs(jfbm(q * 1.9 + 7.0, 3, s + 9u)));
     green = max(green, pow(vv, 10.0) * u_j.z);
-    float c = jfbm(p * 9.0 + w * 0.5, 3, s + 13u) * 0.5 + 0.5;
-    float cotton = smoothstep(0.4, 0.64, c) * u_j2.x;
-    return vec2(green, cotton);
+
+    float clump = smoothstep(0.32, 0.68, jfbm(vec3(p.x * 2.3 + w.x * 0.8 + 5.2, p.y * 2.3 + w.y * 0.8, p.z * 2.3 + w.z * 0.8 - 3.1), 3, s + 11u) * 0.5 + 0.5);
+    float wisp = smoothstep(0.36, 0.68, jfbm(p * 7.8 + w * 0.5, 3, s + 13u) * 0.5 + 0.5);
+    float cotton = min(1.0, (clump * 0.72 + wisp * 0.58) * (0.45 + 0.75 * clump) * u_j2.x);
+
+    float dirt = 0.0;
+    if (u_flaw.x > 0.001) {
+        float dZone = smoothstep(0.38, 0.68, jfbm(vec3(p.x * 2.7 - 8.3, p.y * 2.7 + 4.1, p.z * 2.7 + 2.9), 2, s + 29u) * 0.5 + 0.5);
+        float dSpeck = smoothstep(0.62, 0.78, jn(p * 16.5 + w * 0.6, s + 31u) * 0.5 + 0.5);
+        dirt = min(1.0, dSpeck * (0.25 + 0.95 * dZone) * u_flaw.x);
+    }
+
+    float moss = 0.0;
+    if (u_flaw.y > 0.001) {
+        vec3 mp = vec3(
+            (p.x * 0.8 + p.y * 0.6) * 4.2 + w.x * 1.85 - 3.7,
+            (-p.x * 0.6 + p.y * 0.8) * 4.2 + w.y * 1.85 + 6.4,
+            (p.z * 0.86 + p.x * 0.51) * 4.2 + w.z * 1.85 + 1.9
+        );
+        float mN = jfbm(mp, 3, s + 43u) * 0.5 + 0.5;
+        float mDet = jn(mp * 2.7 + vec3(2.3, -5.1, 3.4), s + 47u) * 0.10;
+        moss = smoothstep(0.54, 0.84, mN + mDet) * u_flaw.y;
+    }
+
+    return vec4(green, cotton, dirt, moss);
+}
+
+vec2 jadeAt(vec3 p) {
+    return jadeAt4(p).xy;
 }
 
 vec4 cmap(vec2 xz) {
@@ -174,10 +209,12 @@ vec2 polUV(vec3 p) {
 
 vec3 jadeCol(vec3 pl, out float cot, out vec3 pr) {
     pr = (u_to_rough * vec4(pl, 1.0)).xyz;
-    vec2 gc = jadeAt(pr);
+    vec4 gc = jadeAt4(pr);
     vec3 hue = mix(u_hue, u_hue_deep, smoothstep(0.45, 1.0, gc.x));
     vec3 alb = mix(u_body, hue, gc.x);
-    alb = mix(alb, vec3(0.94, 0.94, 0.91), gc.y * 0.85);
+    alb = mix(alb, u_flaw_col, gc.w * 0.58);
+    alb = mix(alb, vec3(0.06, 0.05, 0.05), gc.z * 0.92);
+    alb = mix(alb, vec3(0.95, 0.95, 0.92), gc.y * 0.88);
     cot = gc.y;
     return alb;
 }
@@ -243,7 +280,10 @@ void fragment() {
     vec3 p = v_pos;
     bool out_ = false;
     bool entered = false;
-    float prevC = 0.0;
+    uint cSeed = uint(u_j2.z + 0.5);
+    float prevC1 = 0.0;
+    float prevC2 = 0.0;
+    float prevC3 = 0.0;
 
     // 网格比距离场粗：起点可能略在槽沟上方，先穿过空气再入玉；外形边留 0.008 容差免侧壁漏光
     for (int i = 0; i < 24; i++) {
@@ -260,12 +300,24 @@ void fragment() {
         vec3 sa = -log(max(alb, vec3(0.02))) * 0.1 * mm * (1.0 - cot);
         L += T * (1.0 - exp(-ss * ds)) * alb * Ls;
         T *= exp(-(vec3(ss) + sa) * ds);
-        float c = dot(u_crack.xyz, pr) - u_crack.w;
-        if (entered && c * prevC < 0.0 && length(pr - u_crack.xyz * u_crack.w) < crackR) {
-            L += T * Ls * 0.55;
-            T *= 0.55;
+        float c1 = (crackR > 0.005) ? crackSD(pr, u_crack, cSeed) : 0.0;
+        if (entered && crackR > 0.005 && c1 * prevC1 < 0.0 && length(pr - u_crack.xyz * u_crack.w) < crackR) {
+            L += T * (Ls * 0.42 + vec3(0.06, 0.04, 0.03));
+            T *= 0.48;
         }
-        prevC = c;
+        float c2 = (u_flaw.z > 0.005) ? crackSD(pr, u_crack2, cSeed) : 0.0;
+        if (entered && u_flaw.z > 0.005 && c2 * prevC2 < 0.0 && length(pr - u_crack2.xyz * u_crack2.w) < u_flaw.z) {
+            L += T * (Ls * 0.42 + vec3(0.06, 0.04, 0.03));
+            T *= 0.48;
+        }
+        float c3 = (u_flaw.w > 0.005) ? crackSD(pr, u_crack3, cSeed) : 0.0;
+        if (entered && u_flaw.w > 0.005 && c3 * prevC3 < 0.0 && length(pr - u_crack3.xyz * u_crack3.w) < u_flaw.w) {
+            L += T * (Ls * 0.42 + vec3(0.06, 0.04, 0.03));
+            T *= 0.48;
+        }
+        prevC1 = c1;
+        prevC2 = c2;
+        prevC3 = c3;
         entered = true;
     }
 
@@ -300,6 +352,27 @@ void fragment() {
         float cav = clamp((ha - h0) * 2.0 * u_carve2.x * 38.0, 0.0, 1.0);
         float ridge = clamp((h0 - ha) * 2.0 * u_carve2.x * 30.0, 0.0, 1.0);
         col *= 1.0 - (0.42 * cav - 0.10 * ridge) * onTopC;
+    }
+    vec3 prSurf = (u_to_rough * vec4(v_pos, 1.0)).xyz;
+    vec4 scArr[3];
+    scArr[0] = u_crack; scArr[1] = u_crack2; scArr[2] = u_crack3;
+    float scRad[3];
+    scRad[0] = crackR; scRad[1] = u_flaw.z; scRad[2] = u_flaw.w;
+    for (int ci = 0; ci < 3; ci++) {
+        float rC = scRad[ci];
+        if (rC > 0.005) {
+            vec4 cv = scArr[ci];
+            if (length(prSurf - cv.xyz * cv.w) < rC) {
+                float isMajS = step(0.70, rC);
+                float cw = mix(0.0055, 0.011, isMajS);
+                float hw = mix(0.014, 0.024, isMajS);
+                float cdS = abs(crackSD(prSurf, cv, cSeed));
+                float cCore = 1.0 - smoothstep(0.0, cw, cdS);
+                float cHalo = (1.0 - smoothstep(cw * 0.6, hw, cdS)) * (1.0 - cCore);
+                col = mix(col, vec3(0.78, 0.77, 0.74) * Ls * 0.75, cHalo * mix(0.22, 0.36, isMajS));
+                col = mix(col, vec3(0.04, 0.03, 0.03), cCore * mix(0.48, 0.86, isMajS));
+            }
+        }
     }
     col *= u_params.z;
 

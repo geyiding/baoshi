@@ -1,10 +1,13 @@
 -- 翡翠取料设计：一料多件（最多4件，支持取镯出芯）、避裂吃绿、汇总估价直进水抛
 local UI = require("urhox-libs/UI")
+local Config = require("Config")
 local Theme = require("Gui/Theme")
 local Draw = require("Gui/Draw")
 local Kit = require("Gui/Kit")
 local Audio = require("Core/Audio")
 local Gfx = require("Core/Gfx")
+local Store = require("Core/Store")
+local Economy = require("Core/Economy")
 local JadeData = require("Data/JadeData")
 local JadeMat = require("Jade/JadeMat")
 local Boulder = require("Jade/Boulder")
@@ -25,6 +28,8 @@ local S = nil
 local page, goBtn, addBtn, delBtn
 ---@type table<integer, table>
 local prodSlotBtns = {}
+---@type table<integer, table>
+local halfBtns = {}
 
 local MAX_ITEMS = 4
 
@@ -33,24 +38,103 @@ local function isCarvePlan()
 end
 
 local function shortVal(v)
-    if v >= 10000 then return string.format("%.1f万", v / 10000) end
-    return tostring(floor(v))
+    v = math.floor((tonumber(v) or 0) + 0.5)
+    if v >= 100000000 then
+        return (string.format("%.1f", v / 100000000):gsub("%.0$", "")) .. "亿"
+    elseif v >= 100000 then
+        return tostring(math.floor(v / 10000 + 0.5)) .. "万"
+    elseif v >= 10000 then
+        return (string.format("%.1f", v / 10000):gsub("%.0$", "")) .. "万"
+    end
+    return tostring(v)
+end
+
+local function totalPlannedCount()
+    if not S or not S.halves then return 0 end
+    local tot = 0
+    for _, h in ipairs(S.halves) do tot = tot + #(h.items or {}) end
+    return tot
+end
+
+local function isItemBlocked(it)
+    return not it or it.conflict or not it.eval or it.eval.outOfBounds or it.eval.crackBlocked or it.eval.fit <= 0.985
+end
+
+local function totalBestValue()
+    if not S or not S.halves then return 0 end
+    local best = 0
+    for _, h in ipairs(S.halves) do
+        for _, b in pairs(h.bests or {}) do
+            if b.e and not b.e.outOfBounds and not b.e.crackBlocked and (b.e.value or 0) > best then
+                best = b.e.value
+            end
+        end
+    end
+    return best
+end
+
+local function calcScrapVal()
+    local askRef = max(250, (S and S.rough and (S.rough.costPaid or S.rough.ask)) or 1000)
+    return max(80, Config.RoundPrice(askRef * 0.08))
+end
+
+local function hasHalfBad(half)
+    for _, it in ipairs((half and half.items) or {}) do
+        if isItemBlocked(it) then
+            return true
+        end
+    end
+    return false
+end
+
+local function refreshHalfButtons()
+    if not S or not S.halves then return end
+    for idx, btn in ipairs(halfBtns) do
+        local h = S.halves[idx]
+        if h then
+            local cnt = #(h.items or {})
+            local bestV, anyCrackBlk = 0, false
+            for _, b in pairs(h.bests or {}) do
+                if b.e then
+                    if not b.e.outOfBounds and not b.e.crackBlocked and b.e.value > bestV then
+                        bestV = b.e.value
+                    end
+                    if b.e.crackBlocked and not b.e.outOfBounds then
+                        anyCrackBlk = true
+                    end
+                end
+            end
+            local lbl
+            if cnt == 0 and bestV <= 0 then
+                lbl = h.label .. (anyCrackBlk and " (满裂)" or " (料薄)")
+            elseif hasHalfBad(h) then
+                lbl = string.format("%s (%d件!)", h.label, cnt)
+            else
+                lbl = string.format("%s (%d件)", h.label, cnt)
+            end
+            btn:SetText(lbl)
+            btn:SetActive(S.activeIdx == idx, "gold")
+        end
+    end
 end
 
 local function refreshConflicts()
-    if not S then return false end
+    if not S or not S.halves then return false end
     local anyBad = false
-    for i, it in ipairs(S.items) do
-        local conflict = false
-        for j, other in ipairs(S.items) do
-            if i ~= j and not Pick.CanCoexist(it, other, S.cut.n) then
-                conflict = true
-                break
+    for _, half in ipairs(S.halves) do
+        local nVec = half.cut.n
+        for i, it in ipairs(half.items) do
+            local conflict = false
+            for j, other in ipairs(half.items) do
+                if i ~= j and not Pick.CanCoexist(it, other, nVec) then
+                    conflict = true
+                    break
+                end
             end
-        end
-        it.conflict = conflict
-        if conflict or not it.eval or it.eval.fit <= 0.985 then
-            anyBad = true
+            it.conflict = conflict
+            if isItemBlocked(it) then
+                anyBad = true
+            end
         end
     end
     return not anyBad
@@ -59,11 +143,20 @@ end
 local function updateActionState()
     if not S then return end
     local allOk = refreshConflicts()
-    local totalVal = 0
-    for _, it in ipairs(S.items) do
-        totalVal = totalVal + (it.eval and it.eval.value or 0)
+    local totalVal, totalCount, carveCount, shapeCount = 0, 0, 0, 0
+    for _, half in ipairs(S.halves or {}) do
+        for _, it in ipairs(half.items or {}) do
+            totalCount = totalCount + 1
+            totalVal = totalVal + (it.eval and it.eval.value or 0)
+            if it.kind == "carving" then
+                carveCount = carveCount + 1
+            else
+                shapeCount = shapeCount + 1
+            end
+        end
     end
     S.totalVal = totalVal
+    S.totalCount = totalCount
 
     local active = S.items[S.sel]
     local order = S.prodOrder or { "bangle", "buckle", "cabochon", "carving" }
@@ -71,96 +164,42 @@ local function updateActionState()
         local pk = order[idx]
         btn:SetStyle({ borderColor = (active and pk and active.kind == pk) and C.gold or C.line2 })
     end
+    refreshHalfButtons()
+    local bestPossible = totalBestValue()
+    local scrapMode = (bestPossible <= 0) and (not allOk or totalCount == 0)
+    S.scrapMode = scrapMode
     if addBtn then
         addBtn:SetDisabled(#S.items >= MAX_ITEMS or isCarvePlan())
     end
     if delBtn then
-        delBtn:SetDisabled(#S.items <= 1)
+        delBtn:SetDisabled((bestPossible > 0 and totalCount <= 1) or #S.items == 0)
     end
     if goBtn then
-        goBtn:SetDisabled(not allOk or #S.items == 0)
-        goBtn:SetText(isCarvePlan() and "上雕台" or string.format("磨轮成型 (%d件)", #S.items))
+        if scrapMode then
+            goBtn:SetDisabled(false)
+            goBtn:SetText(string.format("碎料回收 %s金", shortVal(calcScrapVal())))
+        else
+            goBtn:SetDisabled(not allOk or totalCount == 0)
+            if carveCount > 0 and shapeCount > 0 then
+                goBtn:SetText(string.format("先雕后磨 (%d件)", totalCount))
+            elseif carveCount > 0 then
+                goBtn:SetText(string.format("上雕台 (%d件)", carveCount))
+            else
+                goBtn:SetText(string.format("磨轮成型 (%d件)", shapeCount))
+            end
+        end
     end
 end
 
 local function updateItemEval(idx)
     if not S then return end
     local it = S.items[idx]
-    if not it then return end
+    if not it then
+        updateActionState()
+        return
+    end
     it.M = Pick.PickMatrix(it.kind, S.cut.n, it.f, it.rotA or 0.0)
     it.eval = Pick.EvalPick(S.rough, S.fieldB, it.kind, it.M)
-    updateActionState()
-end
-
-local function selectProduct(kind)
-    if not S then return end
-    local idx = S.sel or 1
-    local it = S.items[idx]
-    if not it then return end
-    if kind == "carving" and #S.items > 1 then
-        -- 雕件因色走刀，一料只出一件
-        S.items = { it }
-        S.sel = 1
-        idx = 1
-        Kit.ShowToast("雕件因色取料，一料只雕一件")
-    end
-    it.kind = kind
-    if idx == 1 then
-        local b = S.bests and S.bests[kind]
-        if b and b.f then
-            it.f = V(b.f.x, b.f.y, b.f.z)
-        else
-            it.f = Poly.Scale3(S.cut.n, S.cut.d)
-        end
-    end
-    updateItemEval(idx)
-end
-
-local function addPiece()
-    if not S or #S.items >= MAX_ITEMS then
-        Kit.ShowToast("一料最多规划 4 件", true)
-        return
-    end
-    if isCarvePlan() then
-        Kit.ShowToast("雕件一料一件，先换回其他形制", true)
-        return
-    end
-    local spot, pickKind = nil, nil
-    local tryOrder = {}
-    for _, k in ipairs(S.prodOrder or { "bangle", "buckle", "cabochon" }) do
-        if k ~= "bangle" and k ~= "carving" then tryOrder[#tryOrder + 1] = k end
-    end
-    tryOrder[#tryOrder + 1] = "bangle"
-    for _, k in ipairs(tryOrder) do
-        local res = Pick.FindFreeSpot(S.rough, S.fieldB, S.cut, k, S.items)
-        if res then
-            spot, pickKind = res, k
-            break
-        end
-    end
-    if not spot then
-        Kit.ShowToast("切面空间不足，无法再添", true)
-        return
-    end
-    S.items[#S.items + 1] = {
-        kind = pickKind,
-        f = spot.f,
-        rotA = 0.0,
-        M = spot.M,
-        eval = spot.e,
-        conflict = false,
-    }
-    S.sel = #S.items
-    Audio.Play("pop", 0.7)
-    updateActionState()
-    Kit.ShowToast(string.format("添一件%s（第%d件）", JadeData.PRODUCTS[pickKind].name, S.sel))
-end
-
-local function removePiece()
-    if not S or #S.items <= 1 then return end
-    table.remove(S.items, S.sel)
-    S.sel = max(1, min(#S.items, S.sel))
-    Audio.Play("click", 0.6)
     updateActionState()
 end
 
@@ -183,10 +222,112 @@ local function refreshProdLabels()
                 local star = (k == bestKind) and "★" or ""
                 btn:SetText(string.format("%s%s%s", info.name, star, shortVal(v)))
             else
-                btn:SetText(info.name .. "料薄")
+                local cBlk = b and b.e and b.e.crackBlocked and not b.e.outOfBounds
+                btn:SetText(info.name .. (cBlk and "跨裂" or "料薄"))
             end
         end
     end
+end
+
+local function switchHalf(idx)
+    if not S or not S.halves or not S.halves[idx] then return end
+    S.activeIdx = idx
+    local h = S.halves[idx]
+    S.fieldB = h.field
+    S.cut = h.cut
+    S.bests = h.bests
+    S.items = h.items
+    S.sel = (#h.items > 0) and 1 or 0
+    S.stoneNode = h.node
+    S.dragging = false
+    for i, node in ipairs(S.stoneNodes or {}) do
+        if node then node:SetDeepEnabled(i == idx) end
+    end
+    refreshProdLabels()
+    updateActionState()
+end
+
+local function selectProduct(kind)
+    if not S then return end
+    local idx = S.sel or 1
+    local it = S.items[idx]
+    if not it then
+        local b = S.bests and S.bests[kind]
+        local f0 = (b and b.f) and V(b.f.x, b.f.y, b.f.z) or Poly.Scale3(S.cut.n, S.cut.d)
+        S.items[1] = { kind = kind, f = f0, rotA = 0.0, M = nil, eval = nil, conflict = false }
+        S.sel = 1
+        updateItemEval(1)
+        return
+    end
+    if kind == "carving" and #S.items > 1 then
+        -- 雕件因色走刀，此半料只出一件
+        S.items = { it }
+        if S.halves and S.halves[S.activeIdx] then
+            S.halves[S.activeIdx].items = S.items
+        end
+        S.sel = 1
+        idx = 1
+        Kit.ShowToast("此半料改为专雕 1 件")
+    end
+    it.kind = kind
+    if idx == 1 then
+        local b = S.bests and S.bests[kind]
+        if b and b.f then
+            it.f = V(b.f.x, b.f.y, b.f.z)
+        else
+            it.f = Poly.Scale3(S.cut.n, S.cut.d)
+        end
+    end
+    updateItemEval(idx)
+end
+
+local function addPiece()
+    if not S or #S.items >= MAX_ITEMS then
+        Kit.ShowToast("单半料最多规划 4 件", true)
+        return
+    end
+    if isCarvePlan() then
+        Kit.ShowToast("雕件单半只出一件，先换回其他形制", true)
+        return
+    end
+    local spot, pickKind = nil, nil
+    local tryOrder = {}
+    for _, k in ipairs(S.prodOrder or { "bangle", "buckle", "cabochon" }) do
+        if k ~= "bangle" and k ~= "carving" then tryOrder[#tryOrder + 1] = k end
+    end
+    tryOrder[#tryOrder + 1] = "bangle"
+    for _, k in ipairs(tryOrder) do
+        local res = Pick.FindFreeSpot(S.rough, S.fieldB, S.cut, k, S.items)
+        if res then
+            spot, pickKind = res, k
+            break
+        end
+    end
+    if not spot then
+        Kit.ShowToast("此半切面空间不足，可切另一半或换形制", true)
+        return
+    end
+    S.items[#S.items + 1] = {
+        kind = pickKind,
+        f = spot.f,
+        rotA = 0.0,
+        M = spot.M,
+        eval = spot.e,
+        conflict = false,
+    }
+    S.sel = #S.items
+    Audio.Play("pop", 0.7)
+    updateActionState()
+    Kit.ShowToast(string.format("%s添一件%s（第%d件）", S.halves[S.activeIdx].label, JadeData.PRODUCTS[pickKind].name, S.sel))
+end
+
+local function removePiece()
+    if not S or #S.items == 0 then return end
+    if totalBestValue() > 0 and totalPlannedCount() <= 1 then return end
+    table.remove(S.items, S.sel)
+    S.sel = (#S.items > 0) and max(1, min(#S.items, S.sel)) or 0
+    Audio.Play("click", 0.6)
+    updateActionState()
 end
 
 local function hitCutPlane(x, y, w, h)
@@ -222,9 +363,11 @@ function M.Build()
             variant = "secondary",
             flexGrow = 1,
             flexBasis = 0,
+            flexShrink = 1,
+            minWidth = 0,
             height = 44,
-            paddingHorizontal = 2,
-            fontSize = 10.5,
+            paddingHorizontal = 0,
+            fontSize = 10,
             onClick = function()
                 if not S or not S.prodOrder then return end
                 local pk = S.prodOrder[idx]
@@ -256,6 +399,31 @@ function M.Build()
         onClick = removePiece,
     }
 
+    halfBtns = {}
+    for i = 1, 2 do
+        local hb = Kit.Btn {
+            text = i == 1 and "半料甲" or "半料乙",
+            variant = "secondary",
+            width = 132,
+            height = 32,
+            paddingHorizontal = 4,
+            fontSize = 11.5,
+            onClick = function() switchHalf(i) end,
+        }
+        halfBtns[i] = hb
+    end
+    local halfSwitchRow = UI.Panel {
+        position = "absolute",
+        left = 0,
+        right = 0,
+        top = 98,
+        flexDirection = "row",
+        justifyContent = "center",
+        gap = 10,
+        pointerEvents = "box-none",
+        children = halfBtns,
+    }
+
     goBtn = Kit.Btn {
         text = "磨轮成型 (1件)",
         variant = "primary",
@@ -264,26 +432,56 @@ function M.Build()
         height = 46,
         paddingHorizontal = 8,
         onClick = function()
-            if not S or not refreshConflicts() then
-                Kit.ShowToast("有取料出界或重叠", true)
+            if not S then return end
+            if S.scrapMode then
+                local sv = calcScrapVal()
+                Economy.AddMoney(sv, "碎料回收")
+                Store.MarkDirty()
+                Audio.Play("coin")
+                Kit.RefreshChrome()
+                Kit.ShowToast(string.format("碎料回收 +%s金", Kit.FmtMoney(sv)))
+                App.Goto("workshop", {})
                 return
             end
-            if isCarvePlan() then
-                local it = S.items[1]
-                App.Goto("jadecarve", { rough = S.rough, M = it.M, eval = it.eval })
+            if not refreshConflicts() then
+                Kit.ShowToast("两半中有取料出界、跨裂或重叠，请调整", true)
                 return
             end
-            local planned = {}
-            for _, it in ipairs(S.items) do
-                planned[#planned + 1] = { kind = it.kind, M = it.M, eval = it.eval }
+            local carveQueue, shapeItems = {}, {}
+            for _, half in ipairs(S.halves or {}) do
+                for _, it in ipairs(half.items or {}) do
+                    local entry = { kind = it.kind, M = it.M, eval = it.eval }
+                    if it.kind == "carving" then
+                        carveQueue[#carveQueue + 1] = entry
+                    else
+                        shapeItems[#shapeItems + 1] = entry
+                    end
+                end
             end
-            local mainIt = planned[1]
+            if #carveQueue == 0 and #shapeItems == 0 then
+                Kit.ShowToast("两半料均未选定可取成品", true)
+                return
+            end
+            if #carveQueue > 0 then
+                local c1 = carveQueue[1]
+                local rest = {}
+                for i = 2, #carveQueue do rest[#rest + 1] = carveQueue[i] end
+                App.Goto("jadecarve", {
+                    rough = S.rough,
+                    M = c1.M,
+                    eval = c1.eval,
+                    pendingCarves = (#rest > 0) and rest or nil,
+                    pendingShape = (#shapeItems > 0) and { rough = S.rough, items = shapeItems } or nil,
+                })
+                return
+            end
+            local mainIt = shapeItems[1]
             App.Goto("jadeshape", {
                 rough = S.rough,
                 kind = mainIt.kind,
                 M = mainIt.M,
                 eval = mainIt.eval,
-                items = planned,
+                items = shapeItems,
             })
         end,
     }
@@ -292,12 +490,13 @@ function M.Build()
         onDraw = function(vg, _, _, w, h)
             if not S then return end
             Draw.StepDots(vg, w * 0.5, 62, 3, 2)
-            local subTitle = #S.items > 1
-                and string.format("切面取料 · %d件 · 估总 %d 金", #S.items, floor(S.totalVal or 0))
-                or "切面取料 · 拖动划定形制或+添一件"
-            Draw.TextFit(vg, w * 0.5, 82, subTitle, w - 36, 13, C.text2, "c", "m", "serif", "bold", 0.8)
+            local tot = S.totalCount or #S.items
+            local subTitle = tot > 1
+                and string.format("切面取料 · 共%d件 · 估总 %s 金", tot, Kit.FmtMoney(S.totalVal or 0))
+                or "切面取料 · 拖动避裂或切换另一半"
+            Draw.TextFit(vg, w * 0.5, 80, subTitle, w - 36, 13, C.text2, "c", "m", "serif", "bold", 0.8)
 
-            -- 同屏绘制全部规划金圈
+            -- 同屏绘制当前半料全部规划金圈（紧贴切面微外偏，彻底消除视角差）
             if S.cut and S.stoneNode then
                 local u, v = Pick.FaceBasis(S.cut.n)
                 local n3 = S.cut.n
@@ -309,10 +508,10 @@ function M.Build()
                     local loops = Pick.Outline(it.kind)
                     local mm = JadeData.PRODUCTS[it.kind].mm
                     local sc = mm / Pick.JADE_UNIT_MM
-                    local base = Vector3(it.f.x + n3.x * 0.02, it.f.y + n3.y * 0.02, it.f.z + n3.z * 0.02)
+                    local base = Vector3(it.f.x - n3.x * 0.008, it.f.y - n3.y * 0.008, it.f.z - n3.z * 0.008)
 
                     local ringCol = isSel and C.gold or { 196, 152, 88 }
-                    if it.conflict or (it.eval and it.eval.fit <= 0.985) then
+                    if isItemBlocked(it) then
                         ringCol = C.danger
                     elseif it.eval and it.eval.cracked then
                         ringCol = C.warn
@@ -338,7 +537,7 @@ function M.Build()
                         local wpC = S.stoneNode:LocalToWorld(base)
                         local cx, cy = Kit.WorldToCanvas(wpC, w, h)
                         if cx and cy then
-                            Draw.Text(vg, cx, cy, tostring(idx), 12, isSel and C.gold or C.paper, "c", "m", "sans", "bold")
+                            Draw.Text(vg, cx, cy, tostring(idx), 12, isSel and C.gold or C.paper, "c", "m", "serif", "bold")
                         end
                     end
                 end
@@ -351,22 +550,33 @@ function M.Build()
             Draw.PlaqueBox(vg, 16, cardY, w - 32, 58, 10)
             if e then
                 local cw = JadeData.ColorWord(S.rough.hue, e.green, S.rough.stone)
-                local cleanW = e.cracked and "避不过裂" or (e.cotton < 0.08 and "无棉" or "略带棉")
-                local fitW = active.conflict and "重叠" or (e.fit > 0.985 and "满框" or string.format("%d%%", floor(e.fit * 100)))
-                local valW = (e.value > 0 and not active.conflict) and string.format("%d金", floor(e.value)) or "调整"
+                local cleanW
+                if e.crackBlocked then
+                    cleanW = (e.majorCracks or 0) > 0 and "跨大裂" or "素面忌裂"
+                else
+                    cleanW = (e.words and e.words.clean)
+                        or ((e.cotton or 0) < 0.06 and "无棉" or "略带棉")
+                end
+                local badFit = isItemBlocked(active)
+                local fitW = active.conflict and "重叠"
+                    or ((e.outOfBounds or e.fit <= 0.985) and "出界"
+                    or (e.crackBlocked and "禁摆" or "满框"))
+                local valW = (e.value > 0 and not badFit) and Kit.FmtMoney(e.value, "金") or "调整"
                 local vals = { { cw, "色相" }, { cleanW, "净度" }, { fitW, "吃料" }, { valW, "单件" } }
                 local colW = (w - 32) / 4
                 for i, item in ipairs(vals) do
                     local cx = 16 + colW * (i - 0.5)
-                    local badFit = active.conflict or e.fit <= 0.985
-                    local vc = (i == 2 and e.cracked) and C.warn or ((i == 3 and badFit) and C.danger or C.gold)
+                    local badClean = e.cracked or (e.dirt or 0) >= 0.16 or (e.moss or 0) >= 0.24
+                    local vc = (i == 2 and (e.crackBlocked and C.danger or (badClean and C.warn))) or ((i == 3 and badFit) and C.danger) or C.gold
                     Draw.TextFit(vg, cx, cardY + 21, item[1], colW - 8, 13.5, vc, "c", "m", "serif", "bold")
                     Draw.Text(vg, cx, cardY + 41, item[2], 11, C.text2, "c", "m", "serif")
                 end
+            else
+                Draw.TextFit(vg, w * 0.5, cardY + 29, "此半料暂未规划 · 点「+添一件」或切另一半", w - 48, 12, C.text2, "c", "m", "serif")
             end
         end,
         onDown = function(x, y, w, h)
-            if not S then return end
+            if not S or #S.items == 0 then return end
             local p = hitCutPlane(x, y, w, h)
             if not p then return end
             local u, v = Pick.FaceBasis(S.cut.n)
@@ -386,7 +596,9 @@ function M.Build()
             S.sel = pickIdx
             updateActionState()
             local it = S.items[S.sel]
+            if not it then return end
             S.dragging = true
+            S.lastValidF = (not isItemBlocked(it)) and V(it.f.x, it.f.y, it.f.z) or nil
             S.dragOffset = V(it.f.x - p.x, it.f.y - p.y, it.f.z - p.z)
         end,
         onMove = function(x, y, w, h)
@@ -411,7 +623,20 @@ function M.Build()
             end
         end,
         onUp = function()
-            if S then S.dragging = false end
+            if S then
+                if S.dragging then
+                    local it = S.items[S.sel]
+                    if it and it.eval and it.eval.crackBlocked and S.lastValidF then
+                        local isMaj = (it.eval.majorCracks or 0) > 0
+                        it.f = V(S.lastValidF.x, S.lastValidF.y, S.lastValidF.z)
+                        updateItemEval(S.sel)
+                        Audio.Play("tink", 0.7)
+                        Kit.ShowToast(isMaj and "主裂贯穿不可跨放，已回退" or "素面忌裂，请避开或改雕件", true)
+                    end
+                end
+                S.dragging = false
+                S.lastValidF = nil
+            end
         end,
     }
 
@@ -424,6 +649,7 @@ function M.Build()
         children = {
             canvas,
             topbar,
+            halfSwitchRow,
             UI.Panel {
                 position = "absolute",
                 left = 14,
@@ -442,66 +668,125 @@ function M.Build()
     return page
 end
 
+local function alignOutNorm(outNorm)
+    local dot = outNorm.z * -1.0
+    if dot < -0.9995 then
+        local ax = math.abs(outNorm.y) < 0.9 and Vector3.UP or Vector3.RIGHT
+        local perp = outNorm:CrossProduct(ax):Normalized()
+        return Quaternion(180, perp)
+    end
+    local q = Quaternion()
+    q:FromRotationTo(outNorm, Vector3(0, 0, -1))
+    return q
+end
+
 function M.Enter(data)
     data = data or {}
     local rough = data.rough
-    local fieldB = data.fieldB
-    local cut = data.cut
     if not rough then
         rough = JadeData.MakeJadeRough(421, { zhong = 0.78, hue = "green", colorAmt = 0.72 })
     end
-    if not fieldB or not cut then
+
+    local fieldB = data.fieldB
+    local cutB = data.cut
+    if not fieldB or not cutB then
         fieldB = Boulder.BuildBoulderField(rough)
-        cut = { n = V(0, 0, 1), d = -0.04 }
-        fieldB:ClipPlane(cut.n.x, cut.n.y, cut.n.z, cut.d, false)
+        cutB = { n = V(0, 0, 1), d = -0.04 }
+        fieldB:ClipPlane(cutB.n.x, cutB.n.y, cutB.n.z, cutB.d, false)
     end
-    local bests = data.bests or Pick.BestPlacements(rough, fieldB, cut)
-    if not bests.carving then
-        bests.carving = Pick.BestPlacement(rough, fieldB, cut, "carving")
+
+    local fieldA = data.fieldA
+    local cutA = data.cutA
+    if not fieldA then
+        fieldA = Boulder.BuildBoulderField(rough)
+        fieldA:ClipPlane(cutB.n.x, cutB.n.y, cutB.n.z, cutB.d, true)
     end
+    if not cutA then
+        cutA = { n = V(-cutB.n.x, -cutB.n.y, -cutB.n.z), d = -cutB.d }
+    end
+
+    local bestsB = data.bests or Pick.BestPlacements(rough, fieldB, cutB)
+    if not bestsB.carving then
+        bestsB.carving = Pick.BestPlacement(rough, fieldB, cutB, "carving")
+    end
+    local bestsA = data.bestsA or Pick.BestPlacements(rough, fieldA, cutA)
+    if not bestsA.carving then
+        bestsA.carving = Pick.BestPlacement(rough, fieldA, cutA, "carving")
+    end
+
+    local w, h = App.w or 390, App.h or 844
+    local aspect = max(0.42, w / max(1, h))
+    local fov = 26.0
+    local tanH = math.tan(math.rad(fov * 0.5))
+    local r0 = max(fieldB.R0 or 0.95, fieldA.R0 or 0.95)
+    local distW = (r0 * 1.16) / (tanH * aspect)
+    local distH = (r0 * 1.18) / (tanH * 0.48)
+    local dist = max(9.2, min(14.5, max(distW, distH)))
+    local halfH = dist * tanH
+    local camY = -halfH * (30.0 / (h * 0.5))
 
     local root = Gfx.scene:CreateChild("JadePlanStage")
-    Bench.Setup(root, { bg = { 0.028, 0.035, 0.039 }, cam = { 0, 0.9, -5.2 }, look = { 0, -0.08, 0 }, fov = 38, floor = "wood", floorY = -1.32 })
-
-    local stoneNode = root:CreateChild("HalfB")
-    stoneNode.position = Vector3(0, 0.12, 0)
-    local outNorm = Vector3(-cut.n.x, -cut.n.y, -cut.n.z)
-    local q = Quaternion()
-    q:FromRotationTo(outNorm, Vector3(0, 0, -1))
-    stoneNode.rotation = Quaternion(-12, 0, 0) * q
+    Bench.Setup(root, { bg = { 0.028, 0.035, 0.039 }, cam = { 0, camY, -dist }, look = { 0, camY, 0 }, fov = fov, floor = false, fogStart = 20, fogEnd = 42 })
 
     local bMat = JadeMat.BoulderMaterial(rough)
-    Boulder.AttachBoulder(fieldB, stoneNode, bMat)
-
     local prodOrder = JadeData.PlanProductsForStone(rough.stone)
-    local defKind = prodOrder[1] or "buckle"
-    local bestV = -1
-    for _, k in ipairs(prodOrder) do
-        local b = bests[k]
-        if k ~= "carving" and b and b.e and b.e.value > bestV then
-            bestV = b.e.value
-            defKind = k
+
+    local function makeHalf(label, nameKey, field, cut, bests)
+        local node = root:CreateChild(nameKey)
+        local outNorm = Vector3(-cut.n.x, -cut.n.y, -cut.n.z)
+        node.rotation = alignOutNorm(outNorm)
+        node.position = Vector3(0, 0, -cut.d)
+        Boulder.AttachBoulder(field, node, bMat)
+
+        local defKind, bestV = nil, 0
+        for _, k in ipairs(prodOrder) do
+            local b = bests[k]
+            if k ~= "carving" and b and b.e and b.e.value > bestV and not b.e.outOfBounds and not b.e.crackBlocked then
+                bestV = b.e.value
+                defKind = k
+            end
         end
+        local items = {}
+        if defKind and bests[defKind] and bests[defKind].f then
+            local bf = bests[defKind].f
+            local it = { kind = defKind, f = V(bf.x, bf.y, bf.z), rotA = 0.0, M = nil, eval = nil, conflict = false }
+            it.M = Pick.PickMatrix(it.kind, cut.n, it.f, 0.0)
+            it.eval = Pick.EvalPick(rough, field, it.kind, it.M)
+            if not it.eval.outOfBounds and not it.eval.crackBlocked and it.eval.value > 0 then
+                items[1] = it
+            end
+        end
+        return {
+            label = label,
+            node = node,
+            field = field,
+            cut = cut,
+            bests = bests,
+            items = items,
+        }
     end
-    local b0 = bests[defKind]
-    local f0 = (b0 and b0.f) and V(b0.f.x, b0.f.y, b0.f.z) or Poly.Scale3(cut.n, cut.d)
+
+    local half1 = makeHalf("半料甲", "HalfB", fieldB, cutB, bestsB)
+    local half2 = makeHalf("半料乙", "HalfA", fieldA, cutA, bestsA)
+    local initIdx = (#half1.items == 0 and #half2.items > 0) and 2 or 1
 
     S = {
         root = root,
-        stoneNode = stoneNode,
         rough = rough,
-        fieldB = fieldB,
-        cut = cut,
-        bests = bests,
         prodOrder = prodOrder,
-        items = {
-            { kind = defKind, f = f0, rotA = 0.0, M = nil, eval = nil, conflict = false },
-        },
+        halves = { half1, half2 },
+        stoneNodes = { half1.node, half2.node },
+        activeIdx = initIdx,
+        stoneNode = initIdx == 1 and half1.node or half2.node,
+        fieldB = initIdx == 1 and half1.field or half2.field,
+        cut = initIdx == 1 and half1.cut or half2.cut,
+        bests = initIdx == 1 and half1.bests or half2.bests,
+        items = initIdx == 1 and half1.items or half2.items,
         sel = 1,
         totalVal = 0,
+        totalCount = 0,
     }
-    refreshProdLabels()
-    updateItemEval(1)
+    switchHalf(initIdx)
     Kit.RefreshChrome()
 end
 
@@ -513,10 +798,28 @@ end
 
 function M.Exit()
     if S then
-        if S.fieldB then S.fieldB:Destroy() end
+        for _, h in ipairs(S.halves or {}) do
+            if h.field then h.field:Destroy() end
+        end
         if S.root then S.root:Remove() end
     end
     S = nil
+end
+
+function M._GetQa()
+    return {
+        S = S,
+        goBtn = goBtn,
+        addBtn = addBtn,
+        delBtn = delBtn,
+        halfBtns = halfBtns,
+        prodSlotBtns = prodSlotBtns,
+        switchHalf = switchHalf,
+        selectProduct = selectProduct,
+        updateItemEval = updateItemEval,
+        refreshConflicts = refreshConflicts,
+        isItemBlocked = isItemBlocked,
+    }
 end
 
 return M

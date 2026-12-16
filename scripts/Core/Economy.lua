@@ -406,20 +406,27 @@ end
 -- ---------------------------------------------------------------------------
 function M.GenerateDailyMarket(day)
     day = day or Store.state.day or 1
+    local fame = (Store.state and Store.state.fame) or 0
+    local money = (Store.state and Store.state.money) or Config.START_MONEY
     local list = {}
     for i = 1, 3 do
         local seed = day * 977 + i * 131 + 19
         local r = JadeData.MakeJadeRough(seed)
+        if fame < 20 and money < 60000 and r.stone == "tianhuang" then
+            r = JadeData.MakeJadeRough(seed + 1009, { stone = (i == 1 and "jade" or "nanhong") })
+        end
         if i == 1 and not r.songhua and not r.mang then
             r.songhua = true
-            r.ask = max(r.ask, 1450)
+            r.ask = max(r.ask, r.stone == "lapis" and 900 or 2600)
         end
-        r.ask = max(480, min(4200, r.ask))
+        local loAsk = 300
+        local hiAsk = (fame < 20 and money < 60000) and 18000 or ((fame < 80 and money < 200000) and 45000 or 160000)
+        r.ask = Config.RoundPrice(max(loAsk, min(hiAsk, r.ask)))
         list[i] = r
     end
     -- 破产兜底：身无余金且仓囊皆空时，摊主免费让一块试手毛料
-    if (Store.state.money or 0) < 480 and #(Store.state.warehouse or {}) == 0 and #(Store.state.haul or {}) == 0 then
-        local rescue = JadeData.MakeJadeRough(day * 43 + 7, { zhong = 0.48, hue = "green", colorAmt = 0.42 })
+    if (Store.state.money or 0) < 500 and #(Store.state.warehouse or {}) == 0 and #(Store.state.haul or {}) == 0 then
+        local rescue = JadeData.MakeJadeRough(day * 43 + 7, { stone = "jade", zhong = 0.48, hue = "green", colorAmt = 0.42 })
         rescue.ask = 0
         rescue.rescue = true
         list[1] = rescue
@@ -466,7 +473,7 @@ local function applyOrderUrgency(ord, rng, day, isCustom, forceNormal)
         span = 5 + (rng and floor(rng() * 3) or 1)
     end
     local baseRew = max(400, floor(ord.reward or 1000))
-    local rew = max(baseRew, floor(baseRew * cfg.rewardMul / 50 + 0.5) * 50)
+    local rew = max(baseRew, Config.RoundPrice(baseRew * cfg.rewardMul))
     ord.urgency = cfg.id
     ord.urgencyLabel = cfg.label
     ord.span = span
@@ -474,11 +481,20 @@ local function applyOrderUrgency(ord, rng, day, isCustom, forceNormal)
     ord.due = day + span
     ord.reward = rew
     ord.fame = (ord.fame or 10) + cfg.fameBonus
-    ord.penalty = max(50, floor(rew * cfg.penaltyRate / 10 + 0.5) * 10)
+    ord.penalty = max(50, Config.RoundPrice(rew * cfg.penaltyRate))
     ord.famePenalty = cfg.famePenalty
     ord.accepted = false
     return ord
 end
+
+local DEFAULT_STONE_HUE = {
+    jade = "green",
+    hetian = "yangzhi",
+    tianhuang = "juhuang",
+    jixue = "dahong",
+    nanhong = "shizihong",
+    lapis = "diwanglan",
+}
 
 local function buildCustomOrder(seed, fame, rng, day)
     day = day or (Store.state and Store.state.day) or 1
@@ -486,13 +502,18 @@ local function buildCustomOrder(seed, fame, rng, day)
     local minG = fame >= 120 and 3 or 2
     local gWord = minG >= 3 and "珍品" or "良品"
     if rng() < 0.55 then
-        local pool = fame >= 80 and { "ruby", "sapphire", "emerald", "diamond" } or { "amethyst", "aquamarine", "sapphire", "emerald" }
+        local pool = fame >= 80 and { "ruby", "sapphire", "emerald", "diamond" } or { "amethyst", "aquamarine", "topaz", "tourmaline", "sapphire", "emerald" }
         local spk = pool[floor(rng() * #pool) + 1]
         local sp = Species.SPECIES[spk]
         local mount = rng() < 0.7 and "ring" or "pendant"
         local metal = (spk == "diamond") and "platinum" or ((spk == "amethyst" or spk == "aquamarine") and "silver" or "gold")
         local metalW = metal == "silver" and "银" or (metal == "platinum" and "铂" or "金")
-        local reward = floor((sp.price * 2.55 * (minG >= 3 and 1.65 or 1.25) * 1.45 + 20 * MultiData.UnitValue("diamond")) / 50) * 50
+        local estMain = Judge.JudgeGem({
+            species = spk, cut = "round", mount = mount, kind = mount, metal = metal,
+            carat = 1.25, sat = (spk == "diamond" and 0.20 or 0.96), clarity = (minG >= 3 and 0.08 or 0.20),
+            polish = 0.92, tierErr = { t = 0.015 },
+        }).value
+        local reward = Config.RoundPrice((estMain * 1.12 + 20 * MultiData.UnitValue("diamond") + 1500) * 1.22)
         return applyOrderUrgency({
             id = "ord_" .. tostring(seed),
             client = client,
@@ -504,14 +525,17 @@ local function buildCustomOrder(seed, fame, rng, day)
             halo = "diamond",
             custom = true,
             minGrade = minG,
-            reward = max(2400, reward),
+            reward = max(3000, reward),
             fame = minG * 8 + 12,
         }, rng, day, true, false)
     end
-    local pool = fame >= 80 and { "diamond", "ruby", "sapphire", "emerald" } or { "diamond", "sapphire", "amethyst", "aquamarine" }
+    local pool = fame >= 80 and { "diamond", "ruby", "sapphire", "emerald" } or { "diamond", "sapphire", "amethyst", "aquamarine", "tourmaline" }
     local mel = pool[floor(rng() * #pool) + 1]
     local word = mel == "diamond" and "满钻" or (MultiData.SHORT[mel] .. "排")
-    local reward = floor((MultiData.UnitValue(mel) * MultiData.TENNIS.n * 1.4 + 1100 + (minG >= 3 and 900 or 0)) / 50) * 50
+    local seats, nSeats = MultiData.DecodeSeats(MultiData.UniformSeats(mel, MultiData.TENNIS.n))
+    local ev = MultiData.Evaluate(seats, nSeats)
+    local estTennis = MultiData.JudgeTennis(ev, minG >= 3 and 0.92 or 0.78, "gold", "tennis").value
+    local reward = Config.RoundPrice(estTennis * 1.22)
     return applyOrderUrgency({
         id = "ord_" .. tostring(seed),
         client = client,
@@ -521,7 +545,7 @@ local function buildCustomOrder(seed, fame, rng, day)
         melee = mel,
         custom = true,
         minGrade = minG,
-        reward = max(1800, reward),
+        reward = max(12000, reward),
         fame = minG * 8 + 12,
     }, rng, day, true, false)
 end
@@ -539,7 +563,7 @@ local function buildOrder(seed, fame, forceFirst, day)
             mount = "ring",
             metal = "silver",
             minGrade = 2,
-            reward = 1650,
+            reward = 1500,
             fame = 12,
         }, nil, day, false, true)
     end
@@ -554,10 +578,8 @@ local function buildOrder(seed, fame, forceFirst, day)
         local pk = MetalData.PRODUCT_ORDER[floor(rng() * #MetalData.PRODUCT_ORDER) + 1]
         local minG = fame >= 120 and 3 or 2
         local gWord = minG >= 3 and "珍品" or "良品"
-        local pDef = MetalData.ProductDef(pk)
-        local mDef = MetalData.IngotDef(mk)
-        local baseRew = mDef.shopPrice * pDef.ingots * pDef.valMul * (minG >= 3 and 1.45 or 1.25) + 420
-        local reward = max(900, floor(baseRew / 50) * 50)
+        local est = MetalData.JudgeMetal({ metal = mk, product = pk, craft = (minG >= 3 and 0.90 or 0.72) }).value
+        local reward = max(400, Config.RoundPrice(est * 1.18))
         return applyOrderUrgency({
             id = "ord_" .. tostring(seed),
             client = client,
@@ -571,7 +593,8 @@ local function buildOrder(seed, fame, forceFirst, day)
         }, rng, day, false, false)
     end
     if rng() < 0.48 then
-        local stones = fame >= 40 and { "jade", "tianhuang", "jixue", "hetian" } or { "jade", "hetian", "tianhuang" }
+        local stones = fame >= 150 and { "jade", "hetian", "jixue", "tianhuang" }
+            or (fame >= 60 and { "jade", "hetian", "jixue", "nanhong" } or { "jade", "hetian", "nanhong", "lapis" })
         local stone = stones[floor(rng() * #stones) + 1]
         local prods = JadeData.ProductsForStone(stone)
         local prod = prods[floor(rng() * #prods) + 1]
@@ -580,8 +603,14 @@ local function buildOrder(seed, fame, forceFirst, day)
         local gWord = minG >= 3 and "珍品" or "良品"
         local pName = JadeData.PRODUCTS[prod].name
         local sDef = JadeData.STONES[stone] or JadeData.STONES.jade
-        local baseRew = prod == "bangle" and (minG >= 3 and 5800 or 3600) or (minG >= 3 and 3500 or 2200)
-        local reward = floor(baseRew * (sDef.priceMul or 1.0) / 50) * 50
+        local est = Judge.JudgeJade({
+            stone = stone, product = prod,
+            zhong = (minG >= 3 and 0.68 or 0.44),
+            hue = DEFAULT_STONE_HUE[stone] or "green",
+            green = (minG >= 3 and 0.48 or 0.30),
+            cotton = 0.10, polish = 0.90,
+        }).value
+        local reward = max(600, Config.RoundPrice(est * 1.18))
         return applyOrderUrgency({
             id = "ord_" .. tostring(seed),
             client = client,
@@ -594,18 +623,24 @@ local function buildOrder(seed, fame, forceFirst, day)
             fame = minG * 8,
         }, rng, day, false, false)
     else
-        local pool = fame >= 60 and { "ruby", "sapphire", "emerald", "diamond" } or { "amethyst", "aquamarine", "emerald", "ruby" }
+        local pool = fame >= 100 and { "ruby", "sapphire", "emerald", "spinel", "padparadscha", "diamond" }
+            or (fame >= 40 and { "tourmaline", "tanzanite", "emerald", "sapphire", "ruby", "opal", "demantoid" }
+                or { "garnet", "amethyst", "moonstone", "aquamarine", "topaz", "tourmaline", "tanzanite" })
         local spk = pool[floor(rng() * #pool) + 1]
         local sp = Species.SPECIES[spk]
         local cutId = M.GEM_CUT_ORDER[floor(rng() * #M.GEM_CUT_ORDER) + 1]
-        local metal = (spk == "amethyst" or spk == "aquamarine") and "silver" or (spk == "diamond" and "platinum" or "gold")
+        local metal = (spk == "amethyst" or spk == "aquamarine" or spk == "garnet" or spk == "moonstone") and "silver" or (spk == "diamond" and "platinum" or "gold")
         local metalW = metal == "silver" and "银" or (metal == "platinum" and "铂" or "金")
         local mount = rng() < 0.65 and "ring" or "pendant"
         local mountW = mount == "ring" and "戒" or "坠"
         local minG = fame >= 120 and 3 or 2
         local gWord = minG >= 3 and "珍品" or "良品"
-        local reward = floor(sp.price * 2.55 * (minG >= 3 and 1.65 or 1.25) / 50) * 50
-        reward = max(1450, reward)
+        local est = Judge.JudgeGem({
+            species = spk, cut = cutId, mount = mount, kind = mount, metal = metal,
+            carat = 1.35, sat = (spk == "diamond" and 0.25 or 0.95),
+            clarity = (minG >= 3 and 0.08 or 0.22), polish = 0.92, tierErr = { t = 0.015 },
+        }).value
+        local reward = max(600, Config.RoundPrice(est * 1.22))
         return applyOrderUrgency({
             id = "ord_" .. tostring(seed),
             client = client,
@@ -662,7 +697,7 @@ function M.EnsureDaily()
     if Store.state.marketDay ~= day or not Store.state.market or #Store.state.market == 0 then
         M.GenerateDailyMarket(day)
         Store.MarkDirty()
-    elseif (Store.state.money or 0) < 480 and #(Store.state.warehouse or {}) == 0 and #(Store.state.haul or {}) == 0 and not Store.state.market[1].rescue then
+    elseif (Store.state.money or 0) < 500 and #(Store.state.warehouse or {}) == 0 and #(Store.state.haul or {}) == 0 and not Store.state.market[1].rescue then
         M.GenerateDailyMarket(day)
     end
 
@@ -946,10 +981,10 @@ M.CONSIGN_RESERVES = {
 }
 
 local FAMOUS_LOT_DEFS = {
-    { species = "ruby", rare = "pigeon_blood", title = "抹谷鸽血红宝料", origin = "抹谷老脉", baseEst = 4400, cert = "鸽血红名矿折拍 · 极佳升值" },
-    { species = "emerald", rare = "trapiche", title = "木佐达碧玺奇原晶", origin = "木佐深坑", baseEst = 4200, cert = "达碧玺稀脉 · 收藏级别" },
-    { jade = true, phenom = "imperial_green", title = "帕敢帝王绿翡翠料", origin = "帕敢·莫湾基", baseEst = 4800, cert = "玻璃种帝王绿 · 极品名料" },
-    { species = "sapphire", rare = "cornflower", title = "克什米尔蓝宝原晶", origin = "古脉冰砾", baseEst = 4600, cert = "矢车菊浓蓝 · 名矿孤脉" },
+    { species = "ruby", rare = "pigeon_blood", title = "抹谷鸽血红宝料", origin = "抹谷老脉", baseEst = 68000, cert = "鸽血红名矿折拍 · 极佳升值" },
+    { species = "emerald", rare = "trapiche", title = "木佐达碧玺奇原晶", origin = "木佐深坑", baseEst = 58000, cert = "达碧玺稀脉 · 收藏级别" },
+    { jade = true, phenom = "imperial_green", title = "帕敢帝王绿翡翠料", origin = "帕敢·莫湾基", baseEst = 160000, cert = "玻璃种帝王绿 · 极品名料" },
+    { species = "sapphire", rare = "cornflower", title = "克什米尔蓝宝原晶", origin = "古脉冰砾", baseEst = 62000, cert = "矢车菊浓蓝 · 名矿孤脉" },
 }
 
 local function buildCatalogPiece(rng, targetDay, hasCert)
@@ -961,11 +996,10 @@ local function buildCatalogPiece(rng, targetDay, hasCert)
         local prods = { "bangle", "buckle", "cabochon" }
         local prod = prods[floor(rng() * #prods) + 1]
         local prodNames = { bangle = "翡翠手镯", buckle = "翡翠平安扣", cabochon = "翡翠蛋面" }
-        local zhong = grade == 4 and (0.82 + rng() * 0.14) or (grade == 3 and (0.64 + rng() * 0.16) or (0.38 + rng() * 0.14))
-        local green = grade == 4 and (0.76 + rng() * 0.18) or (0.48 + rng() * 0.24)
+        local zhong = grade == 4 and (0.82 + rng() * 0.10) or (grade == 3 and (0.64 + rng() * 0.14) or (0.38 + rng() * 0.14))
+        local green = grade == 4 and (0.64 + rng() * 0.20) or (0.40 + rng() * 0.24)
         local jr = JadeData.MakeJadeRough(targetDay * 719 + 17, { stone = "jade", zhong = zhong, hue = "green", colorAmt = green })
-        local realVal = floor((grade == 4 and 3400 or (grade == 3 and 1900 or 980)) * (0.9 + rng() * 0.28) / 50) * 50
-        local estPrice = hasCert and realVal or max(650, floor(realVal * 0.78 / 50) * 50)
+        local cracked = (not hasCert and not sleeper)
         local p = {
             id = "auc_" .. tostring(targetDay) .. "_p2",
             kind = "jade",
@@ -974,21 +1008,28 @@ local function buildCatalogPiece(rng, targetDay, hasCert)
             hue = "green",
             zhong = zhong,
             green = green,
-            grade = grade,
-            gradeName = gInfo.name,
-            name = gInfo.name .. (prodNames[prod] or "翡翠挂件"),
-            polish = 0.88 + rng() * 0.10,
+            cotton = grade == 4 and 0.04 or 0.10,
+            polish = 0.90 + rng() * 0.08,
+            shape = 1.0,
             seed = targetDay * 719 + 17,
             J = jr.J,
-            crack = (not hasCert and not sleeper) and { n = { 0.8, 0.2, 0.5 }, d = 0.3 } or nil,
-            cracked = (not hasCert and not sleeper),
+            crack = cracked and { n = { 0.8, 0.2, 0.5 }, d = 0.3 } or nil,
+            cracked = cracked,
             originName = "帕敢旧藏",
-            phenomName = grade == 4 and "满绿起莹" or nil,
-            price = realVal,
             fromAuction = true,
         }
+        local jOut = Judge.JudgeJade(p)
+        local realVal = max(1000, jOut.value)
+        local estPrice = hasCert and realVal or max(600, Config.RoundPrice(realVal * 0.78))
+        p.grade = jOut.grade
+        p.gradeName = (Judge.GRADES[jOut.grade] or gInfo).name
+        p.name = p.gradeName .. (prodNames[prod] or "翡翠挂件")
+        p.phenomName = jOut.phenomName or (jOut.grade >= 4 and "满绿起莹" or nil)
+        p.price = realVal
+        p.score = jOut.q
+        p.unique = jOut.unique
         if hasCert then
-            p.cert = CertData.BuildCert(p, grade >= 4 and "origin" or "std", targetDay)
+            p.cert = CertData.BuildCert(p, p.grade >= 4 and "origin" or "std", targetDay)
         end
         return p, estPrice
     else
@@ -1000,33 +1041,45 @@ local function buildCatalogPiece(rng, targetDay, hasCert)
         local mounts = { "ring", "pendant" }
         local mount = mounts[floor(rng() * #mounts) + 1]
         local mName = mount == "ring" and "戒" or "坠"
-        local ct = floor((1.4 + rng() * 1.6) * 100) / 100
-        local realVal = floor((grade == 4 and 3200 or (grade == 3 and 1850 or 920)) * (0.9 + rng() * 0.28) / 50) * 50
-        local estPrice = hasCert and realVal or max(600, floor(realVal * 0.78 / 50) * 50)
+        local ct = floor((1.1 + rng() * 1.1) * 100) / 100
+        local metal = grade >= 3 and "gold" or "silver"
+        local clarity = (not hasCert and not sleeper) and 0.34 or 0.08
+        local sat = spk == "diamond" and (grade >= 3 and 0.12 or 0.38) or (grade >= 3 and 0.96 or 0.72)
+        local err = grade >= 4 and 0.008 or (grade == 3 and 0.018 or 0.032)
+        local gOut = Judge.JudgeGem({
+            species = spk, cut = cut, mount = mount, kind = mount, metal = metal,
+            carat = ct, sat = sat, clarity = clarity, polish = 0.92,
+            crackInside = (not hasCert and not sleeper),
+            tierErr = { crown = err, pavilion = err },
+        })
+        local realVal = max(1200, gOut.value)
+        local estPrice = hasCert and realVal or max(800, Config.RoundPrice(realVal * 0.78))
         local p = {
             id = "auc_" .. tostring(targetDay) .. "_p2",
             kind = "gem",
             species = spk,
             cut = cut,
             mount = mount,
-            metal = grade >= 3 and "gold" or "silver",
-            grade = grade,
-            gradeName = gInfo.name,
-            name = gInfo.name .. sp.name .. (grade >= 3 and "金" or "银") .. mName,
+            metal = metal,
+            grade = gOut.grade,
+            gradeName = (Judge.GRADES[gOut.grade] or gInfo).name,
+            name = ((Judge.GRADES[gOut.grade] or gInfo).name) .. sp.name .. (grade >= 3 and "金" or "银") .. mName,
             ct = ct,
             carat = ct,
-            sat = grade >= 3 and 0.96 or 0.72,
-            clarity = (not hasCert and not sleeper) and 0.34 or 0.08,
-            polish = 0.88 + rng() * 0.10,
+            sat = sat,
+            clarity = clarity,
+            polish = 0.92,
             crackInside = (not hasCert and not sleeper),
             originName = sleeper and "老宅旧藏" or "坊间收储",
-            phenomName = grade == 4 and "高火彩异象" or nil,
+            phenomName = gOut.phenomName or (gOut.grade >= 4 and "高火彩异象" or nil),
             seed = targetDay * 733 + 29,
             price = realVal,
+            score = gOut.q,
+            unique = gOut.unique,
             fromAuction = true,
         }
         if hasCert then
-            p.cert = CertData.BuildCert(p, grade >= 4 and "origin" or "std", targetDay)
+            p.cert = CertData.BuildCert(p, p.grade >= 4 and "origin" or "std", targetDay)
         end
         return p, estPrice
     end
@@ -1036,7 +1089,7 @@ function M.EnsureAuction(day)
     day = day or Store.state.day or 1
     local targetDay = M.AuctionTargetDay(day)
     local auc = Store.state.auction
-    if type(auc) == "table" and auc.version == 2 and auc.targetDay == targetDay and type(auc.lots) == "table" and #auc.lots >= 3 then
+    if type(auc) == "table" and auc.version == 3 and auc.targetDay == targetDay and type(auc.lots) == "table" and #auc.lots >= 3 then
         return auc
     end
 
@@ -1046,21 +1099,21 @@ function M.EnsureAuction(day)
     -- #1 原有原晶/翡翠毛料
     local r1, t1, c1, e1
     if (targetDay % 14) == 0 then
-        r1 = JadeData.MakeJadeRough(targetDay * 613 + 41, { zhong = 0.86, hue = "green", colorAmt = 0.78 })
+        r1 = JadeData.MakeJadeRough(targetDay * 613 + 41, { stone = "jade", zhong = 0.86, hue = "green", colorAmt = 0.78 })
         r1.songhua = true
         r1.mang = true
         r1.originName = "帕敢老坑"
-        t1, c1, e1 = "老坑满松花翡翠料", "帕敢老坑 · 满松花蟒带", 2600
+        t1, c1, e1 = "老坑满松花翡翠料", "帕敢老坑 · 满松花蟒带", 65000
     else
         r1 = Rough.MakeRough(targetDay * 613 + 41, { force = "sapphire", rare = "galaxy" })
         r1.originName = "深脉矿区"
-        t1, c1, e1 = "带星河蓝宝石原晶", "深脉星河晶 · 稀罕异象", 2400
+        t1, c1, e1 = "带星河蓝宝石原晶", "深脉星河晶 · 稀罕异象", 42000
     end
     Pack.InitRoughShape(r1)
     local lot1 = {
         idx = 1, lotType = "rough", kind = r1.kind or "gem",
         title = t1, subtitle = r1.kind == "jade" and "老坑原石" or "异象原晶",
-        estPrice = e1, startPrice = max(400, floor(e1 * 0.75 / 50) * 50),
+        estPrice = e1, startPrice = max(1000, Config.RoundPrice(e1 * 0.75)),
         hasCert = true, certLine = c1,
         rough = r1, bought = false,
     }
@@ -1071,7 +1124,7 @@ function M.EnsureAuction(day)
     local lot2 = {
         idx = 2, lotType = "piece", kind = p2.kind,
         title = p2.name, subtitle = hasCert and "带证成件" or "无证私藏",
-        estPrice = est2, startPrice = max(400, floor(est2 * 0.75 / 50) * 50),
+        estPrice = est2, startPrice = max(600, Config.RoundPrice(est2 * 0.75)),
         hasCert = hasCert, certLine = hasCert and "附权威证书 · 品相实保" or "无证私藏 · 成色自辨",
         piece = p2, bought = false,
     }
@@ -1080,7 +1133,7 @@ function M.EnsureAuction(day)
     local fDef = FAMOUS_LOT_DEFS[((floor(targetDay / 7) - 1) % #FAMOUS_LOT_DEFS) + 1]
     local r3
     if fDef.jade then
-        r3 = JadeData.MakeJadeRough(targetDay * 829 + 53, { zhong = 0.90, hue = "green", colorAmt = 0.84 })
+        r3 = JadeData.MakeJadeRough(targetDay * 829 + 53, { stone = "jade", zhong = 0.90, hue = "green", colorAmt = 0.84 })
         r3.phenom = fDef.phenom
         r3.songhua = true
     else
@@ -1090,18 +1143,18 @@ function M.EnsureAuction(day)
     end
     r3.originName = fDef.origin
     Pack.InitRoughShape(r3)
-    local rawEst3 = floor((fDef.baseEst + rng() * 600) / 50) * 50
-    local est3 = floor(rawEst3 * 0.82 / 50) * 50
+    local rawEst3 = Config.RoundPrice(fDef.baseEst + rng() * 12000)
+    local est3 = Config.RoundPrice(rawEst3 * 0.82)
     local lot3 = {
         idx = 3, lotType = "famous_rough", kind = r3.kind or "gem",
         title = fDef.title, subtitle = "名料折拍",
-        estPrice = est3, startPrice = max(600, floor(est3 * 0.75 / 50) * 50),
+        estPrice = est3, startPrice = max(2000, Config.RoundPrice(est3 * 0.75)),
         hasCert = true, certLine = fDef.cert,
         rough = r3, bought = false,
     }
 
     Store.state.auction = {
-        version = 2,
+        version = 3,
         day = day,
         targetDay = targetDay,
         lots = { lot1, lot2, lot3 },
@@ -1756,8 +1809,8 @@ function M.StartAuctionLotBid(lotIdx)
             elseif tpl.client == "沈氏婚庆" and (lot.lotType == "piece" or lot.lotType == "famous_rough") then
                 pref = 0.14
             end
-            local ceilP = floor((lot.estPrice or 2000) * (0.90 + rng() * 0.70 + pref) / 50) * 50
-            local startP = lot.startPrice or floor((lot.estPrice or 2000) * 0.75 / 50) * 50
+            local ceilP = Config.RoundPrice((lot.estPrice or 2000) * (0.90 + rng() * 0.70 + pref))
+            local startP = lot.startPrice or Config.RoundPrice((lot.estPrice or 2000) * 0.75)
             picked[#picked + 1] = {
                 client = tpl.client,
                 tag = tpl.tag,
@@ -1783,7 +1836,7 @@ function M.StartAuctionLotBid(lotIdx)
         end
     end
 
-    local step = max(50, floor((lot.estPrice or 2000) * 0.08 / 50) * 50)
+    local step = max(50, Config.RoundPrice((lot.estPrice or 2000) * 0.08))
     return true, {
         lotIdx = lot.idx,
         lot = lot,
@@ -1822,7 +1875,7 @@ function M.AuctionBidAction(sess, action)
     local mult = (action == "raise") and 2 or 1
     local want = sess.currentBid + step * mult
     if (Store.state.money or 0) < want then
-        return false, string.format("金币不足（需 %d 金）", want)
+        return false, string.format("金币不足（需 %s 金）", Config.FmtMoney(want))
     end
 
     sess.currentBid = want
@@ -1904,7 +1957,7 @@ function M.UnlockDistrict(districtId)
     end
     local cost = M.DistrictUnlockPrice(districtId)
     if (Store.state.money or 0) < cost then
-        return false, string.format("金币不足（需 %d 金）", cost)
+        return false, string.format("金币不足（需 %s 金）", Config.FmtMoney(cost))
     end
     M.SpendMoney(cost, "解锁矿区：" .. d.name)
     Store.state.unlockedDistricts[districtId] = true
@@ -1920,9 +1973,9 @@ function M.LeaseDistrict(districtId)
     if not Store.state.unlockedDistricts[districtId] then
         return false, "请先解锁该矿区"
     end
-    local cost = d.leaseCost or 2200
+    local cost = d.leaseCost or 12000
     if (Store.state.money or 0) < cost then
-        return false, string.format("金币不足（需 %d 金）", cost)
+        return false, string.format("金币不足（需 %s 金）", Config.FmtMoney(cost))
     end
     M.SpendMoney(cost, "承包矿区：" .. d.name)
     Store.state.concessions = Store.state.concessions or {}
@@ -1951,12 +2004,17 @@ function M.RefreshPieceAppraisal(piece)
             hue = piece.hue or "green",
             green = piece.green or 0.7,
             cotton = piece.cotton or 0.08,
+            dirt = piece.dirt or 0,
+            moss = piece.moss or 0,
             cracked = piece.cracked or false,
+            crackCount = piece.crackCount or (piece.cracked and 1 or 0),
+            majorCracks = piece.majorCracks,
+            minorCracks = piece.minorCracks,
             phenom = piece.phenom,
             polish = piece.polish or 0.92,
             shape = piece.shape or 1.0,
             product = piece.product or "buckle",
-            metal = (piece.product == "cabochon") and "gold" or nil,
+            metal = piece.metal,
             treat = piece.treat,
         })
     elseif piece.kind == "gem" then
@@ -1976,6 +2034,12 @@ function M.RefreshPieceAppraisal(piece)
             metal = piece.metal or "gold",
             treat = piece.treat,
         })
+    elseif piece.kind == "metal" then
+        out = MetalData.JudgeMetal(piece)
+    elseif piece.kind == "multi" and piece.seats then
+        local seats, n = MultiData.DecodeSeats(piece.seats)
+        local ev = MultiData.Evaluate(seats, n)
+        out = MultiData.JudgeTennis(ev, piece.craft or 0.85, piece.metal or "gold", piece.product or "tennis", piece.accessory)
     end
     if out then
         piece.price = out.value
@@ -1987,18 +2051,32 @@ function M.RefreshPieceAppraisal(piece)
     return out
 end
 
-local function makeSellerPiece(seed, isTreated, forceKind)
+local DOWNGRADE_PROD = { bangle = "plaque", plaque = "buckle", buckle = "cabochon" }
+
+local function makeSellerPiece(seed, isTreated, forceKind, tier, budgetCap)
+    tier = tier or 4
     local rng = Judge.Rng((seed * 7919 + 41) & 0xFFFFFFFF)
     local pickJade = (forceKind == "jade") or (forceKind ~= "gem" and rng() < 0.55)
     local piece, apparentA, treat
     if pickJade then
-        local r = JadeData.MakeJadeRough(seed, { stone = "jade" })
-        local prods = { "bangle", "buckle", "plaque" }
+        local stonePool = (tier <= 1) and { "jade", "nanhong", "lapis", "hetian" }
+            or ((tier == 2) and { "jade", "hetian", "nanhong", "lapis", "jixue" } or { "jade", "hetian", "jixue", "nanhong", "lapis" })
+        local stKey = (forceKind == "jade" and "jade") or stonePool[floor(rng() * #stonePool) + 1]
+        local r = JadeData.MakeJadeRough(seed, { stone = stKey })
+        local prods = JadeData.ProductsForStone(stKey)
         local prod = prods[floor(rng() * #prods) + 1]
-        local z = min(0.92, max(0.45, (r.zhong or 0.6) + 0.14))
-        local cotton = max(0.02, (r.cotton or 0.08) * 0.5)
+        local zHi = tier <= 1 and 0.52 or (tier == 2 and 0.68 or (tier == 3 and 0.82 or 0.94))
+        local zLo = tier <= 1 and 0.24 or (tier == 2 and 0.36 or (tier == 3 and 0.50 or 0.55))
+        local z = min(zHi, max(zLo, (r.zhong or 0.5) + (tier <= 1 and 0.0 or 0.12)))
+        local greenAmt = min(tier <= 1 and 0.42 or 0.85, r.colorAmt or r.green or 0.45)
+        local cotton = max(0.02, ((r.J and r.J.cotton) or 0.14) * 0.35)
         if isTreated then
-            z = min(0.95, z + 0.16)
+            if stKey ~= "jade" and stKey ~= "nanhong" then
+                stKey = "jade"
+                r = JadeData.MakeJadeRough(seed, { stone = "jade" })
+                prod = ({ "buckle", "plaque", "bangle" })[floor(rng() * 3) + 1]
+            end
+            z = min(zHi + 0.04, z + 0.10)
             cotton = max(0.01, cotton * 0.3)
             treat = {
                 kind = "b_jade",
@@ -2013,21 +2091,32 @@ local function makeSellerPiece(seed, isTreated, forceKind)
         piece = {
             id = Store.NewId(),
             kind = "jade",
-            stone = "jade",
+            stone = stKey,
             product = prod,
-            hue = r.hue or "green",
+            hue = r.hue or DEFAULT_STONE_HUE[stKey] or "green",
             zhong = z,
-            green = r.green or 0.72,
+            green = greenAmt,
             cotton = cotton,
             cracked = false,
             polish = 0.90 + rng() * 0.08,
             shape = 1.0,
+            metal = (prod == "cabochon" and tier >= 2 and rng() < 0.55) and "gold" or nil,
             seed = seed,
             J = r.J,
             treat = treat,
         }
+        local out
+        for _ = 1, 4 do
+            out = Judge.JudgeJade(piece)
+            if not budgetCap or out.value * 0.65 <= budgetCap then break end
+            if DOWNGRADE_PROD[piece.product] then
+                piece.product = DOWNGRADE_PROD[piece.product]
+            else
+                piece.zhong = max(0.18, piece.zhong * 0.72)
+                piece.green = max(0.12, piece.green * 0.72)
+            end
+        end
         piece.name = JadeData.JadeName(piece)
-        local out = Judge.JudgeJade(piece)
         apparentA = out.value
         piece.price = apparentA
         piece.apparentPrice = apparentA
@@ -2036,15 +2125,20 @@ local function makeSellerPiece(seed, isTreated, forceKind)
         piece.unique = out.unique
         piece.phenomName = out.phenomName
     else
-        local isOil = (not isTreated) and (rng() < 0.28)
-        local spId = isOil and "emerald" or "ruby"
+        local isOil = (not isTreated) and tier >= 2 and (rng() < 0.28)
+        local gemPool = (tier <= 1) and { "amethyst", "aquamarine", "topaz", "tourmaline", "tanzanite", "moonstone" }
+            or ((tier == 2) and { "tourmaline", "tanzanite", "emerald", "sapphire", "ruby", "opal", "demantoid" }
+                or ((tier == 3) and { "ruby", "sapphire", "emerald", "spinel", "padparadscha", "diamond" }
+                    or { "ruby", "sapphire", "emerald", "spinel", "padparadscha", "diamond" }))
+        local treatPool = (tier <= 1) and { "topaz", "tourmaline", "tanzanite" } or { "ruby", "sapphire", "tourmaline" }
+        local spId = isOil and "emerald" or (isTreated and treatPool[floor(rng() * #treatPool) + 1] or gemPool[floor(rng() * #gemPool) + 1])
         local r = Rough.MakeRough(seed, { force = spId })
-        local carat = 0.85 + rng() * 1.45
+        local carat = (tier <= 1 and (0.75 + rng() * 0.75) or (0.85 + rng() * 1.25))
         local clarity = max(0.02, (r.clarity or 0.14) * (isTreated and 0.25 or 0.55))
         local err = 0.02 + rng() * 0.04
         local cutId = rng() < 0.55 and "round" or "oval"
         local mountId = rng() < 0.65 and "ring" or "pendant"
-        local metalId = rng() < 0.6 and "gold" or "platinum"
+        local metalId = (tier <= 1 and (spId == "amethyst" or spId == "aquamarine" or spId == "moonstone")) and "silver" or (rng() < 0.7 and "gold" or "platinum")
         if isTreated then
             treat = {
                 kind = "lead_glass",
@@ -2083,11 +2177,16 @@ local function makeSellerPiece(seed, isTreated, forceKind)
             seed = seed,
             treat = treat,
         }
+        local out
+        for _ = 1, 4 do
+            out = Judge.JudgeGem({
+                species = spId, sat = piece.sat, clarity = clarity, tierErr = piece.tierErr,
+                polish = piece.polish, carat = piece.carat, cut = cutId, kind = mountId, metal = metalId,
+            })
+            if not budgetCap or out.value * 0.65 <= budgetCap then break end
+            piece.carat = max(0.35, floor(piece.carat * 0.68 * 100) / 100)
+        end
         piece.name = Judge.PieceName({ species = spId, kind = mountId, metal = metalId })
-        local out = Judge.JudgeGem({
-            species = spId, sat = piece.sat, clarity = clarity, tierErr = piece.tierErr,
-            polish = piece.polish, carat = piece.carat, cut = cutId, kind = mountId, metal = metalId,
-        })
         apparentA = out.value
         piece.price = apparentA
         piece.apparentPrice = apparentA
@@ -2098,13 +2197,26 @@ local function makeSellerPiece(seed, isTreated, forceKind)
 end
 
 local function makeSellerEntry(day, seq, fame)
-    local treatRate = ((fame or 0) >= 150) and 0.45 or 0.35
-    local seed = (day * 733 + seq * 211 + (fame or 0) * 7) & 0xFFFFFFFF
+    fame = tonumber(fame) or (Store.state and Store.state.fame) or 0
+    local wealth = max((Store.state and Store.state.money) or 0, Config.START_MONEY)
+    local tier, budgetCap
+    if fame < 20 then
+        tier, budgetCap = 1, max(25000, floor(wealth * 0.90))
+    elseif fame < 60 then
+        tier, budgetCap = 2, max(85000, floor(wealth * 1.15))
+    elseif fame < 150 then
+        tier, budgetCap = 3, max(320000, floor(wealth * 1.25))
+    else
+        tier, budgetCap = 4, nil
+    end
+    local treatRate = (fame >= 150) and 0.45 or 0.35
+    local seed = (day * 733 + seq * 211 + fame * 7) & 0xFFFFFFFF
     local rng = Judge.Rng(seed)
     local isTreated = (seq == 1 and day == 1) and true or (rng() < treatRate)
-    local piece, A, pr = makeSellerPiece(seed, isTreated)
+    local forceKind = (seq == 1 and day == 1) and "jade" or nil
+    local piece, A, pr = makeSellerPiece(seed, isTreated, forceKind, tier, budgetCap)
     local askMul = isTreated and (0.62 + pr() * 0.16) or (0.45 + pr() * 0.20)
-    local ask = max(80, floor(A * askMul / 10) * 10)
+    local ask = max(120, Config.RoundPrice(A * askMul))
     local client = CLIENT_POOL[floor(pr() * #CLIENT_POOL) + 1]
     return {
         id = string.format("sell_%d_%d", day, seq),
@@ -2297,7 +2409,7 @@ function M.BuyFromSeller(sellerId, customPrice)
     end
     local price = floor(customPrice or s.ask or 0)
     if not M.SpendMoney(price, "前厅收货：" .. (s.piece.name or "")) then
-        return false, string.format("现金不足 %d 金", price)
+        return false, string.format("现金不足 %s 金", Config.FmtMoney(price))
     end
     local p = s.piece
     p.bought = { from = "卖货客·" .. (s.client or ""), price = price, day = Store.state.day or 1 }
@@ -2343,21 +2455,21 @@ function M.HaggleSeller(sellerId)
     if not s or s.state ~= "active" or not s.piece then return false, "卖货客已离开" end
     local tr = s.piece.treat
     if type(tr) == "table" and tr.known and tr.level == "处理" then
-        local low = max(20, floor((s.apparentPrice or s.piece.apparentPrice or 400) * 0.15 / 10) * 10)
+        local low = max(30, Config.RoundPrice((s.apparentPrice or s.piece.apparentPrice or 400) * 0.15))
         s.ask = min(s.ask, low)
         s.haggled = true
         s.quote = "行家眼里不揉沙，按原料价折算……"
         Store.MarkDirty()
         return true, s.ask, "处理破绽压价"
     elseif type(tr) == "table" and tr.known and tr.level == "优化" then
-        s.ask = max(40, floor(s.ask * 0.95 / 10) * 10)
+        s.ask = max(40, Config.RoundPrice(s.ask * 0.95))
         s.haggled = true
         s.quote = "常规注油行业都认，给你再让五厘。"
         Store.MarkDirty()
         return true, s.ask, "优化让利"
     end
     if s.haggled then return false, "卖家已到最低价" end
-    s.ask = max(40, floor(s.ask * 0.90 / 10) * 10)
+    s.ask = max(40, Config.RoundPrice(s.ask * 0.90))
     s.haggled = true
     s.quote = "看您诚心要，再让一成！"
     Store.MarkDirty()
@@ -2373,7 +2485,7 @@ function M.BuyLabTool(toolKey)
         return true, "已配备"
     end
     if not M.SpendMoney(cfg.price, "购置鉴宝仪器：" .. cfg.name) then
-        return false, string.format("%s需 %d 金", cfg.name, cfg.price)
+        return false, string.format("%s需 %s 金", cfg.name, Config.FmtMoney(cfg.price))
     end
     Store.state.lab.tools[toolKey] = 1
     Store.MarkDirty()
@@ -2383,7 +2495,7 @@ end
 
 function M.LabSendFee(piece)
     local a = (piece and (piece.apparentPrice or piece.price)) or 600
-    return max(80, min(300, floor(a * 0.03 / 10) * 10))
+    return max(150, min(400, floor(a * 0.01 / 10) * 10))
 end
 
 function M.IssueCertificate(piece, tier)
@@ -2403,7 +2515,7 @@ function M.IssueCertificate(piece, tier)
     end
     local fee = CertData.Fee(piece, req)
     if not M.SpendMoney(fee, "鉴证出证：" .. (piece.name or "")) then
-        return false, string.format("出证费需 %d 金", fee)
+        return false, string.format("出证费需 %s 金", Config.FmtMoney(fee))
     end
     if type(piece.treat) == "table" then
         piece.treat.found = piece.treat.found or {}
@@ -2454,7 +2566,7 @@ function M.SendToLab(piece, isOwned)
     end
     local fee = M.LabSendFee(piece)
     if not M.SpendMoney(fee, "权威检测站送检") then
-        return false, string.format("送检费需 %d 金", fee)
+        return false, string.format("送检费需 %s 金", Config.FmtMoney(fee))
     end
     lab.sentToday = (lab.sentToday or 0) + 1
     if type(piece.treat) == "table" then

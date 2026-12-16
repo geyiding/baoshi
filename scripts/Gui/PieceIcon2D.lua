@@ -227,10 +227,14 @@ function M.Draw(vg, piece, cx, cy, boxW, boxH, opts)
             local py = cy + sz * 0.08
             Draw.ImageBox(vg, spr, cx, py, sz * 0.72, sz * 0.72, 0, alpha, jTint)
         elseif prod == "cabochon" then
-            -- 18K金蛋面戒圈底座 + 玉蛋面
-            local gTint = metalColor("gold", locked)
-            Draw.ImageBox(vg, "Textures/Cabinet/ring_band.png", cx, cy + sz * 0.04, sz * 0.78, sz * 0.78, 0, alpha, gTint)
-            Draw.ImageBox(vg, spr, cx, cy - sz * 0.21, sz * 0.34, sz * 0.40, 0, alpha, jTint)
+            if piece.metal then
+                -- 金属戒托底座 + 玉蛋面
+                local gTint = metalColor(piece.metal, locked)
+                Draw.ImageBox(vg, "Textures/Cabinet/ring_band.png", cx, cy + sz * 0.04, sz * 0.78, sz * 0.78, 0, alpha, gTint)
+                Draw.ImageBox(vg, spr, cx, cy - sz * 0.21, sz * 0.34, sz * 0.40, 0, alpha, jTint)
+            else
+                Draw.ImageBox(vg, spr, cx, cy + sz * 0.02, sz * 0.68, sz * 0.74, 0, alpha, jTint)
+            end
         elseif prod == "seal" then
             Draw.ImageBox(vg, spr, cx, cy + sz * 0.02, sz * 0.72, sz * 0.76, 0, alpha, jTint)
         else
