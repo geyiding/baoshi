@@ -15,6 +15,7 @@ local JadeData = require("Data/JadeData")
 local JadeMat = require("Jade/JadeMat")
 local Boulder = require("Jade/Boulder")
 local Pick = require("Jade/Pick")
+local CutHelper = require("Jade/CutHelper")
 local Tex = require("Core/Tex")
 local Poly = require("Gem/Poly")
 local JadeField = require("Core/JadeField")
@@ -99,7 +100,7 @@ end
 
 local function toolHint(id)
     if id == "torch" then return "按住石面打灯看水头" end
-    if id == "saw" then return "划过原石一刀切开" end
+    if id == "saw" then return "点击切石 · 自动最优切开" end
     return "按住直接擦窗 · 拖空白旋转"
 end
 
@@ -235,6 +236,9 @@ local function refreshToolButtons()
         local showHalf = S.sliced and not S.cutting and not S.soldOut and ((not S.publicMode) or (S.viewMode == "closeup"))
         halfSwitchRow:SetVisible(showHalf)
         if showHalf then
+            if halfSwitchRow.SetStyle then
+                halfSwitchRow:SetStyle({ top = S.publicMode and 156 or 104 })
+            end
             local cur = S.activeHalf or "B"
             halfBtnB:SetActive(cur == "B", "gold")
             halfBtnA:SetActive(cur == "A", "gold")
@@ -262,18 +266,23 @@ local function undoLastCut()
     S.bestVal = nil
     S.verdict = nil
     S.buyoutCost = nil
+    S.cutTag = nil
+    S.coreShift = nil
+    S.lastTorchRead = nil
+    S.lastTorchTimer = 0
     if S.undoSpinQ and S.spin then
         S.spin.rotation = S.undoSpinQ
         S.turn:SetQuaternion(S.undoSpinQ)
     end
+    JadeMat.SetBoulderCoreReveal(S.boulderMat, S.rough, false)
     Boulder.AttachBoulder(S.field, S.spin, S.boulderMat)
     S.rubProtectFn = makeRubProtectFn(S.field, getBrush().maxDepth)
     if S.publicMode then
         S.hullPts = PublicCut.SampleFieldHull(S.field)
     end
-    S.hintMain = "已回刀复原 · 可重新划线一刀切"
+    S.hintMain = "已回刀复原 · 可查裂后再切"
     Kit.ShowToast("油青玉锯回刀 · 仅此一次机会")
-    setStudioCamLevel(S.tool == "saw", true)
+    setStudioCamLevel(false, true)
     refreshToolButtons()
 end
 
@@ -293,9 +302,10 @@ local function buildWindowOffer(winG)
 
     local baseRef = max(250, floor(r.costPaid or r.ask or 2500))
     local phBonus = r.phenom and 0.30 or 0
-    local qWin = (r.zhong or 0.5) * 0.55 + (winG or 0.4) * 0.45 + phBonus
+    local zSurf = JadeData.SurfaceZhong(r)
+    local qWin = zSurf * 0.55 + (winG or 0.4) * 0.45 + phBonus
     local offer = floor(baseRef * (0.95 + qWin * 2.15) / 50) * 50
-    local zw = JadeData.ZhongWord(r.zhong, r.stone)
+    local zw = JadeData.ZhongWord(zSurf, r.stone)
     local cw = JadeData.ColorWord(r.hue, winG or 0.4, r.stone)
     S.windowOffer = {
         buyer = buyer,
@@ -446,8 +456,12 @@ end
 local function sampleWindowCarve(lp)
     if not S or S.sliced or not lp then return end
     local gr, cot, dirt, moss = JadeField.JadeAt(lp.x, lp.y, lp.z, S.rough.J)
+    CutHelper.AddCarvedWindow(S.carvedWindows, lp, getBrush().radius, gr)
+    local nearCrack, cr, ci = JadeData.AnyCrackNear(S.rough, lp.x, lp.y, lp.z, 0.22)
+    if nearCrack and ci then
+        JadeData.RecordFoundCrack(S.rough, lp, ci, cr and cr.kind == "major")
+    end
     if S.publicMode and S.pub then
-        local nearCrack = JadeData.AnyCrackNear(S.rough, lp.x, lp.y, lp.z, 0.20)
         local effCot = max(cot or 0, (dirt or 0) * 0.9, (moss or 0) * 0.75)
         local offer, priceEv = PublicCut.OnSample(S.pub, S.rough, lp, gr, effCot, nearCrack)
         if priceEv then
@@ -556,6 +570,14 @@ setTorch = function(on, lp)
     if not S then return end
     if on and lp then
         S.boulderMat:SetShaderParameter("u_torch", Variant(Vector4(lp.x, lp.y, lp.z, 1.0)))
+        if S.rough and S.rough.kind == "jade" then
+            local tr = JadeData.TorchReading(S.rough, lp)
+            S.lastTorchRead = tr
+            S.lastTorchTimer = 2.6
+            if tr.hasCrack and tr.crackIndex then
+                JadeData.RecordFoundCrack(S.rough, lp, tr.crackIndex, tr.isMajorCrack)
+            end
+        end
         if Gfx.keyLight then Gfx.keyLight.brightness = 0.16 end
         if Gfx.rimLight then Gfx.rimLight.brightness = 0.08 end
         if S.backdrop and (not S.publicMode or S.viewMode == "overview") then
@@ -698,7 +720,7 @@ applyPublicView = function(mode, afterTool)
     refreshToolButtons()
 end
 
-switchPublicView = function(targetMode, instant, afterTool)
+switchPublicView = function(targetMode, instant, afterTool, onDone)
     if not S or not S.publicMode then return end
     targetMode = (targetMode == "closeup") and "closeup" or "overview"
     if S.viewMode == targetMode and not S.viewSwitching then
@@ -707,6 +729,7 @@ switchPublicView = function(targetMode, instant, afterTool)
             S.hintMain = (targetMode == "closeup") and toolHint(afterTool) or overviewHint()
             refreshToolButtons()
         end
+        if onDone then onDone() end
         return
     end
     Task.Cancel("jadecut_view")
@@ -721,6 +744,7 @@ switchPublicView = function(targetMode, instant, afterTool)
         S.viewFade = 0
         S.viewSwitching = false
         applyPublicView(targetMode, afterTool)
+        if onDone then onDone() end
         return
     end
     S.viewSwitching = true
@@ -738,49 +762,15 @@ switchPublicView = function(targetMode, instant, afterTool)
             S.viewFade = 0
             S.viewSwitching = false
             refreshToolButtons()
+            if onDone then onDone() end
         end
     end)
 end
 
-local function raycastPlaneCenter(x, y, w, h)
-    local ray = Kit.ScreenToRay(x, y, w, h)
-    if not ray or not S then return nil end
-    local center = S.spin.worldPosition
-    local camFwd = Gfx.cameraNode.worldDirection
-    local denom = ray.direction:DotProduct(camFwd)
-    if math.abs(denom) < 1e-4 then return nil end
-    local t = (center - ray.origin):DotProduct(camFwd) / denom
-    return ray.origin + ray.direction * t
-end
-
-local function performSawCut(x0, y0, x1, y1, w, h)
-    if not S or S.sliced or S.cutting then return end
-    local wp0 = raycastPlaneCenter(x0, y0, w, h)
-    local wp1 = raycastPlaneCenter(x1, y1, w, h)
-    if not wp0 or not wp1 then return end
-
-    ---@type Vector3
-    local lp0 = S.spin:WorldToLocal(wp0)
-    ---@type Vector3
-    local lp1 = S.spin:WorldToLocal(wp1)
-    ---@type Vector3
-    local dirL = (lp1 - lp0)
-    if dirL:Length() < 0.15 then return end
-
-    local camFwdW = Gfx.cameraNode.worldDirection
-    ---@type Vector3
-    local pOrigin = S.spin:WorldToLocal(Vector3(0, 0, 0))
-    ---@type Vector3
-    local pFwd = S.spin:WorldToLocal(camFwdW)
-    ---@type Vector3
-    local camFwdL = (pFwd - pOrigin).normalized
-    ---@type Vector3
-    local n = dirL:CrossProduct(camFwdL).normalized
-    if n:Length() < 0.2 then n = Vector3(0, 1, 0) end
-
-    local mid = (lp0 + lp1) * 0.5
-    -- 限幅切面距离，确保切到毛料主体
-    local d = max(-0.32, min(0.32, n:DotProduct(mid)))
+local function performSawCutPlane(n, d, cutTag)
+    if not S or S.sliced or S.cutting or not S.field then return end
+    n = Vector3(n.x or n[1] or 0, n.y or n[2] or 1, n.z or n[3] or 0).normalized
+    d = max(-0.32, min(0.32, tonumber(d) or 0))
     if (n:DotProduct(Vector3(0, 0, 0)) - d) < 0 then
         -- 令 halfB (sd > 0) 保留较厚一侧
         n = -n
@@ -790,6 +780,8 @@ local function performSawCut(x0, y0, x1, y1, w, h)
     S.cutting = true
     S.cutLine = nil
     S.windowOffer = nil
+    S.lastTorchRead = nil
+    S.lastTorchTimer = 0
     clearBrushState()
     clearPricePops()
     S.torching = false
@@ -803,7 +795,10 @@ local function performSawCut(x0, y0, x1, y1, w, h)
     setTorch(false)
     S.turn:End()
     S.turn.auto = 0
-    S.hintMain = "钢锯下切中..."
+    S.cutTag = cutTag or S.cutTag or "满面稳切"
+    S.hintMain = "按「" .. S.cutTag .. "」下锯..."
+    refreshToolButtons()
+    setStudioCamLevel(true, false)
     Audio.Loop("saw", 0.52)
 
     local sawLv = Config.UpgradeLevel(Store.state, "saw")
@@ -822,6 +817,11 @@ local function performSawCut(x0, y0, x1, y1, w, h)
     rotQ:FromRotationTo(Vector3(0, 1, 0), n)
 
     Task.Run("jadecut", function()
+        Task.Tween(0.16, function() end)
+        if not S or not S.sawNode then
+            Audio.Loop("saw", 0)
+            return
+        end
         Task.Tween(dur, function(k)
             if not S or not S.sawNode then return end
             local sweep = (k - 0.5) * 2.2
@@ -849,6 +849,7 @@ local function performSawCut(x0, y0, x1, y1, w, h)
         S.field = nil
         S.halfA = fieldA
         S.halfB = fieldB
+        JadeMat.SetBoulderCoreReveal(S.boulderMat, S.rough, true)
         S.halfANode = Boulder.AttachBoulder(fieldA, S.spin, S.boulderMat)
         S.halfBNode = Boulder.AttachBoulder(fieldB, S.spin, S.boulderMat)
         if S.publicMode then
@@ -907,20 +908,39 @@ local function performSawCut(x0, y0, x1, y1, w, h)
         elseif bestVal < ask * 0.7 then
             verdict = "切垮了"
         end
+        local shift = JadeData.CoreShiftInfo(S.rough)
+        S.coreShift = shift
+        if shift and shift.kind == "inward" then
+            Audio.Play("sparkle")
+        elseif shift and shift.kind == "downgrade" and bestVal < ask * 1.15 then
+            Audio.Play("drop", 0.75)
+        end
         S.verdict = verdict
         S.bestVal = bestVal
         S.buyoutCost = S.rough.partner and floor(bestVal * 0.36) or 0
         S.sliced = true
         S.cutting = false
-        S.hintMain = bestVal <= 0
-            and "满裂切垮 · 可回刀或碎料回收"
-            or string.format("%s · 最高可取 %s 金", verdict, Kit.FmtMoney(bestVal))
+        if bestVal <= 0 then
+            S.hintMain = "满裂切垮 · 可回刀或碎料回收"
+        elseif shift and shift.label then
+            S.hintMain = string.format("%s·%s·最高%s金", verdict, shift.label, Kit.FmtMoney(bestVal))
+        else
+            S.hintMain = string.format("%s · 最高可取 %s 金", verdict, Kit.FmtMoney(bestVal))
+        end
         if S.publicMode and S.pub then
             local postOffer = PublicCut.OnSliced(S.pub, S.rough, bestVal)
             if postOffer then triggerPublicOffer(postOffer) end
         end
         refreshToolButtons()
     end)
+end
+
+local function performOptimalCut()
+    if not S or S.sliced or S.cutting or not S.field then return end
+    local plan = CutHelper.ChooseOptimalCut(S.rough, S.field, S.carvedWindows, S.usedCutPlanes)
+    S.usedCutPlanes = S.usedCutPlanes or {}
+    S.usedCutPlanes[#S.usedCutPlanes + 1] = { n = plan.n, d = plan.d }
+    performSawCutPlane(plan.n, plan.d, plan.tag)
 end
 
 function M.Build()
@@ -969,10 +989,26 @@ function M.Build()
         S.hintMain = toolHint("torch")
         setStudioCamLevel(false, false)
     end)
-    local bSaw = toolBtn("saw", "切石", function()
-        S.hintMain = toolHint("saw")
-        setStudioCamLevel(true, false)
-    end)
+    local bSaw = Kit.Btn {
+        text = "切石",
+        variant = "secondary",
+        flexGrow = 1,
+        flexBasis = 0,
+        flexShrink = 1,
+        height = 44,
+        fontSize = 13,
+        paddingHorizontal = 4,
+        onClick = function()
+            if not S or S.sliced or S.cutting or isInputBlocked() then return end
+            if S.publicMode and S.viewMode == "overview" then
+                switchPublicView("closeup", false, "window", performOptimalCut)
+            else
+                setStudioCamLevel(true, false)
+                performOptimalCut()
+            end
+        end,
+    }
+    toolBtns.saw = bSaw
 
     halfBtnB = Kit.Btn {
         text = "半料甲",
@@ -1251,14 +1287,25 @@ function M.Build()
                     if v.e and v.e.green then cg = v.e.green; break end
                 end
                 local cw = JadeData.ColorWord(S.rough.hue, cg, S.rough.stone)
+                local shift = S.coreShift
+                local hasShift = shift and (shift.kind == "inward" or shift.kind == "downgrade") and shift.label
                 local plY = S.publicMode and (h - 148) or (h - 196)
                 Draw.PlaqueBox(vg, 26, plY, w - 52, 56, 10)
-                Draw.TextFit(vg, w * 0.5, plY + 18, string.format("%s · %s · %s", S.verdict or "", zw, cw), w - 72, 15, C.gold, "c", "m", "serif", "bold", 0.8)
-                local subStr = (S.bestVal or 0) <= 0
-                    and "主裂纵横 · 可回刀或碎料回收"
-                    or (S.rough.partner
-                        and string.format("成品预估 %s金 · 买断伙伴需 %s金", Kit.FmtMoney(S.bestVal or 0), Kit.FmtMoney(S.buyoutCost or 0))
-                        or ("成品预估最高 " .. Kit.FmtMoney(S.bestVal or 0, true)))
+                local topStr = hasShift
+                    and string.format("%s · %s · %s", S.verdict or "", shift.label, zw)
+                    or string.format("%s · %s · %s", S.verdict or "", zw, cw)
+                Draw.TextFit(vg, w * 0.5, plY + 18, topStr, w - 72, 15, C.gold, "c", "m", "serif", "bold", 0.8)
+                local tagPre = (S.cutTag and S.cutTag ~= "") and (S.cutTag .. " · ") or ""
+                local subStr
+                if (S.bestVal or 0) <= 0 then
+                    subStr = tagPre .. "主裂纵横 · 碎料回收"
+                elseif S.rough.partner then
+                    subStr = string.format("%s估%s · 买断%s", tagPre, Kit.FmtMoney(S.bestVal or 0), Kit.FmtMoney(S.buyoutCost or 0))
+                elseif hasShift then
+                    subStr = string.format("%s%s→%s · 估%s金", tagPre, shift.surfWord or "", zw, Kit.FmtMoney(S.bestVal or 0))
+                else
+                    subStr = tagPre .. "最高可取 " .. Kit.FmtMoney(S.bestVal or 0, true)
+                end
                 Draw.TextFit(vg, w * 0.5, plY + 42, subStr, w - 72, 12, C.paper, "c", "m", "sans", "normal")
             elseif S.windowOffer and not S.publicMode then
                 local wo = S.windowOffer
@@ -1276,6 +1323,19 @@ function M.Build()
                 end
             else
                 Draw.Hint(vg, w * 0.5, h - 150, S.hintMain, nil, false, 1.0)
+            end
+
+            -- 已打灯显影裂痕与实时水头读数卡
+            if not S.sliced and not S.cutting and S.rough and S.rough.kind == "jade" then
+                CutHelper.DrawCrackMarks(vg, S.rough, S.spin, w, h)
+            end
+            if not S.sliced and S.lastTorchRead and (S.torching or (S.lastTorchTimer or 0) > 0) then
+                local tr = S.lastTorchRead
+                local cCol = tr.hasCrack and { 168, 38, 38, 255 } or { 38, 108, 68, 255 }
+                local tx, ty = 12, S.publicMode and 156 or 106
+                Draw.PaperCard(vg, tx, ty, 192, 44, 8)
+                Draw.TextFit(vg, tx + 10, ty + 14, string.format("打灯 · %s · %s", tr.water, tr.tone), 174, 10.5, { 40, 26, 18, 255 }, "l", "m", "serif", "bold")
+                Draw.TextFit(vg, tx + 10, ty + 31, tr.crack or "透光顺畅", 174, 10.5, cCol, "l", "m", "serif", "bold")
             end
 
             -- 擦窗砂轮圆环（按住擦窗中实时跟随；切换大小时居中短暂示意）
@@ -1315,23 +1375,6 @@ function M.Build()
                     nvgStrokeWidth(vg, 1.8)
                     nvgStroke(vg)
                 end
-            end
-
-            -- 切石划线预览
-            if S.cutLine then
-                local cl = S.cutLine
-                nvgBeginPath(vg)
-                nvgMoveTo(vg, cl.x0, cl.y0)
-                nvgLineTo(vg, cl.x1, cl.y1)
-                nvgStrokeColor(vg, Theme.Nvg(C.cinnabar2, 235))
-                nvgStrokeWidth(vg, 3.0)
-                nvgStroke(vg)
-
-                nvgBeginPath(vg)
-                nvgCircle(vg, cl.x0, cl.y0, 5)
-                nvgCircle(vg, cl.x1, cl.y1, 5)
-                nvgFillColor(vg, Theme.Nvg(C.gold, 240))
-                nvgFill(vg)
             end
 
             -- 公开解石至臻表现屏闪金晕 + 擦窗落点分级艺术字与技能艺术数字飘字
@@ -1543,10 +1586,6 @@ function M.Build()
                 S.turn:Start()
                 return
             end
-            if not S.sliced and S.tool == "saw" then
-                S.cutLine = { x0 = x, y0 = y, x1 = x, y1 = y }
-                return
-            end
             if not S.sliced and S.tool == "torch" then
                 local ray = Kit.ScreenToRay(x, y, w, h)
                 local hit = ray and S.field and S.field:Raycast(ray, 20) or nil
@@ -1585,11 +1624,6 @@ function M.Build()
         end,
         onMove = function(x, y, w, h)
             if not S or not S.down or S.cutting or isInputBlocked() then return end
-            if S.cutLine then
-                S.cutLine.x1 = x
-                S.cutLine.y1 = y
-                return
-            end
             if S.torching and S.field then
                 local ray = Kit.ScreenToRay(x, y, w, h)
                 local hit = ray and S.field:Raycast(ray, 20) or nil
@@ -1634,16 +1668,6 @@ function M.Build()
         onUp = function(x, y, w, h)
             if not S or isInputBlocked() then return end
             local wasDown = S.down
-            if S.cutLine then
-                local dx, dy = x - S.cutLine.x0, y - S.cutLine.y0
-                local cl = S.cutLine
-                S.cutLine = nil
-                if sqrt(dx * dx + dy * dy) >= 48 then
-                    performSawCut(cl.x0, cl.y0, x, y, w, h)
-                else
-                    S.hintMain = "划动幅度大些，一刀切穿"
-                end
-            end
             if S.torching then
                 setTorch(false)
                 S.torching = false
@@ -1804,6 +1828,12 @@ function M.Enter(data)
         undoUsed = false,
         undoField = nil,
         undoSpinQ = nil,
+        carvedWindows = {},
+        usedCutPlanes = {},
+        cutTag = nil,
+        coreShift = nil,
+        lastTorchRead = nil,
+        lastTorchTimer = 0,
         hintMain = publicMode and overviewHint() or toolHint("window"),
     }
     S.rubProtectFn = makeRubProtectFn(S.field, getBrush().maxDepth)
@@ -1835,6 +1865,9 @@ function M.Update(dt)
         PublicCut.UpdateBackdrop(S.backdrop)
     end
     if S.pub then PublicCut.Tick(S.pub, dt) end
+    if (S.lastTorchTimer or 0) > 0 and not S.torching then
+        S.lastTorchTimer = max(0, S.lastTorchTimer - dt)
+    end
     if S.brushDragging and (isInputBlocked() or not isBrushBarVisible()) then
         S.brushDragging = false
     end
@@ -1922,7 +1955,13 @@ function M._GetQa()
         BrushSlider = brushSlider,
         FlushPricePop = flushPricePop,
         SpawnPricePop = spawnPricePop,
-        PerformCut = performSawCut,
+        CutOptimal = performOptimalCut,
+        UndoCut = undoLastCut,
+        SetTorch = setTorch,
+        PerformCut = function(n, d, tag)
+            if n and d ~= nil then return performSawCutPlane(n, d, tag) end
+            return performOptimalCut()
+        end,
         SwitchHalf = switchActiveHalf,
         SetCamLevel = setStudioCamLevel,
     }

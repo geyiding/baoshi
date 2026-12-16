@@ -728,7 +728,7 @@ function M.Enter(data)
     local root = Gfx.scene:CreateChild("JadePlanStage")
     Bench.Setup(root, { bg = { 0.028, 0.035, 0.039 }, cam = { 0, camY, -dist }, look = { 0, camY, 0 }, fov = fov, floor = false, fogStart = 20, fogEnd = 42 })
 
-    local bMat = JadeMat.BoulderMaterial(rough)
+    local bMat = JadeMat.BoulderMaterial(rough, { revealCore = true })
     local prodOrder = JadeData.PlanProductsForStone(rough.stone)
 
     local function makeHalf(label, nameKey, field, cut, bests)

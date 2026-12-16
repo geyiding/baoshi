@@ -507,7 +507,15 @@ end
 -- ---------------------------------------------------------------------------
 local BOULDER_SHADER = "Shaders/BLGL/JadeBoulder.shader"
 
-function M.BoulderMaterial(rough)
+function M.SetBoulderCoreReveal(mat, rough, revealed)
+    if not mat then return end
+    local zSurf = JadeData.SurfaceZhong(rough)
+    local bcSurf = JadeData.BodyColor(zSurf, rough and rough.stone)
+    mat:SetShaderParameter("u_body_surf", Variant(Vector3(bcSurf[1], bcSurf[2], bcSurf[3])))
+    mat:SetShaderParameter("u_shell", Variant(Vector4(zSurf, revealed and 1.0 or 0.0, 0.0, 0.0)))
+end
+
+function M.BoulderMaterial(rough, opts)
     local mat = Material:new()
     if not mat:SetSurfaceShader(BOULDER_SHADER) then
         print("[JadeMat] failed to load " .. BOULDER_SHADER)
@@ -528,6 +536,7 @@ function M.BoulderMaterial(rough)
     mat:SetShaderParameter("u_hue", Variant(Vector3(H.col[1], H.col[2], H.col[3])))
     mat:SetShaderParameter("u_hue_deep", Variant(Vector3(H.deep[1], H.deep[2], H.deep[3])))
     mat:SetShaderParameter("u_body", Variant(Vector3(bc[1], bc[2], bc[3])))
+    M.SetBoulderCoreReveal(mat, rough, opts and opts.revealCore == true)
     mat:SetShaderParameter("u_torch", Variant(Vector4(0, 0, 0, 0)))
     mat:SetShaderParameter("u_flags", Variant(Vector4(rough.songhua and 1.0 or 0.0, rough.mang and 1.0 or 0.0, cr and cr.r or 0.0, 0.0)))
     mat:SetShaderParameter("u_mang_axis", Variant(Vector3(0.28, 0.94, 0.19)))

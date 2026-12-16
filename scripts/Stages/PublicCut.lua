@@ -288,7 +288,7 @@ end
 local function recomputeMarketValue(ps, rough)
     local avgG = ps.sampleCount > 0 and (ps.greenSum / ps.sampleCount) or 0.0
     local avgCot = ps.sampleCount > 0 and (ps.cottonSum / ps.sampleCount) or 0.0
-    local z = rough.zhong or 0.5
+    local z = JadeData.SurfaceZhong(rough)
     local hueMul = HUE_MULTS[rough.hue or "green"] or 1.0
     local phenomBonus = rough.phenom and 0.35 or 0.0
     local crackMul = (ps.crackHits >= 2) and 0.62 or 1.0
@@ -424,7 +424,7 @@ end
 local function classifySampleReason(rough, ps, green, cotton, nearCrack, delta, prevCrackHits)
     local g = green or 0
     local cot = cotton or 0
-    local z = rough.zhong or 0.5
+    local z = JadeData.SurfaceZhong(rough)
     local stone = rough.stone or "jade"
     local hue = rough.hue or "none"
 

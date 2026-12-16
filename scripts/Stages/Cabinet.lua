@@ -32,6 +32,8 @@ local page, inspectPanel, shelfBar, shelfLbl, modeBar, cabTabBtn, chrTabBtn, chr
 local certTitleLbl, certSubLbl, certQuoteLbl, certSellBtn, certDeliverBtn, certVipBtn, certMountBtn, certShowcaseBtn, certLabBtn, certViewBtn, lightBtn
 ---@type table|nil
 local mountMask, mountCostLbl, mountDiffLbl, mountConfirmBtn, payCashBtn, payIngotBtn, qaMountHooks
+---@type table|nil
+local deliverCfmMask, deliverCfmBodyLbl, deliverCfmOkCb
 ---@type table<string, table>
 local mountMetalBtns = {}
 ---@type table[]
@@ -342,13 +344,28 @@ function M.Build()
         text = "交委托", variant = "gold", flexGrow = 1, flexBasis = 0, height = 42, paddingHorizontal = 4, fontSize = 12, visible = false,
         onClick = function()
             if not S or not S.inspectPiece or not S.matchOrderIdx then return end
-            local ok, a, b = Economy.DeliverOrder(S.matchOrderIdx, S.inspectPiece.id)
-            if ok then
-                Audio.Play("coin")
-                closeInspect()
-                Kit.RefreshChrome()
-                Kit.ShowToast(string.format("交货 +%s金 +%d声望", Kit.FmtMoney(a), b))
+            local ord = Store.state.orders and Store.state.orders[S.matchOrderIdx]
+            local piece = S.inspectPiece
+            local ordIdx = S.matchOrderIdx
+            local function doDeliver()
+                local ok, a, b = Economy.DeliverOrder(ordIdx, piece.id)
+                if ok then
+                    Audio.Play("coin")
+                    closeInspect()
+                    Kit.RefreshChrome()
+                    Kit.ShowToast(string.format("交货 +%s金 +%d声望", Kit.FmtMoney(a), b))
+                end
             end
+            if ord and deliverCfmMask then
+                local est = Economy.EstimateOrderPayout(ord, piece)
+                if est.isLoss then
+                    deliverCfmBodyLbl:SetText(string.format("估价%s金，实得%s金\n差额-%s金，仍要交付？", Kit.FmtMoney(piece.price or 0), Kit.FmtMoney(est.payout), Kit.FmtMoney(-est.diff)))
+                    deliverCfmOkCb = doDeliver
+                    deliverCfmMask:SetVisible(true)
+                    return
+                end
+            end
+            doDeliver()
         end,
     }
 
@@ -619,6 +636,34 @@ function M.Build()
         },
     }
 
+    deliverCfmBodyLbl = UI.Label { text = "", width = "100%", minHeight = 40, fontSize = 13, fontColor = C.paper, whiteSpace = "normal", textAlign = "center" }
+    deliverCfmMask = UI.Panel {
+        position = "absolute", left = 0, top = 0, width = "100%", height = "100%",
+        backgroundColor = { 0, 0, 0, 185 },
+        justifyContent = "center", alignItems = "center",
+        visible = false, zIndex = 70, pointerEvents = "auto",
+        onClick = function() deliverCfmOkCb = nil; deliverCfmMask:SetVisible(false) end,
+        children = {
+            Kit.SkinPanel {
+                skin = "modal",
+                width = "90%", maxWidth = 390, padding = 18, gap = 10,
+                pointerEvents = "auto",
+                onClick = function() end,
+                children = {
+                    UI.Label { text = "亏本交付", fontSize = 16, fontFamily = "serif", fontWeight = "bold", fontColor = C.gold, alignSelf = "center", whiteSpace = "nowrap" },
+                    deliverCfmBodyLbl,
+                    UI.Panel {
+                        width = "100%", flexDirection = "row", gap = 8,
+                        children = {
+                            Kit.Btn { text = "留着自卖", variant = "gold", flexGrow = 1, flexBasis = 0, height = 42, fontSize = 13, onClick = function() deliverCfmOkCb = nil; deliverCfmMask:SetVisible(false) end },
+                            Kit.Btn { text = "确认交付", variant = "danger", flexGrow = 1, flexBasis = 0, height = 42, fontSize = 13, onClick = function() local cb = deliverCfmOkCb; deliverCfmOkCb = nil; deliverCfmMask:SetVisible(false); if cb then cb() end end },
+                        },
+                    },
+                },
+            },
+        },
+    }
+
     qaMountHooks = { openInspect = openInspect, openMountModal = openMountModal, setMountOpt = setMountOpt, confirmMount = confirmMount }
 
     putBackBtn:SetStyle({ flexGrow = 0.9, height = 38 })
@@ -818,6 +863,7 @@ function M.Build()
             chrBar,
             inspectPanel,
             mountMask,
+            deliverCfmMask,
             lightBtn,
         },
     }
@@ -837,6 +883,8 @@ function M.Enter(data)
     Kit.RefreshChrome()
 
     if inspectPanel then inspectPanel:SetVisible(false) end
+    if deliverCfmMask then deliverCfmMask:SetVisible(false) end
+    deliverCfmOkCb = nil
     if data.qaBoot and data.qaInspectIdx and Store.state.pieces[data.qaInspectIdx] then
         openInspect(Store.state.pieces[data.qaInspectIdx])
     end
@@ -856,6 +904,8 @@ function M.Exit()
     if lightBtn then lightBtn:SetVisible(false) end
     if inspectPanel then inspectPanel:SetVisible(false) end
     if mountMask then mountMask:SetVisible(false) end
+    if deliverCfmMask then deliverCfmMask:SetVisible(false) end
+    deliverCfmOkCb = nil
     if chrBar then chrBar:SetVisible(false) end
     if S then
         if S.inspectHandle then S.inspectHandle:Destroy() end
@@ -874,6 +924,8 @@ function M._GetQa()
         confirmMount = h.confirmMount,
         certMountBtn = certMountBtn,
         mountMask = mountMask,
+        deliverCfmMask = deliverCfmMask,
+        certDeliverBtn = certDeliverBtn,
     }
 end
 

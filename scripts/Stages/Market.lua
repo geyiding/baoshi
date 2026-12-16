@@ -30,7 +30,9 @@ local CLIENT_PROFILES = {
 }
 
 ---@type table|nil
-local page, tabRow, tabGuestBtn, tabAucBtn, activeOrdBtn, pickMask, reserveMask, activeOrdersMask, ordEmptyLbl
+local page, tabRow, tabGuestBtn, tabAucBtn, activeOrdBtn, pickMask, reserveMask, activeOrdersMask, ordEmptyLbl, confirmMask
+---@type table|nil
+local cfmTitleLbl, cfmBodyLbl, cfmCancelBtn, cfmOkBtn, confirmOkCb
 ---@type table|nil
 local dockOrdIdxLbl, dockSubLbl, dockPrimaryBtn, dockAcceptBtn, dockDeclineBtn
 ---@type table|nil
@@ -66,15 +68,46 @@ local st = {
 
 local refreshAll
 
-local function openPiecePicker(candidates, onPick)
+local function openConfirm(title, body, cancelTxt, okTxt, onOk)
+    if not confirmMask then return end
+    confirmOkCb = onOk
+    cfmTitleLbl:SetText(title or "确认")
+    cfmBodyLbl:SetText(body or "")
+    cfmCancelBtn:SetText(cancelTxt or "取消")
+    cfmOkBtn:SetText(okTxt or "确认")
+    confirmMask:SetVisible(true)
+end
+
+local function confirmAndDeliver(ord, piece, doDeliver)
+    if not ord or not piece or not doDeliver then return end
+    local est = Economy.EstimateOrderPayout(ord, piece)
+    if est.isLoss then
+        openConfirm(
+            "亏本交付",
+            string.format("估价%s金，实得%s金\n差额-%s金，仍要交付？", Kit.FmtMoney(piece.price or 0), Kit.FmtMoney(est.payout), Kit.FmtMoney(-est.diff)),
+            "留着自卖",
+            "确认交付",
+            doDeliver
+        )
+    else
+        doDeliver()
+    end
+end
+
+local function openPiecePicker(candidates, onPick, ordForPayout)
     st.onPick = onPick
     for i = 1, 6 do
         local row = pickRows[i]
         local p = candidates[i]
         if row then
             if p then
-                local g = Judge.GRADES[p.grade or 2] or Judge.GRADES[2]
-                row.btn:SetText(string.format("%s · %s · %s金", p.name or "藏品", g.name, Kit.FmtMoney(p.price or 0)))
+                if ordForPayout then
+                    local est = Economy.EstimateOrderPayout(ordForPayout, p)
+                    row.btn:SetText(string.format("%s · 估%s · 得%s%s", p.name or "藏品", Kit.FmtMoney(p.price or 0), Kit.FmtMoney(est.payout), est.isLoss and " 亏" or ""))
+                else
+                    local g = Judge.GRADES[p.grade or 2] or Judge.GRADES[2]
+                    row.btn:SetText(string.format("%s · %s · %s金", p.name or "藏品", g.name, Kit.FmtMoney(p.price or 0)))
+                end
                 row.btn:SetVisible(true)
                 row.piece = p
             else
@@ -107,13 +140,18 @@ local function deliverCurrentOrder()
         end
     end
     if #cands == 1 then
-        local ok, rew, fg, early, certed = Economy.DeliverParlorOrder(qIdx, cands[1].id)
-        if ok then onDelivered(rew, fg, early, certed) end
-    elseif #cands > 1 then
-        openPiecePicker(cands, function(p)
-            local ok, rew, fg, early, certed = Economy.DeliverParlorOrder(qIdx, p.id)
+        local targetPiece = cands[1]
+        confirmAndDeliver(ord, targetPiece, function()
+            local ok, rew, fg, early, certed = Economy.DeliverParlorOrder(qIdx, targetPiece.id)
             if ok then onDelivered(rew, fg, early, certed) end
         end)
+    elseif #cands > 1 then
+        openPiecePicker(cands, function(p)
+            confirmAndDeliver(ord, p, function()
+                local ok, rew, fg, early, certed = Economy.DeliverParlorOrder(qIdx, p.id)
+                if ok then onDelivered(rew, fg, early, certed) end
+            end)
+        end, ord)
     end
 end
 
@@ -198,7 +236,7 @@ local function refreshActiveOrdersModal()
                 local urg = urgencyLabel(ord)
                 row.ordIdx = i
                 row.title:SetText(string.format("[%s] %s", urg, ord.title or "委托"))
-                row.sub:SetText(string.format("赏%s金 · %s · 扣%s金", Kit.FmtMoney(ord.reward or 0), remStr, Kit.FmtMoney(ord.penalty or 0)))
+                row.sub:SetText(string.format("赏%s · %s · 违约%s", Kit.FmtMoney(ord.reward or 0), remStr, Kit.FmtMoney(ord.penalty or 0)))
                 if #matches > 0 then
                     row.btn:SetText(string.format("交付(%d)", #matches))
                     row.btn:SetVisualState("gold", { 24, 28, 24, 255 }, 1.0)
@@ -1016,44 +1054,42 @@ function M.Build()
     local ordCards = {}
     for i = 1, 4 do
         local row = { ordIdx = nil }
-        local t = UI.Label { text = "委托", fontSize = 12.5, fontFamily = "serif", fontWeight = "bold", fontColor = C.gold, whiteSpace = "nowrap" }
-        local sub = UI.Label { text = "赏金", fontSize = 10.5, fontColor = C.text2, whiteSpace = "nowrap", maxLines = 1 }
+        local t = UI.Label { text = "委托", fontSize = 11.5, fontFamily = "serif", fontWeight = "bold", fontColor = C.gold, whiteSpace = "nowrap", maxLines = 1 }
+        local sub = UI.Label { text = "赏金", fontSize = 10, fontColor = C.text2, whiteSpace = "nowrap", maxLines = 1 }
         local b = Kit.Btn {
             text = "去工坊",
             variant = "jade",
-            width = 76,
+            width = 64,
             height = 38,
-            paddingHorizontal = 4,
-            fontSize = 12,
+            paddingHorizontal = 2,
+            fontSize = 11.5,
             onClick = function()
                 if not row.ordIdx then return end
-                local ord = Store.state.orders and Store.state.orders[row.ordIdx]
+                local targetIdx = row.ordIdx
+                local ord = Store.state.orders and Store.state.orders[targetIdx]
                 if not ord then return end
                 local cands = Economy.FindMatchingPieces(ord)
-                if #cands == 1 then
-                    local ok, rew, fg, early, certed = Economy.DeliverOrder(row.ordIdx, cands[1].id)
-                    if ok then
-                        Audio.Play("coin")
-                        if certed then
-                            Kit.ShowToast(string.format("带证！+%s金 +%d声望", Kit.FmtMoney(rew), fg))
-                        elseif early then
-                            Kit.ShowToast(string.format("提前+10%%！+%s金", Kit.FmtMoney(rew)))
-                        else
-                            Kit.ShowToast(string.format("成交 +%s金 +%d声望", Kit.FmtMoney(rew), fg))
-                        end
-                        refreshAll()
-                    end
-                elseif #cands > 1 then
-                    local targetIdx = row.ordIdx
-                    activeOrdersMask:SetVisible(false)
-                    openPiecePicker(cands, function(p)
-                        local ok, rew, fg = Economy.DeliverOrder(targetIdx, p.id)
+                local function finishDeliver(p)
+                    confirmAndDeliver(ord, p, function()
+                        local ok, rew, fg, early, certed = Economy.DeliverOrder(targetIdx, p.id)
                         if ok then
                             Audio.Play("coin")
-                            Kit.ShowToast(string.format("成交 +%s金 +%d声望", Kit.FmtMoney(rew), fg))
+                            if certed then
+                                Kit.ShowToast(string.format("带证！+%s金 +%d声望", Kit.FmtMoney(rew), fg))
+                            elseif early then
+                                Kit.ShowToast(string.format("提前+10%%！+%s金", Kit.FmtMoney(rew)))
+                            else
+                                Kit.ShowToast(string.format("成交 +%s金 +%d声望", Kit.FmtMoney(rew), fg))
+                            end
                             refreshAll()
                         end
                     end)
+                end
+                if #cands == 1 then
+                    finishDeliver(cands[1])
+                elseif #cands > 1 then
+                    activeOrdersMask:SetVisible(false)
+                    openPiecePicker(cands, finishDeliver, ord)
                 else
                     activeOrdersMask:SetVisible(false)
                     if ord.kind == "metal" then
@@ -1066,17 +1102,48 @@ function M.Build()
                 end
             end,
         }
-        row.title, row.sub, row.btn = t, sub, b
+        local declineBtn = Kit.Btn {
+            text = "解约",
+            variant = "secondary",
+            width = 46,
+            height = 38,
+            paddingHorizontal = 2,
+            fontSize = 11.5,
+            onClick = function()
+                if not row.ordIdx then return end
+                local targetIdx = row.ordIdx
+                local ord = Store.state.orders and Store.state.orders[targetIdx]
+                if not ord then return end
+                openConfirm(
+                    "确认解约",
+                    string.format("主动解约扣%s金\n声望-%d，确定放弃？", Kit.FmtMoney(ord.penalty or 0), ord.famePenalty or 2),
+                    "暂不解约",
+                    "确认解约",
+                    function()
+                        local ok, _, pen, fPen = Economy.DeclineOrder(targetIdx)
+                        if ok then
+                            Audio.Play("drop", 0.7)
+                            refreshAll()
+                            Kit.ShowToast(string.format("已解约 -%s金 -%d声望", Kit.FmtMoney(pen or 0), fPen or 2), true)
+                        end
+                    end
+                )
+            end,
+        }
+        row.title, row.sub, row.btn, row.declineBtn = t, sub, b, declineBtn
         row.root = Kit.SkinPanel {
             skin = "card",
             width = "100%",
-            height = 66,
-            padding = 10,
+            height = 72,
+            padding = 8,
             visible = false,
             flexDirection = "row",
             alignItems = "center",
-            gap = 8,
-            children = { UI.Panel { flexGrow = 1, flexShrink = 1, gap = 3, children = { t, sub } }, b },
+            gap = 6,
+            children = {
+                UI.Panel { flexGrow = 1, flexShrink = 1, gap = 3, children = { t, sub } },
+                UI.Panel { flexDirection = "row", gap = 4, flexShrink = 0, children = { declineBtn, b } },
+            },
         }
         ordCardRows[i] = row
         ordCards[i] = row.root
@@ -1098,6 +1165,42 @@ function M.Build()
                     ordEmptyLbl,
                     ordCards[1], ordCards[2], ordCards[3], ordCards[4],
                     Kit.Btn { text = "关闭", variant = "secondary", width = "100%", height = 42, onClick = function() activeOrdersMask:SetVisible(false) end },
+                },
+            },
+        },
+    }
+
+    cfmTitleLbl = UI.Label { text = "确认", fontSize = 16, fontFamily = "serif", fontWeight = "bold", fontColor = C.gold, alignSelf = "center", whiteSpace = "nowrap" }
+    cfmBodyLbl = UI.Label { text = "", width = "100%", minHeight = 40, fontSize = 13, fontColor = C.paper, whiteSpace = "normal", textAlign = "center" }
+    cfmCancelBtn = Kit.Btn {
+        text = "取消", variant = "gold", flexGrow = 1, flexBasis = 0, height = 42, fontSize = 13,
+        onClick = function() confirmOkCb = nil; confirmMask:SetVisible(false) end,
+    }
+    cfmOkBtn = Kit.Btn {
+        text = "确认", variant = "danger", flexGrow = 1, flexBasis = 0, height = 42, fontSize = 13,
+        onClick = function()
+            local cb = confirmOkCb
+            confirmOkCb = nil
+            confirmMask:SetVisible(false)
+            if cb then cb() end
+        end,
+    }
+    confirmMask = UI.Panel {
+        position = "absolute", left = 0, top = 0, width = "100%", height = "100%",
+        backgroundColor = { 0, 0, 0, 185 },
+        justifyContent = "center", alignItems = "center",
+        visible = false, zIndex = 70, pointerEvents = "auto",
+        onClick = function() confirmOkCb = nil; confirmMask:SetVisible(false) end,
+        children = {
+            Kit.SkinPanel {
+                skin = "modal",
+                width = "90%", maxWidth = 390, padding = 18, gap = 10,
+                pointerEvents = "auto",
+                onClick = function() end,
+                children = {
+                    cfmTitleLbl,
+                    cfmBodyLbl,
+                    UI.Panel { width = "100%", flexDirection = "row", gap = 8, children = { cfmCancelBtn, cfmOkBtn } },
                 },
             },
         },
@@ -1499,6 +1602,7 @@ function M.Build()
             pickMask,
             reserveMask,
             activeOrdersMask,
+            confirmMask,
         },
     }
     M.page = page
@@ -1517,6 +1621,8 @@ function M.Enter(data)
     pickMask:SetVisible(false)
     if reserveMask then reserveMask:SetVisible(false) end
     if activeOrdersMask then activeOrdersMask:SetVisible(false) end
+    if confirmMask then confirmMask:SetVisible(false) end
+    confirmOkCb = nil
     Economy.EnsureDaily()
     if data.vipPiece then
         st.vip = Economy.StartVipBidding(data.vipPiece)
@@ -1543,6 +1649,8 @@ function M.Exit()
     if pickMask then pickMask:SetVisible(false) end
     if reserveMask then reserveMask:SetVisible(false) end
     if activeOrdersMask then activeOrdersMask:SetVisible(false) end
+    if confirmMask then confirmMask:SetVisible(false) end
+    confirmOkCb = nil
 end
 
 function M.OpenActiveOrders()
@@ -1552,6 +1660,19 @@ end
 
 function M.GetDeskHit()
     return st.deskHit
+end
+
+function M._GetQa()
+    return {
+        st = st,
+        openConfirm = openConfirm,
+        confirmMask = confirmMask,
+        activeOrdersMask = activeOrdersMask,
+        deliverCurrentOrder = deliverCurrentOrder,
+        refreshActiveOrdersModal = refreshActiveOrdersModal,
+        openPiecePicker = openPiecePicker,
+        refreshAll = refreshAll,
+    }
 end
 
 return M

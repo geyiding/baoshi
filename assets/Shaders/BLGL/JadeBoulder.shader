@@ -8,6 +8,9 @@ uniform vec4 u_j2 = vec4(0.1, 0.5, 7.0, 0.0);
 uniform vec3 u_hue = vec3(0.06, 0.55, 0.2);
 uniform vec3 u_hue_deep = vec3(0.015, 0.36, 0.09);
 uniform vec3 u_body = vec3(0.75, 0.80, 0.72);
+uniform vec3 u_body_surf = vec3(0.75, 0.80, 0.72);
+// x = surfaceZhong, y = coreReveal (0 = pre-cut surface only, 1 = post-cut organic blend)
+uniform vec4 u_shell = vec4(0.5, 0.0, 0.0, 0.0);
 uniform vec4 u_torch = vec4(0.0, 0.0, 0.0, 0.0);
 // x = songhua (0/1), y = mang (0/1), z = crackR, w = outputMode
 uniform vec4 u_flags = vec4(0.0, 0.0, 0.0, 0.0);
@@ -34,11 +37,13 @@ uniform vec4 u_ground = vec4(0.0, 0.42, 0.0, 0.0);
 varying vec3 v_rp;
 varying vec4 v_col;
 varying vec3 v_n_obj;
+varying float v_depth;
 
 void vertex() {
     v_rp = VERTEX;
     v_col = VERTEX_COLOR;
     v_n_obj = NORMAL;
+    v_depth = UV.x;
 }
 
 float jh(ivec3 p, uint s) {
@@ -127,6 +132,18 @@ vec2 jadeAt(vec3 p) {
     return jadeAt4(p).xy;
 }
 
+vec2 jadeFast(vec3 p) {
+    uint s = uint(u_j2.z + 0.5);
+    vec3 q = p * u_j.x;
+    float g = jfbm(q, 2, s + 5u) * 0.5 + 0.5;
+    float green = smoothstep(u_j.y, u_j.y + 0.16, g);
+    float vv = max(0.0, 1.0 - abs(jn(q * 1.9 + 7.0, s + 9u)));
+    green = max(green, pow(vv, 8.0) * u_j.z);
+    float clump = smoothstep(0.32, 0.68, jn(vec3(p.x * 2.3 + 5.2, p.y * 2.3, p.z * 2.3 - 3.1), s + 11u) * 0.5 + 0.5);
+    float cotton = min(1.0, clump * u_j2.x);
+    return vec2(green, cotton);
+}
+
 float rindHeight(vec3 p, float fineLod) {
     vec3 warp = vec3(
         jn(p * 2.6 + vec3(3.1, 0.0, 1.7), 61u),
@@ -141,10 +158,10 @@ float rindHeight(vec3 p, float fineLod) {
     return ridge1 * 0.48 + ridge2 * 0.24 + sand * 0.18 + grit * 0.10;
 }
 
-vec3 jadeSurf(vec3 p, out float cot, out float flawRough) {
+vec3 jadeSurf(vec3 p, vec3 bodyCol, out float cot, out float flawRough) {
     vec4 gc = jadeAt4(p);
     vec3 hue = mix(u_hue, u_hue_deep, smoothstep(0.45, 1.0, gc.x));
-    vec3 alb = mix(u_body, hue, gc.x);
+    vec3 alb = mix(bodyCol, hue, gc.x);
     alb = mix(alb, u_flaw_col, gc.w * 0.58);
     alb = mix(alb, vec3(0.06, 0.05, 0.05), gc.z * 0.92);
     cot = gc.y;
@@ -194,12 +211,39 @@ void fragment() {
     float frostCollar = smoothstep(0.24, 0.40, winRaw) * (1.0 - smoothstep(0.42, 0.60, winRaw));
     float wetHalo = smoothstep(0.06, 0.28, winRaw) * (1.0 - smoothstep(0.32, 0.52, winRaw));
 
-    float zz = u_j2.y;
+    uint cSeed = uint(u_j2.z + 0.5);
+    float coreW = 0.0;
+    if (u_shell.y > 0.001) {
+        float nWarp1 = jfbm(v_rp * 1.65 + vec3(5.3, -3.7, 2.9), 3, cSeed + 101u);
+        float nWarp2 = jfbm(v_rp * 3.8 + vec3(nWarp1 * 1.8, -nWarp1 * 1.4, 4.1), 2, cSeed + 137u);
+        vec3 biasDir = normalize(vec3(
+            jh(ivec3(11, 2, 7), cSeed + 151u) - 0.5,
+            jh(ivec3(3, 19, 5), cSeed + 157u) - 0.5,
+            jh(ivec3(17, 7, 13), cSeed + 163u) - 0.5
+        ) + vec3(0.01));
+        float asym = dot(v_rp, biasDir) * 0.16;
+        float organicD = v_depth + nWarp1 * 0.24 + nWarp2 * 0.10 + asym;
+        coreW = smoothstep(0.12, 0.62, organicD) * clamp(u_shell.y, 0.0, 1.0);
+    }
+    float zz = mix(u_shell.x, u_j2.y, coreW);
+    vec3 bodyCol = mix(u_body_surf, u_body, coreW);
+    float bean = 1.0 - smoothstep(0.18, 0.60, zz);
+    float ice = smoothstep(0.36, 0.88, zz);
+
+    vec3 V = normalize(CAMERA_POSITION_WORLD - VERTEX);
+    vec3 nRaw = normalize(v_n_obj);
+    vec3 col0 = MODEL_NORMAL_MATRIX[0];
+    vec3 col1 = MODEL_NORMAL_MATRIX[1];
+    vec3 col2 = MODEL_NORMAL_MATRIX[2];
+    vec3 vObj = normalize(vec3(dot(col0, -V), dot(col1, -V), dot(col2, -V)));
+    vec3 rayIn = refract(vObj, nRaw, 0.6024);
+    if (dot(rayIn, rayIn) < 0.001) { rayIn = -nRaw; }
+    rayIn = normalize(rayIn);
+
     float cot;
     float flawRough;
-    vec3 jc = jadeSurf(v_rp, cot, flawRough);
+    vec3 jc = jadeSurf(v_rp, bodyCol, cot, flawRough);
 
-    uint cSeed = uint(u_j2.z + 0.5);
     float maxCore = 0.0;
     vec4 crArr[3];
     crArr[0] = u_crack; crArr[1] = u_crack2; crArr[2] = u_crack3;
@@ -212,18 +256,71 @@ void fragment() {
             float inDisc = step(length(v_rp - crV.xyz * crV.w), crR);
             float cd = abs(crackSD(v_rp, crV, cSeed));
             float isMaj = step(0.70, crR);
-            float coreW = mix(0.0055, 0.0115, isMaj);
+            float crCoreW = mix(0.0055, 0.0115, isMaj);
             float haloW = mix(0.014, 0.025, isMaj);
-            float coreA = mix(0.68, 0.94, isMaj);
+            float crCoreA = mix(0.68, 0.94, isMaj);
             float haloA = mix(0.30, 0.48, isMaj);
-            float core = (1.0 - smoothstep(0.0, coreW, cd)) * inDisc;
-            float halo = (1.0 - smoothstep(coreW * 0.6, haloW, cd)) * (1.0 - core) * inDisc;
+            float crCore = (1.0 - smoothstep(0.0, crCoreW, cd)) * inDisc;
+            float halo = (1.0 - smoothstep(crCoreW * 0.6, haloW, cd)) * (1.0 - crCore) * inDisc;
             jc = mix(jc, vec3(0.88, 0.87, 0.84), halo * haloA);
-            jc = mix(jc, vec3(0.09, 0.07, 0.06), core * coreA);
-            maxCore = max(maxCore, core * isMaj);
+            jc = mix(jc, vec3(0.09, 0.07, 0.06), crCore * crCoreA);
+            maxCore = max(maxCore, crCore * isMaj);
         }
     }
-    vec3 jDiff = mix(pow(jc, vec3(1.6)), jc, 1.0 - zz) * mix(0.9, 0.3, zz);
+
+    // 豆种斜向扭曲晶体粒感（无晶格圆点/黑坑，呈白雾干粉质感）
+    vec3 rotP = vec3(
+        v_rp.x * 0.80 + v_rp.z * 0.60,
+        v_rp.y * 0.86 - v_rp.x * 0.51,
+        v_rp.z * 0.78 + v_rp.y * 0.62
+    );
+    float nCellW = jn(rotP * 7.5, cSeed + 209u);
+    vec3 grainP = rotP * 26.0 + vec3(nCellW * 1.9, -nCellW * 1.5, nCellW * 1.3);
+    float gCoarse = jn(grainP, cSeed + 211u);
+    float gFine = jn(grainP * 2.1 + vec3(4.2, -3.1, 1.7), cSeed + 223u) * fineLod;
+    float grainVal = gCoarse * 0.60 + gFine * 0.40;
+    float grainSpec = smoothstep(0.55, 0.92, abs(jn(grainP * 2.4 + vec3(V.x * 2.0, V.y * 2.0, 0.0), cSeed + 241u))) * fineLod;
+
+    // 不透干粉漫反射（豆种 / 粗糯：干白米汤质感，色淡偏粉哑光）
+    float lumaJc = dot(jc, vec3(0.299, 0.587, 0.114));
+    vec3 dryCol = mix(jc, vec3(lumaJc * 1.04) + vec3(0.05, 0.05, 0.03), bean * 0.48);
+    dryCol = mix(dryCol, dryCol * 1.12 + vec3(0.05, 0.05, 0.04), max(0.0, grainVal) * bean * 0.55);
+    dryCol = dryCol * (1.0 + grainVal * 0.06 * bean) + vec3(0.07, 0.07, 0.05) * bean;
+    vec3 jDiff = dryCol * 0.90;
+
+    // 半透双层 Beer-Lambert 光学纵深（糯冰 -> 冰种 -> 玻璃种）
+    float deepCot = cot;
+    if (inner > 0.05 && ice > 0.01) {
+        float sigma = mix(10.5, 1.55, pow(ice, 0.78));
+        float dScale = mix(0.40, 1.25, ice);
+        vec3 T = vec3(1.0);
+        vec3 L = vec3(0.0);
+        vec3 glassBody = bodyCol * vec3(0.30, 0.50, 0.42);
+
+        float ds1 = 0.065 * dScale;
+        float ss1 = sigma * (1.0 + cot * 5.5);
+        vec3 sa1 = -log(max(jc, vec3(0.025))) * mix(0.24, 0.52, ice) * (1.0 - cot * 0.75);
+        L += T * (1.0 - exp(-ss1 * ds1)) * mix(glassBody, jc, 0.76);
+        T *= exp(-(vec3(ss1 * 0.78) + sa1) * ds1);
+
+        float ds2 = 0.14 * dScale;
+        vec3 sp2 = v_rp + rayIn * (ds1 + ds2);
+        vec2 gc2 = jadeFast(sp2);
+        vec3 hue2 = mix(u_hue, u_hue_deep, smoothstep(0.35, 0.95, gc2.x));
+        vec3 vivid2 = pow(max(hue2, vec3(0.004)), vec3(1.22)) * 1.18;
+        vec3 alb2 = mix(glassBody, vivid2, gc2.x);
+        alb2 = mix(alb2, vec3(0.92, 0.96, 0.96), gc2.y * 0.85);
+        float ss2 = sigma * (1.0 + gc2.y * 6.5);
+        vec3 sa2 = -log(max(alb2, vec3(0.025))) * mix(0.30, 0.60, ice) * (1.0 - gc2.y * 0.8);
+        L += T * (1.0 - exp(-ss2 * ds2)) * alb2 * 0.88;
+        T *= exp(-(vec3(ss2 * 0.80) + sa2) * ds2);
+        deepCot = max(deepCot, gc2.y * 0.7);
+
+        vec3 deepVoid = bodyCol * vec3(0.07, 0.15, 0.13);
+        L += T * deepVoid;
+        L = mix(L, vec3(0.05, 0.04, 0.04), maxCore * 0.88);
+        jDiff = mix(jDiff, L, smoothstep(0.0, 1.0, ice));
+    }
 
     float mBroad = jfbm(v_rp * 1.9 + vec3(h0 * 0.35), 3, 73u) * 0.5 + 0.5;
     float mPatch = 1.0 - abs(jn(v_rp * 5.8 + vec3(h0 * 0.25), 83u));
@@ -244,7 +341,7 @@ void fragment() {
     rind *= 1.0 - wetHalo * 0.24;
 
     vec3 albedo = mix(rind * v_col.rgb, jDiff, inner);
-    vec3 frostCol = mix(u_rind * 1.35 + vec3(0.06, 0.07, 0.06), u_body * 0.58, 0.40);
+    vec3 frostCol = mix(u_rind * 1.35 + vec3(0.06, 0.07, 0.06), u_body_surf * 0.58, 0.40);
     albedo = mix(albedo, frostCol * (0.68 + 0.32 * v_col.r), frostCollar * 0.22);
 
     vec3 nObj = normalize(v_n_obj);
@@ -258,33 +355,52 @@ void fragment() {
         float bumpStr = 0.14 * (1.0 - inner) * (1.0 - 0.35 * band);
         nObj = normalize(nObj - gTan * bumpStr);
     }
+    if (inner > 0.05 && bean > 0.02) {
+        float ge = 0.012;
+        float gx = jn(grainP + vec3(ge * 26.0, 0.0, 0.0), cSeed + 211u) - gCoarse;
+        float gy = jn(grainP + vec3(0.0, ge * 26.0, 0.0), cSeed + 211u) - gCoarse;
+        float gz = jn(grainP + vec3(0.0, 0.0, ge * 26.0), cSeed + 211u) - gCoarse;
+        vec3 gJ = vec3(gx, gy, gz) / ge;
+        vec3 gJT = gJ - nObj * dot(gJ, nObj);
+        nObj = normalize(nObj - gJT * (0.0022 * bean * inner * fineLod));
+    }
     vec3 N = normalize(MODEL_NORMAL_MATRIX * nObj);
-    vec3 V = normalize(CAMERA_POSITION_WORLD - VERTEX);
 
+    float ndv = max(dot(N, V), 0.0);
     float stageMix = clamp(u_amb_sky.w, 0.0, 1.0);
-    float innerRough = clamp(mix(0.16, 0.22, stageMix) + flawRough + maxCore * 0.55, 0.14, 0.88);
+    float innerRough = clamp(mix(0.78, 0.11, pow(zz, 0.85)) + flawRough + maxCore * 0.45 + stageMix * 0.06, 0.09, 0.92);
     float rough = mix(0.90 - 0.12 * band - 0.24 * wetHalo, innerRough, inner);
     vec3 keyDir = normalize(u_key_dir.xyz);
     vec3 rimDir = normalize(u_rim_dir.xyz);
     float ndl = max(dot(N, keyDir), 0.0);
     float ndlRim = max(dot(N, rimDir), 0.0);
     vec3 H = normalize(keyDir + V);
-    float specPow = mix(10.0, 76.0, 1.0 - rough);
-    float spec = pow(max(dot(N, H), 0.0), specPow) * mix(0.035 + 0.05 * wetHalo, mix(0.35, 0.26, stageMix), inner);
+    float specPow = mix(8.0, 96.0, pow(1.0 - rough, 1.25));
+    float innerSpecAmt = mix(0.03, 0.42, pow(ice, 0.85)) * mix(1.0, 0.72, stageMix);
+    float spec = pow(max(dot(N, H), 0.0), specPow) * mix(0.035 + 0.05 * wetHalo, innerSpecAmt, inner);
+    spec += grainSpec * bean * inner * 0.14 * (0.4 + 0.6 * ndl);
     vec3 specCol = mix(vec3(1.0), u_key_col, stageMix * 0.75);
 
     vec3 irrad = sample_env_strip(N, 7.0) * 0.45;
     vec3 hemi = mix(u_amb_gnd.rgb, u_amb_sky.rgb, N.y * 0.5 + 0.5) * 0.60;
     irrad = mix(irrad, hemi, stageMix * mix(0.86, 0.48, inner));
 
-    vec3 refl = sample_env_strip(reflect(-V, N), mix(6.0, 1.4, inner)) * mix(0.04, 0.42, inner);
+    // 在固定 strip 内插值，严禁随 zz 跨 env_atlas strip 边界产生亮白环纹
+    vec3 rDir = reflect(-V, N);
+    float fres = 0.06 + 0.94 * pow(1.0 - ndv, 4.0);
+    vec3 envBlur = sample_env_strip(rDir, 5.4);
+    vec3 envSharp = sample_env_strip(rDir, 1.35);
+    vec3 innerEnv = mix(envBlur, envSharp, smoothstep(0.15, 0.90, ice));
+    float innerReflAmt = mix(0.03, 0.52, pow(ice, 0.85)) * (0.45 + 0.55 * fres);
+    vec3 refl = (inner > 0.05)
+        ? mix(envBlur * 0.04, innerEnv * innerReflAmt, inner)
+        : (envBlur * 0.04);
     vec3 softRefl = (refl / (vec3(1.0) + refl * 0.42)) * vec3(1.00, 0.96, 0.86) * mix(0.24, 0.68, inner);
     refl = mix(refl, softRefl, stageMix);
 
     vec3 lit = albedo * (irrad + u_key_col * ndl * u_key_dir.w + u_rim_col * ndlRim * u_rim_dir.w) + refl + specCol * spec;
 
     // Tight value-proportional warm lantern rim & subtle painterly contour grounding
-    float ndv = max(dot(N, V), 0.0);
     float rindLuma = dot(u_rind, vec3(0.299, 0.587, 0.114));
     float fresTop = pow(1.0 - ndv, 4.2) * (0.20 + 0.80 * smoothstep(-0.1, 0.75, N.y));
     lit += u_rim_col * fresTop * mix(0.024 + 0.032 * rindLuma, 0.15, inner) * stageMix;
@@ -309,8 +425,9 @@ void fragment() {
     float torchAmt = clamp(u_torch.w, 0.0, 1.0);
     lit *= mix(1.0, 0.22, torchAmt);
 
-    // 水头自发光
-    lit += jc * inner * zz * zz * 0.18;
+    // 冰种/玻璃种起荧起胶感（豆种不泛假光）
+    vec3 iceFluor = mix(vec3(0.42, 0.72, 0.76), jc * 1.15, 0.48);
+    lit += iceFluor * inner * ice * ice * (0.04 + 0.18 * pow(1.0 - ndv, 1.7) + 0.09 * ndl) * (1.0 - deepCot * 0.65);
 
     // 强光手电打灯（含真实隔裂阻光断影，多道裂隙联动）
     if (u_torch.w > 0.0) {

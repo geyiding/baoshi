@@ -501,22 +501,17 @@ function M.MakeFloorRough(seed, floorNum, rareBonus, opts)
     local rough
     if isJade then
         if dId == "hpakant" then
-            local orig = M.HPAKANT_ORIGINS[floor(rng() * #M.HPAKANT_ORIGINS) + 1]
-            local zMin = max(st.zhongMin or 0.4, orig.zhongFloor - 0.14 + rb * 0.03)
-            if minTier >= 2 then zMin = max(zMin, 0.82)
-            elseif minTier >= 1 then zMin = max(zMin, 0.64) end
-            local z = min(0.97, zMin + (1.0 - zMin) * (rng() ^ 1.15))
-            local hue = rng() < 0.72 and "green" or (rng() < 0.6 and "lavender" or "none")
-            local cAmt = min(0.98, orig.greenBias * 0.65 + rng() * 0.55)
-            rough = JadeData.MakeJadeRough(seed, {
-                stone = "jade", zhong = z, hue = hue, colorAmt = cAmt, rind = orig.rind,
-                defectMul = 0.72 + (orig.crackOdd or 0.25) * 1.1,
-            })
-            rough.originId = orig.id
-            rough.originName = orig.name
-            if z >= 0.72 and rng() < (0.22 + rb * 0.04) then
-                rough.phenom = orig.phenoms[floor(rng() * #orig.phenoms) + 1]
+            local oid = JadeData.PickJadeOrigin(rng, { { "huika", 25 }, { "muna", 25 }, { "mowanji", 25 }, { "moxisha", 25 } })
+            rough = JadeData.MakeJadeRough(seed, { stone = "jade", originId = oid })
+            local zFloor = (minTier >= 2 and 0.76) or (minTier >= 1 and 0.60 or 0.0)
+            local lifted = min(0.97, max(zFloor, (rough.zhong or 0.4) + rb * 0.02))
+            if lifted ~= rough.zhong then
+                rough.zhong = lifted
+                rough.ask = JadeData.EstimateRoughAsk(rough, 1.0)
             end
+            local orig = JadeData.OriginDef(oid)
+            rough.originId = oid
+            rough.originName = (orig and orig.name) or "帕敢场口"
         else
             local depthTier = dTier
             local stWeights = (depthTier >= 3)
@@ -525,28 +520,33 @@ function M.MakeFloorRough(seed, floorNum, rareBonus, opts)
                     and { { "jade", 38 }, { "nanhong", 20 }, { "lapis", 18 }, { "hetian", 13 }, { "jixue", 9 }, { "tianhuang", 2 } }
                     or { { "jade", 36 }, { "nanhong", 24 }, { "lapis", 24 }, { "hetian", 10 }, { "jixue", 5 }, { "tianhuang", 1 } })
             local stone = pickWeighted(stWeights, rng)
-            local zBase = (depthTier == 1 and 0.14) or (depthTier == 2 and 0.28) or 0.44
-            local zMin = zBase + rb * 0.03
-            if minTier >= 2 then zMin = max(zMin, 0.80)
-            elseif minTier >= 1 then zMin = max(zMin, 0.62) end
-            local z = min(0.97, zMin + (1.0 - zMin) * (rng() ^ 1.45))
             if stone == "jade" then
-                local orig = M.HPAKANT_ORIGINS[floor(rng() * #M.HPAKANT_ORIGINS) + 1]
-                local hue = rng() < 0.72 and "green" or (rng() < 0.6 and "lavender" or "none")
-                local cAmt = min(0.98, orig.greenBias * 0.55 + rng() * 0.55)
-                local zOrig = max(0.08, min(0.97, z + (orig.zhongFloor - 0.60) * 0.45))
-                if minTier >= 2 then zOrig = max(zOrig, 0.80)
-                elseif minTier >= 1 then zOrig = max(zOrig, 0.62) end
-                rough = JadeData.MakeJadeRough(seed, {
-                    stone = "jade", zhong = zOrig, hue = hue, colorAmt = cAmt, rind = orig.rind,
-                    defectMul = 0.72 + (orig.crackOdd or 0.25) * 1.1,
-                })
-                rough.originId = orig.id
-                rough.originName = orig.name
-                if zOrig >= 0.70 and rng() < (0.18 + depthTier * 0.06 + rb * 0.03) then
-                    rough.phenom = orig.phenoms[floor(rng() * #orig.phenoms) + 1]
+                local originPool = (depthTier >= 3)
+                    and { { "houjiang", 20 }, { "nanqi", 28 }, { "huika", 28 }, { "muna", 24 } }
+                    or ((depthTier == 2)
+                        and { { "xinchang", 25 }, { "houjiang", 35 }, { "nanqi", 28 }, { "huika", 12 } }
+                        or { { "xinchang", 55 }, { "houjiang", 30 }, { "nanqi", 15 } })
+                local zFloor = (depthTier >= 3)
+                    and ((minTier >= 2 and 0.70) or (minTier >= 1 and 0.56 or 0.0))
+                    or ((depthTier == 2)
+                        and ((minTier >= 2 and 0.64) or (minTier >= 1 and 0.48 or 0.0))
+                        or ((minTier >= 2 and 0.56) or (minTier >= 1 and 0.42 or 0.0)))
+                local oid = JadeData.PickJadeOrigin(rng, originPool)
+                rough = JadeData.MakeJadeRough(seed, { stone = "jade", originId = oid })
+                local lifted = min(0.97, max(zFloor, (rough.zhong or 0.25) + rb * 0.015))
+                if lifted ~= rough.zhong then
+                    rough.zhong = lifted
+                    rough.ask = JadeData.EstimateRoughAsk(rough, 1.0)
                 end
+                local orig = JadeData.OriginDef(oid)
+                rough.originId = oid
+                rough.originName = (orig and orig.name) or (DEPTH_SHORT[dTier] or dist.name)
             else
+                local zBase = (depthTier == 1 and 0.14) or (depthTier == 2 and 0.28) or 0.44
+                local zMin = zBase + rb * 0.03
+                if minTier >= 2 then zMin = max(zMin, 0.80)
+                elseif minTier >= 1 then zMin = max(zMin, 0.62) end
+                local z = min(0.97, zMin + (1.0 - zMin) * (rng() ^ 1.45))
                 rough = JadeData.MakeJadeRough(seed, { stone = stone, zhong = z })
                 rough.originId = dId
                 rough.originName = (dId == "local_pit") and (DEPTH_SHORT[dTier] or dist.name) or dist.name

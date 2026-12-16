@@ -219,20 +219,20 @@ refreshAll = function()
             local row = roughRows[i]
             local r = mkt[i]
             if row then
+                row.rough = r
                 if r then
                     local rind = (JadeData.RINDS[r.rind] or JadeData.RINDS.huangsha).name
                     local sName = JadeData.StoneName(r.stone)
-                    local clue = r.rescue and "学徒试手料" or ((r.songhua and "带色花" or "") .. (r.mang and " 见皮脉" or ""))
-                    if clue == "" then clue = "皮壳紧致" end
-                    row.title:SetText(r.rescue and "学徒试手料" or (sName .. " · " .. rind))
-                    row.sub:SetText(clue)
+                    local clue = r.rescue and "免费试手" or (r.songhua and (r.mang and "色花皮脉" or "带色花") or (r.mang and "见皮脉" or "皮壳紧致"))
                     local cost = floor(r.ask or 0)
+                    row.title:SetText(r.rescue and "学徒试手料" or string.format("%s · %s", r.originName or sName, JadeData.FormLabel(r.form)))
+                    row.sub:SetText(string.format("%s · %s · %s", rind, clue, cost <= 0 and "免费" or Kit.FmtMoney(cost, "金")))
                     if r.bought then
                         row.btn:SetText("已购入")
                         row.btn:SetDisabled(true)
                     else
-                        row.btn:SetText(cost <= 0 and "免费取" or Kit.FmtMoney(cost, "金"))
-                        row.btn:SetDisabled((Store.state.money or 0) < cost)
+                        row.btn:SetText("看料")
+                        row.btn:SetDisabled(false)
                     end
                     row.root:SetVisible(true)
                 else
@@ -520,37 +520,34 @@ function M.Build()
 
     roughRows = {}
     for i = 1, 3 do
-        local row = {}
-        local t = UI.Label { text = "毛料", fontSize = 14, fontFamily = "serif", fontWeight = "bold", fontColor = C.paper }
-        local sub = UI.Label { text = "线索", fontSize = 11.5, fontColor = C.text2 }
+        local row = { rough = nil }
+        local t = UI.Label { text = "毛料", fontSize = 14, fontFamily = "serif", fontWeight = "bold", fontColor = C.paper, whiteSpace = "nowrap" }
+        local sub = UI.Label { text = "线索", fontSize = 11.5, fontColor = C.text2, whiteSpace = "nowrap", maxLines = 1 }
+        local ico = Kit.Canvas {
+            position = "relative", width = 44, height = 44, flexShrink = 0, pointerEvents = "none",
+            onDraw = function(vg, _, _, cw, ch)
+                if not row.rough then return end
+                Draw.ImageBox(vg, Pack.RoughSprite(row.rough), cw * 0.5, ch * 0.5, 42, 42, 0, row.rough.bought and 0.45 or 1.0)
+            end,
+        }
         local b = Kit.Btn {
-            text = "买下",
+            text = "看料",
             variant = "gold",
-            width = 86,
+            width = 76,
             height = 40,
             fontSize = 12.5,
             onClick = function()
                 local r = Store.state.market and Store.state.market[i]
                 if not r or r.bought then return end
-                local cost = floor(r.ask or 0)
-                if not Economy.SpendMoney(cost, "早市购石") then
-                    Kit.ShowToast("金币不足", true)
-                    return
-                end
-                r.bought = true
-                r.costPaid = cost
-                Store.MarkDirty()
-                Store.Flush()
-                Audio.Play("coin")
-                Kit.RefreshChrome()
-                App.Goto("jadecut", { rough = r, fromMarket = true, publicMode = true })
+                Audio.Play("click", 0.7)
+                App.Goto("public_auction", { mode = "market", lotIdx = i })
             end,
         }
         row.title, row.sub, row.btn = t, sub, b
         row.root = Kit.SkinPanel {
             skin = "card", width = "100%", height = 76, padding = 10, visible = false,
             flexDirection = "row", alignItems = "center", gap = 8,
-            children = { UI.Panel { flexGrow = 1, flexShrink = 1, gap = 2, children = { t, sub } }, b },
+            children = { ico, UI.Panel { flexGrow = 1, flexShrink = 1, gap = 2, children = { t, sub } }, b },
         }
         roughRows[i] = row
         subChildren[#subChildren + 1] = row.root
