@@ -300,11 +300,13 @@ local function buildWindowOffer(winG)
     local cand = WINDOW_BUYERS[idx]
     if cand and cand ~= r.partner then buyer = cand end
 
-    local baseRef = max(250, floor(r.costPaid or r.ask or 2500))
-    local phBonus = r.phenom and 0.30 or 0
+    local avgCot = (S.windowCotSum or 0) / max(1, S.windowCarves or 1)
+    local ch = S.windowCrackHits or 0
     local zSurf = JadeData.SurfaceZhong(r)
-    local qWin = zSurf * 0.55 + (winG or 0.4) * 0.45 + phBonus
-    local offer = floor(baseRef * (0.95 + qWin * 2.15) / 50) * 50
+    local mktVal = JadeData.EstimateWindowMarketVal(r, zSurf, winG or 0.35, avgCot, ch)
+    local jHash = (JadeField.Imul32(floor(r.seed or 1), 2246822519) ~ 0x85ebca6b) & 0xFFFFFFFF
+    local mul = 0.76 + (jHash / 4294967295.0) * 0.18
+    local offer = max(100, Config.RoundPrice(mktVal * mul))
     local zw = JadeData.ZhongWord(zSurf, r.stone)
     local cw = JadeData.ColorWord(r.hue, winG or 0.4, r.stone)
     S.windowOffer = {
@@ -461,8 +463,8 @@ local function sampleWindowCarve(lp)
     if nearCrack and ci then
         JadeData.RecordFoundCrack(S.rough, lp, ci, cr and cr.kind == "major")
     end
+    local effCot = max(cot or 0, (dirt or 0) * 0.9, (moss or 0) * 0.75)
     if S.publicMode and S.pub then
-        local effCot = max(cot or 0, (dirt or 0) * 0.9, (moss or 0) * 0.75)
         local offer, priceEv = PublicCut.OnSample(S.pub, S.rough, lp, gr, effCot, nearCrack)
         if priceEv then
             queuePricePop(priceEv, lp)
@@ -476,6 +478,10 @@ local function sampleWindowCarve(lp)
     S.windowCarves = (S.windowCarves or 0) + 1
     S.windowGreenSum = (S.windowGreenSum or 0) + gr
     S.windowGreenMax = max(S.windowGreenMax or 0, gr)
+    S.windowCotSum = (S.windowCotSum or 0) + effCot
+    if nearCrack then
+        S.windowCrackHits = (S.windowCrackHits or 0) + 1
+    end
     if not S.windowOpened and S.windowCarves >= 5 then
         S.windowOpened = true
         local avgG = S.windowGreenSum / max(1, S.windowCarves)
@@ -888,31 +894,32 @@ local function performSawCutPlane(n, d, cutTag)
         S.cutA = { n = V(-cutN.x, -cutN.y, -cutN.z), d = -d }
         S.bests = Pick.BestPlacements(S.rough, fieldB, S.cut)
         S.bestsA = Pick.BestPlacements(S.rough, fieldA, S.cutA)
-        local bestVal = 0
+        local bestB, bestA = 0, 0
         for _, v in pairs(S.bests) do
-            if v.e and v.e.value > bestVal then bestVal = v.e.value end
+            if v.e and v.e.value > bestB then bestB = v.e.value end
         end
         for _, v in pairs(S.bestsA) do
-            if v.e and v.e.value > bestVal then bestVal = v.e.value end
+            if v.e and v.e.value > bestA then bestA = v.e.value end
         end
+        local bestVal = bestA + bestB
         local ask = max(250, S.rough.costPaid or S.rough.ask or 2500)
         local verdict = "平局收手"
         if bestVal <= 0 then
             verdict = "满裂切垮"
-        elseif bestVal >= ask * 2.2 then
+        elseif bestVal >= ask * 2.0 then
             verdict = "大涨！"
             Audio.Play("sparkle")
-        elseif bestVal >= ask * 1.15 then
+        elseif bestVal >= ask * 1.10 then
             verdict = "切涨了"
             Audio.Play("meet")
-        elseif bestVal < ask * 0.7 then
+        elseif bestVal < ask * 0.80 then
             verdict = "切垮了"
         end
         local shift = JadeData.CoreShiftInfo(S.rough)
         S.coreShift = shift
         if shift and shift.kind == "inward" then
             Audio.Play("sparkle")
-        elseif shift and shift.kind == "downgrade" and bestVal < ask * 1.15 then
+        elseif shift and shift.kind == "downgrade" and bestVal < ask * 1.10 then
             Audio.Play("drop", 0.75)
         end
         S.verdict = verdict
@@ -1331,7 +1338,8 @@ function M.Build()
             end
             if not S.sliced and S.lastTorchRead and (S.torching or (S.lastTorchTimer or 0) > 0) then
                 local tr = S.lastTorchRead
-                local cCol = tr.hasCrack and { 168, 38, 38, 255 } or { 38, 108, 68, 255 }
+                local cCol = tr.hasCrack and { 168, 38, 38, 255 }
+                    or (tr.blocked and { 152, 104, 34, 255 } or { 38, 108, 68, 255 })
                 local tx, ty = 12, S.publicMode and 156 or 106
                 Draw.PaperCard(vg, tx, ty, 192, 44, 8)
                 Draw.TextFit(vg, tx + 10, ty + 14, string.format("打灯 · %s · %s", tr.water, tr.tone), 174, 10.5, { 40, 26, 18, 255 }, "l", "m", "serif", "bold")
@@ -1807,6 +1815,8 @@ function M.Enter(data)
         windowCarves = 0,
         windowGreenSum = 0,
         windowGreenMax = 0,
+        windowCotSum = 0,
+        windowCrackHits = 0,
         windowOpened = false,
         windowOffer = nil,
         publicMode = publicMode,

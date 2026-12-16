@@ -416,8 +416,14 @@ function M.GenerateDailyMarket(day)
     local s1 = day * 977 + 150
     if rng() < 0.40 then
         local nonJade = { "lapis", "nanhong", "hetian" }
+        local nonJadeOrig = { lapis = "青金原石", nanhong = "南红联合料", hetian = "和田山流水" }
         local st = nonJade[floor(rng() * #nonJade) + 1]
-        list[1] = JadeData.MakeJadeRough(s1, { stone = st, form = "raw" })
+        list[1] = JadeData.MakeJadeRough(s1, {
+            stone = st,
+            stoneTier = "entry",
+            originName = nonJadeOrig[st],
+            form = "raw",
+        })
     else
         local oid = JadeData.PickJadeOrigin(rng, { { "xinchang", 70 }, { "houjiang", 30 } })
         list[1] = JadeData.MakeJadeRough(s1, { stone = "jade", originId = oid, form = "raw" })
@@ -469,7 +475,7 @@ function M.GenerateDailyMarket(day)
     end
     Store.state.market = list
     Store.state.marketDay = day
-    Store.state.marketLamp = 18 + Config.UpgradeLevel(Store.state, "headlamp") * 4
+    Store.state.marketLamp = 8 + Config.UpgradeLevel(Store.state, "headlamp") * 3
     Store.state.marketLampDay = day
     return list
 end
@@ -800,7 +806,7 @@ function M.EnsureDaily()
     end
 
     if (Store.state.marketLampDay or 0) ~= day or Store.state.marketLamp == nil then
-        Store.state.marketLamp = 18 + Config.UpgradeLevel(Store.state, "headlamp") * 4
+        Store.state.marketLamp = 8 + Config.UpgradeLevel(Store.state, "headlamp") * 3
         Store.state.marketLampDay = day
     end
 
@@ -1217,7 +1223,7 @@ function M.EnsureAuction(day)
     day = day or Store.state.day or 1
     local targetDay = M.AuctionTargetDay(day)
     local auc = Store.state.auction
-    if type(auc) == "table" and auc.version == 3 and auc.targetDay == targetDay and type(auc.lots) == "table" and #auc.lots >= 3 then
+    if type(auc) == "table" and auc.version == 4 and auc.targetDay == targetDay and type(auc.lots) == "table" and #auc.lots >= 3 then
         return auc
     end
 
@@ -1227,11 +1233,17 @@ function M.EnsureAuction(day)
     -- #1 原有原晶/翡翠毛料
     local r1, t1, c1, e1
     if (targetDay % 14) == 0 then
-        r1 = JadeData.MakeJadeRough(targetDay * 613 + 41, { stone = "jade", zhong = 0.86, hue = "green", colorAmt = 0.78 })
+        r1 = JadeData.MakeJadeRough(targetDay * 613 + 41, {
+            stone = "jade", originId = "mowanji", form = "window",
+            zhong = 0.86, surfaceZhong = 0.86, hue = "green", colorAmt = 0.78,
+        })
         r1.songhua = true
         r1.mang = true
+        r1.shapeId = "s2x2"
         r1.originName = "帕敢老坑"
-        t1, c1, e1 = "老坑满松花翡翠料", "帕敢老坑 · 满松花蟒带", 65000
+        r1.preWindows = { Boulder.PickBestWindow(r1, 0.24) }
+        e1 = max(180000, Config.RoundPrice(JadeData.RepriceRough(r1) * 0.92))
+        t1, c1 = "老坑满松花翡翠料", "帕敢老坑 · 满松花蟒带"
     else
         r1 = Rough.MakeRough(targetDay * 613 + 41, { force = "sapphire", rare = "galaxy" })
         r1.originName = "深脉矿区"
@@ -1261,9 +1273,16 @@ function M.EnsureAuction(day)
     local fDef = FAMOUS_LOT_DEFS[((floor(targetDay / 7) - 1) % #FAMOUS_LOT_DEFS) + 1]
     local r3
     if fDef.jade then
-        r3 = JadeData.MakeJadeRough(targetDay * 829 + 53, { stone = "jade", zhong = 0.90, hue = "green", colorAmt = 0.84 })
+        r3 = JadeData.MakeJadeRough(targetDay * 829 + 53, {
+            stone = "jade", originId = "mowanji", form = "window",
+            zhong = 0.90, surfaceZhong = 0.90, hue = "green", colorAmt = 0.84,
+            phenom = fDef.phenom,
+        })
         r3.phenom = fDef.phenom
         r3.songhua = true
+        r3.shapeId = "s2x2"
+        r3.preWindows = { Boulder.PickBestWindow(r3, 0.24) }
+        JadeData.RepriceRough(r3)
     else
         r3 = Rough.MakeRough(targetDay * 829 + 53, { force = fDef.species, rare = fDef.rare })
         r3.sat = max(0.92, r3.sat or 0.96)
@@ -1271,7 +1290,9 @@ function M.EnsureAuction(day)
     end
     r3.originName = fDef.origin
     Pack.InitRoughShape(r3)
-    local rawEst3 = Config.RoundPrice(fDef.baseEst + rng() * 12000)
+    local rawEst3 = fDef.jade
+        and max(fDef.baseEst, Config.RoundPrice((r3.ask or fDef.baseEst) * 1.05 + rng() * 20000))
+        or Config.RoundPrice(fDef.baseEst + rng() * 12000)
     local est3 = Config.RoundPrice(rawEst3 * 0.82)
     local lot3 = {
         idx = 3, lotType = "famous_rough", kind = r3.kind or "gem",
@@ -1282,7 +1303,7 @@ function M.EnsureAuction(day)
     }
 
     Store.state.auction = {
-        version = 3,
+        version = 4,
         day = day,
         targetDay = targetDay,
         lots = { lot1, lot2, lot3 },

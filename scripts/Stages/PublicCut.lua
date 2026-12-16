@@ -26,19 +26,12 @@ local TARGET_BINS = 36
 
 -- 复用 6 位现有人物立绘与性格配置
 M.BUYERS = {
-    { client = "南市玉器行", role = "玉器行东", portrait = "Textures/Clients/jade_boss.png", trait = "impatient", offerMul = 1.06, raiseSuccess = 0.72, line = "见绿就收，这个数归我！" },
-    { client = "城东藏家", role = "名流藏家", portrait = "Textures/Clients/eastern_collector.png", trait = "wealthy", offerMul = 1.14, raiseSuccess = 0.78, line = "我出高价抢收，落袋为安！" },
-    { client = "街口银楼", role = "银楼掌柜", portrait = "Textures/Clients/silver_merchant.png", trait = "shrewd", offerMul = 0.92, raiseSuccess = 0.42, line = "趁现在品相好，不如转给我！" },
-    { client = "茶馆古玩客", role = "古玩雅士", portrait = "Textures/Clients/tea_scholar.png", trait = "connoisseur", offerMul = 1.04, raiseSuccess = 0.58, line = "水头真亮，现钱马上结清！" },
-    { client = "林家绣楼", role = "绣楼东家", portrait = "Textures/Clients/embroidery_lady.png", trait = "easygoing", offerMul = 1.00, raiseSuccess = 0.62, line = "成色难得，加价诚心收！" },
-    { client = "沈氏婚庆", role = "大宅贵妇", portrait = "Textures/Clients/noble_madam.png", trait = "stingy", offerMul = 0.86, raiseSuccess = 0.28, line = "好货别再切，让我收了吧！" },
-}
-
-local HUE_MULTS = {
-    green = 1.15, dahong = 1.18, xianxue = 1.12, yangzhi = 1.16,
-    juhuang = 1.14, jinyou = 1.16, shizihong = 1.12, jinhong = 1.14,
-    diwanglan = 1.12, lavender = 1.08, yellow = 1.05, biyu = 1.08,
-    none = 0.78,
+    { client = "南市玉器行", role = "玉器行东", portrait = "Textures/Clients/jade_boss.png", trait = "impatient", offerMul = 0.94, raiseSuccess = 0.72, line = "见绿就收，这个数归我！" },
+    { client = "城东藏家", role = "名流藏家", portrait = "Textures/Clients/eastern_collector.png", trait = "wealthy", offerMul = 1.00, raiseSuccess = 0.78, line = "我出高价抢收，落袋为安！" },
+    { client = "街口银楼", role = "银楼掌柜", portrait = "Textures/Clients/silver_merchant.png", trait = "shrewd", offerMul = 0.82, raiseSuccess = 0.42, line = "趁现在品相好，不如转给我！" },
+    { client = "茶馆古玩客", role = "古玩雅士", portrait = "Textures/Clients/tea_scholar.png", trait = "connoisseur", offerMul = 0.92, raiseSuccess = 0.58, line = "水头真亮，现钱马上结清！" },
+    { client = "林家绣楼", role = "绣楼东家", portrait = "Textures/Clients/embroidery_lady.png", trait = "easygoing", offerMul = 0.88, raiseSuccess = 0.62, line = "成色难得，加价诚心收！" },
+    { client = "沈氏婚庆", role = "大宅贵妇", portrait = "Textures/Clients/noble_madam.png", trait = "stingy", offerMul = 0.78, raiseSuccess = 0.28, line = "好货别再切，让我收了吧！" },
 }
 
 -- ---------------------------------------------------------------------------
@@ -289,16 +282,10 @@ local function recomputeMarketValue(ps, rough)
     local avgG = ps.sampleCount > 0 and (ps.greenSum / ps.sampleCount) or 0.0
     local avgCot = ps.sampleCount > 0 and (ps.cottonSum / ps.sampleCount) or 0.0
     local z = JadeData.SurfaceZhong(rough)
-    local hueMul = HUE_MULTS[rough.hue or "green"] or 1.0
-    local phenomBonus = rough.phenom and 0.35 or 0.0
-    local crackMul = (ps.crackHits >= 2) and 0.62 or 1.0
+    local effG = avgG * 0.80 + (ps.greenMax or 0.0) * 0.20
     local w = min(0.92, (ps.revealPct or 0) ^ 0.82)
-    local revealedScore = (0.38 + z * 1.15)
-        * (0.55 + (avgG * 0.62 + ps.greenMax * 0.38) * 2.15 * hueMul + phenomBonus)
-        * (1.0 - min(0.45, avgCot * 0.45))
-        * crackMul
-    local minFloor = max(100, floor(ps.baseBlind * 0.15))
-    local revealedVal = max(minFloor, ps.baseBlind * revealedScore)
+    local minFloor = max(100, floor(ps.baseBlind * 0.14))
+    local revealedVal = max(minFloor, JadeData.EstimateWindowMarketVal(rough, z, effG, avgCot, ps.crackHits or 0))
     local target = Config.RoundPrice(ps.baseBlind * (1.0 - w) + revealedVal * w)
     target = max(minFloor, target)
 
@@ -368,8 +355,11 @@ function M.CreateSession(rough)
             local gr, cot = JadeField.JadeAt(lp.x, lp.y, lp.z, rough.J)
             recordPoint(ps, rough, lp, gr, cot, false)
         end
-        ps.lastOfferMarket = ps.currentVal
-        ps.displayVal = ps.currentVal
+        ps.currentVal = ps.baseBlind
+        ps.lastOfferMarket = ps.baseBlind
+        ps.displayVal = ps.baseBlind
+        ps.flashTimer = 0.0
+        ps.flashDir = 0
     end
     return ps
 end
@@ -396,7 +386,7 @@ function M.BuildOffer(ps, rough, tier, tagOverride)
     local tr = (Economy.BUYER_TRAITS and Economy.BUYER_TRAITS[b.trait]) or { name = "急买手", col = C.gold }
     local avgG = ps.sampleCount > 0 and (ps.greenSum / ps.sampleCount) or 0.0
     local offerPrice = max(150, Config.RoundPrice(ps.currentVal * b.offerMul * (1.0 + (tier - 1) * 0.04)))
-    local raisedPrice = max(offerPrice + 50, Config.RoundPrice(offerPrice * 1.15))
+    local raisedPrice = max(offerPrice + 50, Config.RoundPrice(offerPrice * 1.12))
     local raiseSucc = min(0.90, max(0.15, b.raiseSuccess + (avgG > 0.45 and 0.08 or 0.0)))
     local defaultTag = (tier == 1 and "初见表现") or (tier == 2 and "表现大涨") or "全场抢收"
 
@@ -552,13 +542,12 @@ function M.OnSample(ps, rough, lp, green, cotton, nearCrack)
     if ps.activeOffer ~= nil or ps.offersShown >= 3 then
         return nil, priceEvent
     end
-    local avgG = ps.sampleCount > 0 and (ps.greenSum / ps.sampleCount) or 0.0
     local ref = max(ps.lastOfferMarket, ps.baseBlind)
-    if ps.tier < 1 and ps.revealPct >= 0.22 and (ps.currentVal >= ps.baseBlind * 1.12 or ps.greenMax >= 0.28) then
+    if ps.tier < 1 and ps.revealPct >= 0.22 and ps.currentVal >= ps.baseBlind * 1.12 then
         return M.BuildOffer(ps, rough, 1, "初见表现"), priceEvent
-    elseif ps.tier < 2 and ps.revealPct >= 0.52 and (ps.currentVal >= ref * 1.18 or ps.greenMax >= 0.52) then
+    elseif ps.tier < 2 and ps.revealPct >= 0.52 and ps.currentVal >= ref * 1.18 then
         return M.BuildOffer(ps, rough, 2, "表现大涨"), priceEvent
-    elseif ps.tier < 3 and ps.revealPct >= 0.82 and (ps.currentVal >= ref * 1.15 or avgG >= 0.42) then
+    elseif ps.tier < 3 and ps.revealPct >= 0.82 and ps.currentVal >= ref * 1.15 then
         return M.BuildOffer(ps, rough, 3, "全场抢收"), priceEvent
     end
     return nil, priceEvent
@@ -567,7 +556,7 @@ end
 function M.OnSliced(ps, rough, bestVal)
     if not ps then return nil end
     ps.revealPct = 1.0
-    ps.currentVal = max(100, Config.RoundPrice((bestVal or 0) * 0.92))
+    ps.currentVal = max(100, Config.RoundPrice((bestVal or 0) * 0.78))
     ps.flashTimer = 0.85
     ps.flashDir = (ps.currentVal >= ps.costRef) and 1 or -1
     if not ps.activeOffer and ps.offersShown < 3 and ps.currentVal >= ps.costRef * 1.15 then

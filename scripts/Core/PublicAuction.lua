@@ -50,7 +50,7 @@ end
 function M.EnsureSession(day)
     day = day or (Store.state and Store.state.day) or 1
     local cur = Store.state.pubAuction
-    if type(cur) == "table" and cur.version == 6 and cur.day == day and type(cur.lots) == "table" and #cur.lots >= 6 and cur.lampSecLeft ~= nil then
+    if type(cur) == "table" and cur.version == 7 and cur.day == day and type(cur.lots) == "table" and #cur.lots >= 6 and cur.lampSecLeft ~= nil then
         return cur
     end
 
@@ -105,6 +105,7 @@ function M.EnsureSession(day)
     end
     rSl.preWindows = nil
     rSl.shapeId = "s2x2"
+    JadeData.RepriceRough(rSl)
     local resSl = max(4500, Config.RoundPrice((rSl.ask or 8000) * (0.85 + rng() * 0.20)))
     local lotSleeper = buildLotFromRough(2, slOrig.name .. "暗皮", slOrig.name, "场内冷门", rSl, resSl, "sleeper")
 
@@ -117,11 +118,11 @@ function M.EnsureSession(day)
     if isTrap then
         rCu = JadeData.MakeJadeRough(day * 211 + 43, {
             stone = "jade", originId = cueId, form = "raw", songhua = true, mang = true,
-            zhong = 0.34 + rng() * 0.16, colorAmt = 0.22 + rng() * 0.18,
+            zhong = 0.28 + rng() * 0.16, surfaceZhong = 0.62 + rng() * 0.14, colorAmt = 0.22 + rng() * 0.18,
             cotton = 0.34, dirt = 0.48, moss = 0.40, phenom = false,
             cracks = {
                 { n = { 0.8987, 0.2197, 0.3795 }, d = 0.24, r = 1.22, kind = "major" },
-                { n = { -0.3511, 0.8225, 0.4514 }, d = -0.22, r = 0.64, kind = "minor" },
+                { n = { -0.3511, 0.8225, 0.4514 }, d = -0.22, r = 0.64, kind = "minor", deep = true },
             },
         })
     else
@@ -132,6 +133,7 @@ function M.EnsureSession(day)
     end
     rCu.preWindows = nil
     rCu.shapeId = "s2x2"
+    JadeData.RepriceRough(rCu)
     local rindName = (JadeData.RINDS[rCu.rind] and JadeData.RINDS[rCu.rind].name) or "黄沙皮"
     local resCu = max(12000, Config.RoundPrice((rCu.ask or 16000) * (1.10 + rng() * 0.22)))
     local lotCue = buildLotFromRough(3, "满花" .. rindName .. "料", cueOrig.name, "众人哄抬", rCu, resCu, isTrap and "trap" or "hype")
@@ -203,8 +205,8 @@ function M.EnsureSession(day)
     local res5 = max(6000, Config.RoundPrice((r5.ask or 12000) * (0.95 + rng() * 0.18)))
     lots[5] = buildLotFromRough(5, title5, origin5, "行家注目", r5, res5, "classic")
 
-    -- #6 标王巨料（大块头明窗高货竞标 + 可合股，保留 0~1 裂博弈）
-    local grandGood = isGrand and (rng() < 0.72) or (rng() < 0.58)
+    -- #6 标王巨料（大块头明窗高货竞标 + 可合股，保留 0~1 裂与变种博弈）
+    local grandGood = isGrand and (rng() < 0.62) or (rng() < 0.48)
     local o6Id = rng() < 0.55 and "mowanji" or "moxisha"
     local o6 = JadeData.OriginDef(o6Id) or JadeData.ORIGINS.mowanji
     local r6
@@ -221,7 +223,8 @@ function M.EnsureSession(day)
     else
         r6 = JadeData.MakeJadeRough(day * 401 + 97, {
             stone = "jade", originId = o6Id, form = "bright", songhua = true, mang = true,
-            zhong = 0.36 + rng() * 0.20, hue = "green", colorAmt = 0.24 + rng() * 0.22, cotton = 0.30,
+            zhong = 0.34 + rng() * 0.20, surfaceZhong = 0.58 + rng() * 0.14, hue = "green",
+            colorAmt = 0.24 + rng() * 0.22, cotton = 0.30,
             minCracks = 1, phenom = false,
         })
     end
@@ -245,7 +248,7 @@ function M.EnsureSession(day)
     end
     local extraApp = (Store.state and Store.state.curios and min(2, max(0, floor(tonumber(Store.state.curios.water_crystal) or 0)))) or 0
     Store.state.pubAuction = {
-        version = 6,
+        version = 7,
         day = day,
         isGrand = isGrand,
         perLotLamp = perLotLamp,
@@ -362,17 +365,19 @@ function M.Appraise(lotIdx)
     local r = lot.rough or {}
     local clues = {}
     if not seen.crack then
-        local hasCrack = (r.crack ~= nil or r.crackInside == true)
+        local crCnt = (r.kind == "jade") and #JadeData.CracksOf(r) or (r.crackInside and 1 or 0)
+        local crackTxt = (crCnt >= 2) and "掌眼·内藏多道暗裂"
+            or (crCnt == 1 and "掌眼·隐见断纹暗裂" or "掌眼·皮肉完整未见大裂")
         clues[#clues + 1] = {
             cat = "crack",
-            text = hasCrack and "掌眼·内部隐见断纹暗裂" or "掌眼·皮肉完整未见大裂",
+            text = crackTxt,
         }
     end
     if not seen.zhong then
         local txt
         if r.kind == "jade" then
-            local z = r.zhong or 0.5
-            txt = z >= 0.80 and "掌眼·高冰以上极清透" or (z >= 0.60 and "掌眼·糯冰水头颇润" or "掌眼·肉粗棉多底干")
+            local z = JadeData.SurfaceZhong(r)
+            txt = z >= 0.80 and "掌眼·表层高冰极清透" or (z >= 0.60 and "掌眼·表层糯冰水头润" or "掌眼·表层肉粗棉多")
         else
             local cl = r.clarity or 0.2
             txt = cl <= 0.12 and "掌眼·晶核极净透亮" or (cl <= 0.25 and "掌眼·偶见微絮可雕" or "掌眼·棉絮偏重")
@@ -614,7 +619,7 @@ function M.MarketItems()
 end
 
 function M.GetMarketLamp()
-    local mx = 18 + Config.UpgradeLevel(Store.state, "headlamp") * 4
+    local mx = 8 + Config.UpgradeLevel(Store.state, "headlamp") * 3
     if (Store.state.marketLampDay or 0) ~= (Store.state.day or 1) or Store.state.marketLamp == nil then
         Store.state.marketLamp = mx
         Store.state.marketLampDay = Store.state.day or 1

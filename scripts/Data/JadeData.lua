@@ -143,65 +143,117 @@ M.COLOR_GAIN = { jade = 2.6, hetian = 0.45, tianhuang = 0.40, jixue = 0.85, nanh
 M.UNIQ_MUL = { jade = 2.4, hetian = 1.6, tianhuang = 1.6, jixue = 1.6, nanhong = 1.5, lapis = 1.4 }
 
 M.ROUGH_ASK = {
-    lapis     = { 300,   300,   250,   150 },
-    nanhong   = { 450,   650,   500,   350 },
-    hetian    = { 1200,  2200,  1800,  1600 },
-    jade      = { 1000,  2200,  1800,  1200 },
-    jixue     = { 1800,  3200,  2600,  1800 },
-    tianhuang = { 18000, 28000, 24000, 15000 },
+    lapis     = { 1800,   650,    800,    320 },
+    nanhong   = { 5200,   1800,   2400,   900 },
+    hetian    = { 29000,  10000,  13000,  5200 },
+    jade      = { 2000,   1300,   1100,   400 },
+    jixue     = { 30000,  10500,  13500,  5400 },
+    tianhuang = { 440000, 150000, 195000, 78000 },
 }
+
+M.SHAPE_PRICE_MUL = { s1x1 = 0.54, s1x2 = 0.74, s1x3 = 0.66, sL3 = 0.82, s2x2 = 1.00, s2x3 = 1.10 }
+M.SHAPE_PRICE_MUL_SMALL = { s1x1 = 0.88, s1x2 = 0.92, s1x3 = 0.94, sL3 = 1.00, s2x2 = 1.04, s2x3 = 1.10 }
+
+local function defaultShapeIdForSeed(seed)
+    local h = ((floor(tonumber(seed) or 17) * 2654435761) % 100 + 100) % 100
+    if h < 35 then return "s1x1"
+    elseif h < 67 then return "s2x2"
+    elseif h < 80 then return "s1x2"
+    elseif h < 90 then return "sL3"
+    elseif h < 95 then return "s1x3"
+    else return "s2x3" end
+end
+
+function M.ShapePriceMul(rec)
+    local st = (rec and rec.stone) or "jade"
+    local sid = (rec and rec.shapeId) or defaultShapeIdForSeed(rec and rec.seed)
+    if st == "jade" or st == "hetian" then
+        return M.SHAPE_PRICE_MUL[sid] or 1.00
+    end
+    return M.SHAPE_PRICE_MUL_SMALL[sid] or 1.00
+end
+
+M.NON_JADE_TIERS = {
+    lapis = {
+        entry = { zLo = 0.12, zHi = 0.52, zBurst = 0.70, burstP = 0.06, zPow = 1.40, askBase = 1600, shiftBias = -0.04, shiftSpread = 0.10, blindP = 0.12 },
+        std   = { zLo = 0.18, zHi = 0.68, zBurst = 0.84, burstP = 0.07, zPow = 1.50, askBase = 2550, shiftBias = -0.04, shiftSpread = 0.12, blindP = 0.14 },
+    },
+    nanhong = {
+        entry = { zLo = 0.10, zHi = 0.40, zBurst = 0.56, burstP = 0.06, zPow = 1.45, askBase = 1150, shiftBias = -0.06, shiftSpread = 0.12, blindP = 0.12 },
+        std   = { zLo = 0.18, zHi = 0.66, zBurst = 0.84, burstP = 0.07, zPow = 1.60, askBase = 6400, shiftBias = -0.06, shiftSpread = 0.14, blindP = 0.16 },
+    },
+    hetian = {
+        entry = { zLo = 0.08, zHi = 0.34, zBurst = 0.48, burstP = 0.05, zPow = 1.45, askBase = 4100, shiftBias = -0.06, shiftSpread = 0.12, blindP = 0.12 },
+        std   = { zLo = 0.22, zHi = 0.64, zBurst = 0.82, burstP = 0.06, zPow = 1.65, askBase = 42000, shiftBias = -0.05, shiftSpread = 0.14, blindP = 0.16 },
+    },
+    jixue = {
+        entry = { zLo = 0.12, zHi = 0.42, zBurst = 0.58, burstP = 0.06, zPow = 1.45, askBase = 11800, shiftBias = -0.05, shiftSpread = 0.12, blindP = 0.14 },
+        std   = { zLo = 0.22, zHi = 0.68, zBurst = 0.86, burstP = 0.07, zPow = 1.55, askBase = 44000, shiftBias = -0.05, shiftSpread = 0.14, blindP = 0.18 },
+    },
+    tianhuang = {
+        entry = { zLo = 0.08, zHi = 0.38, zBurst = 0.54, burstP = 0.05, zPow = 1.45, askBase = 205000, shiftBias = -0.04, shiftSpread = 0.12, blindP = 0.14 },
+        std   = { zLo = 0.18, zHi = 0.66, zBurst = 0.84, burstP = 0.06, zPow = 1.60, askBase = 630000, shiftBias = -0.04, shiftSpread = 0.14, blindP = 0.20 },
+    },
+}
+
+local NON_JADE_WIN_PBASE = { hetian = 0.46, nanhong = 0.27, lapis = 0.48, jixue = 0.44, tianhuang = 0.48 }
+
+function M.NonJadeTierDef(stone, tier)
+    local t = M.NON_JADE_TIERS[stone]
+    return (t and (t[tier or "std"] or t.std)) or nil
+end
 
 M.ORIGIN_ORDER = { "xinchang", "houjiang", "nanqi", "huika", "muna", "mowanji", "moxisha" }
 
 M.ORIGINS = {
     xinchang = {
         id = "xinchang", name = "新场", rinds = { "huangsha", "baiyan" }, note = "种嫩水短 · 偶见糯冰",
-        zLo = 0.12, zHi = 0.40, zBurst = 0.54, burstP = 0.05, zPow = 1.25,
-        cLo = 0.08, cHi = 0.38, cBurst = 0.52, defect = 1.25, lumpLo = 0.92, lumpHi = 1.20,
-        askBase = 1200, greenP = 0.50, rindNoise = 0.06, phenomP = 0.00, phenoms = {},
-        shiftBias = -0.10, shiftSpread = 0.14,
+        zLo = 0.12, zHi = 0.39, zBurst = 0.52, burstP = 0.05, zPow = 1.35,
+        cLo = 0.08, cHi = 0.36, cBurst = 0.50, defect = 1.28, lumpLo = 0.90, lumpHi = 1.18,
+        askBase = 2800, greenP = 0.46, rindNoise = 0.11, blindP = 0.12, phenomP = 0.00, phenoms = {},
+        shiftBias = -0.08, shiftSpread = 0.14,
     },
     houjiang = {
         id = "houjiang", name = "老后江", rinds = { "huangsha", "baiyan" }, note = "体小皮薄 · 色易翻阳",
-        zLo = 0.30, zHi = 0.60, zBurst = 0.76, burstP = 0.06, zPow = 1.35,
-        cLo = 0.22, cHi = 0.64, cBurst = 0.80, defect = 0.95, lumpLo = 0.82, lumpHi = 0.98,
-        askBase = 6800, greenP = 0.60, rindNoise = 0.04, phenomP = 0.02, phenoms = { "spring_color" },
-        shiftBias = 0.02, shiftSpread = 0.12,
+        zLo = 0.28, zHi = 0.57, zBurst = 0.72, burstP = 0.06, zPow = 1.40,
+        cLo = 0.20, cHi = 0.60, cBurst = 0.76, defect = 1.02, lumpLo = 0.80, lumpHi = 0.96,
+        askBase = 15000, greenP = 0.56, rindNoise = 0.10, blindP = 0.10, phenomP = 0.02, phenoms = { "spring_color" },
+        shiftBias = -0.04, shiftSpread = 0.15,
     },
     nanqi = {
         id = "nanqi", name = "南齐", rinds = { "wusha", "huangsha" }, note = "皮紧棉少 · 常见阳绿",
-        zLo = 0.36, zHi = 0.66, zBurst = 0.80, burstP = 0.07, zPow = 1.35,
-        cLo = 0.28, cHi = 0.70, cBurst = 0.84, defect = 0.92, lumpLo = 0.88, lumpHi = 1.08,
-        askBase = 11000, greenP = 0.62, rindNoise = 0.05, phenomP = 0.03, phenoms = { "spring_color", "sky_blue" },
-        shiftBias = 0.03, shiftSpread = 0.12,
+        zLo = 0.34, zHi = 0.63, zBurst = 0.78, burstP = 0.07, zPow = 1.40,
+        cLo = 0.24, cHi = 0.66, cBurst = 0.82, defect = 1.00, lumpLo = 0.86, lumpHi = 1.06,
+        askBase = 21500, greenP = 0.58, rindNoise = 0.11, blindP = 0.18, phenomP = 0.03, phenoms = { "spring_color", "sky_blue" },
+        shiftBias = -0.05, shiftSpread = 0.16,
     },
     huika = {
         id = "huika", name = "帕敢·会卡", rinds = { "hongpi", "huangsha" }, note = "十有九裂 · 压灯查裂",
-        zLo = 0.42, zHi = 0.74, zBurst = 0.88, burstP = 0.08, zPow = 1.30,
-        cLo = 0.34, cHi = 0.78, cBurst = 0.90, defect = 1.45, lumpLo = 0.96, lumpHi = 1.26,
-        askBase = 16000, greenP = 0.68, rindNoise = 0.04, phenomP = 0.06, phenoms = { "spring_color", "tricolor", "imperial_green" },
-        shiftBias = -0.02, shiftSpread = 0.16,
+        zLo = 0.38, zHi = 0.71, zBurst = 0.86, burstP = 0.08, zPow = 1.40,
+        cLo = 0.28, cHi = 0.74, cBurst = 0.88, defect = 1.48, lumpLo = 0.94, lumpHi = 1.24,
+        askBase = 44000, greenP = 0.64, rindNoise = 0.10, blindP = 0.14, phenomP = 0.05, phenoms = { "spring_color", "tricolor", "imperial_green" },
+        shiftBias = -0.08, shiftSpread = 0.19,
     },
     muna = {
         id = "muna", name = "帕敢·木那", rinds = { "huangsha", "baiyan" }, note = "雪花飘逸 · 种水均衡",
-        zLo = 0.46, zHi = 0.78, zBurst = 0.91, burstP = 0.09, zPow = 1.30,
-        cLo = 0.30, cHi = 0.74, cBurst = 0.88, defect = 0.88, lumpLo = 0.98, lumpHi = 1.28,
-        askBase = 23000, greenP = 0.62, rindNoise = 0.05, phenomP = 0.08, phenoms = { "snow_cotton", "imperial_green", "spring_color" },
-        shiftBias = 0.05, shiftSpread = 0.14,
+        zLo = 0.44, zHi = 0.75, zBurst = 0.90, burstP = 0.08, zPow = 1.40,
+        cLo = 0.26, cHi = 0.72, cBurst = 0.86, defect = 0.96, lumpLo = 0.96, lumpHi = 1.26,
+        askBase = 60000, greenP = 0.58, rindNoise = 0.11, blindP = 0.12, phenomP = 0.07, phenoms = { "snow_cotton", "imperial_green", "spring_color" },
+        shiftBias = -0.04, shiftSpread = 0.18,
     },
     mowanji = {
         id = "mowanji", name = "帕敢·莫湾基", rinds = { "wusha" }, note = "黑皮玄机 · 大涨大垮",
-        zLo = 0.32, zHi = 0.80, zBurst = 0.95, burstP = 0.09, zPow = 1.35,
-        cLo = 0.16, cHi = 0.80, cBurst = 0.94, defect = 1.08, lumpLo = 0.98, lumpHi = 1.30,
-        askBase = 24000, greenP = 0.72, rindNoise = 0.08, phenomP = 0.09, phenoms = { "imperial_green", "dragon_stone", "tricolor" },
-        shiftBias = 0.01, shiftSpread = 0.22,
+        zLo = 0.28, zHi = 0.77, zBurst = 0.94, burstP = 0.09, zPow = 1.45,
+        cLo = 0.14, cHi = 0.78, cBurst = 0.92, defect = 1.15, lumpLo = 0.96, lumpHi = 1.28,
+        askBase = 96000, greenP = 0.68, rindNoise = 0.14, blindP = 0.28, phenomP = 0.08, phenoms = { "imperial_green", "dragon_stone", "tricolor" },
+        shiftBias = -0.07, shiftSpread = 0.24,
     },
     moxisha = {
         id = "moxisha", name = "帕敢·莫西沙", rinds = { "baiyan" }, note = "种老水长 · 偶出高冰",
-        zLo = 0.56, zHi = 0.84, zBurst = 0.96, burstP = 0.09, zPow = 1.35,
-        cLo = 0.14, cHi = 0.58, cBurst = 0.86, defect = 0.82, lumpLo = 0.98, lumpHi = 1.28,
-        askBase = 36000, greenP = 0.45, rindNoise = 0.04, phenomP = 0.10, phenoms = { "sky_blue", "imperial_green", "dragon_stone" },
-        shiftBias = 0.06, shiftSpread = 0.13,
+        zLo = 0.52, zHi = 0.81, zBurst = 0.95, burstP = 0.09, zPow = 1.45,
+        cLo = 0.12, cHi = 0.56, cBurst = 0.84, defect = 0.90, lumpLo = 0.96, lumpHi = 1.26,
+        askBase = 88000, greenP = 0.44, rindNoise = 0.10, blindP = 0.12, phenomP = 0.09, phenoms = { "sky_blue", "imperial_green", "dragon_stone" },
+        shiftBias = -0.03, shiftSpread = 0.16,
     },
 }
 
@@ -298,7 +350,7 @@ function M.CoreShiftInfo(rough)
     local diff = zCore - zSurf
     local surfWord = M.ZhongWord(zSurf, stone)
     local coreWord = M.ZhongWord(zCore, stone)
-    if stone ~= "jade" or surfWord == coreWord or math.abs(diff) < 0.06 then
+    if surfWord == coreWord or math.abs(diff) < 0.06 then
         return { kind = "steady", label = nil, diff = diff, surfWord = surfWord, coreWord = coreWord }
     end
     if diff > 0 then
@@ -391,44 +443,86 @@ function M.EstimateRoughAsk(rec, jitter)
     local lump = tonumber(rec and rec.lump) or 1.05
     local hasWin = (type(rec) == "table" and type(rec.preWindows) == "table" and #rec.preWindows > 0)
     local form = (rec and rec.form) or (hasWin and "window" or "raw")
+    local shM = M.ShapePriceMul(rec)
 
     if st == "jade" then
         local orig = M.ORIGINS[rec and rec.originId] or M.ORIGINS.xinchang
         local rind = rec and rec.rind
         local goodRind = (rind == "wusha" or rind == "baiyan")
         local cue = 1.0
-            + ((rec and rec.songhua) and 0.60 or 0.0)
-            + ((rec and rec.mang) and 0.50 or 0.0)
-            + (goodRind and 0.25 or 0.0)
-        local rawAsk = orig.askBase * cue * (lump ^ 1.5) * 0.68
+            + ((rec and rec.songhua) and 0.65 or 0.0)
+            + ((rec and rec.mang) and 0.55 or 0.0)
+            + (goodRind and 0.20 or 0.0)
+        local rawAsk = orig.askBase * cue * shM * (lump ^ 1.25) * 0.72
         if form == "window" or form == "bright" then
-            local winZ = M.SurfaceZhong(rec)
-            local winG = sampleWindowGreen(rec)
-            local wv = approxWindowVal("jade", winZ, (rec and rec.hue) or "green", winG, form == "bright" and 0.65 or 0.46)
-            local base = form == "bright"
-                and max(rawAsk * 0.80, (rawAsk * 0.30 + wv * 0.70) * 1.12)
-                or max(rawAsk * 0.65, (rawAsk * 0.50 + wv * 0.50) * 0.90)
+            local adjZ = max(0.06, min(0.96, M.SurfaceZhong(rec) + (orig.shiftBias or -0.05) * 0.55))
+            local effG = min(1.0, sampleWindowGreen(rec) * 0.74)
+            local defDiv = 0.70 + 0.30 * (orig.defect or 1.0)
+            local wv = approxWindowVal("jade", adjZ, (rec and rec.hue) or "green", effG, (form == "bright" and 0.84 or 0.66) * shM) / defDiv
+            local base = (form == "bright")
+                and max(rawAsk * 0.92, (rawAsk * 0.25 + wv * 0.75) * 1.04)
+                or max(rawAsk * 0.90, (rawAsk * 0.35 + wv * 0.65) * 0.98)
             return max(300, Config.RoundPrice(base * jit))
         end
         return max(250, Config.RoundPrice(rawAsk * jit))
     end
 
-    local cfg = M.ROUGH_ASK[st] or M.ROUGH_ASK.jade
+    local tCfg = M.NonJadeTierDef(st, rec and rec.stoneTier)
     local rind = rec and rec.rind
     local goodRind = (rind == "wusha" or rind == "wuyapi" or rind == "sajin")
-    local raw = cfg[1]
-        + ((rec and rec.songhua) and cfg[2] or 0)
-        + ((rec and rec.mang) and cfg[3] or 0)
-        + (goodRind and cfg[4] or 0)
-    local rawAsk = raw * lump
+    local rawAsk
+    if tCfg then
+        local cue = 1.0
+            + ((rec and rec.songhua) and 0.35 or 0.0)
+            + ((rec and rec.mang) and 0.45 or 0.0)
+            + (goodRind and 0.18 or 0.0)
+        rawAsk = tCfg.askBase * cue * shM * lump * 0.78
+    else
+        local cfg = M.ROUGH_ASK[st] or M.ROUGH_ASK.jade
+        local raw = cfg[1]
+            + ((rec and rec.songhua) and cfg[2] or 0)
+            + ((rec and rec.mang) and cfg[3] or 0)
+            + (goodRind and cfg[4] or 0)
+        rawAsk = raw * shM * lump
+    end
     if form == "window" or form == "bright" then
-        local winZ = M.SurfaceZhong(rec)
-        local winG = sampleWindowGreen(rec)
-        local wv = approxWindowVal(st, winZ, rec and rec.hue, winG, 0.42)
-        local base = max(rawAsk * 0.70, (rawAsk * 0.45 + wv * 0.55) * 0.78)
+        local shiftBias = (tCfg and tCfg.shiftBias) or -0.05
+        local adjZ = max(0.06, min(0.96, M.SurfaceZhong(rec) + shiftBias * 0.55))
+        local effG = min(1.0, sampleWindowGreen(rec) * 0.74)
+        local pBase = (NON_JADE_WIN_PBASE[st] or 0.44) * (form == "bright" and 1.24 or 1.0)
+        local wv = approxWindowVal(st, adjZ, rec and rec.hue, effG, pBase * shM)
+        local base = max(rawAsk * 0.78, rawAsk * 0.30 + wv * 0.70)
         return max(300, Config.RoundPrice(base * jit))
     end
     return max(200, Config.RoundPrice(rawAsk * jit))
+end
+
+function M.EstimateWindowMarketVal(rec, zObs, effG, effCot, crackHits)
+    local st = (rec and rec.stone) or "jade"
+    local shM = M.ShapePriceMul(rec)
+    local orig = (st == "jade" and rec and rec.originId) and M.ORIGINS[rec.originId] or nil
+    local tCfg = (st ~= "jade") and M.NonJadeTierDef(st, rec and rec.stoneTier) or nil
+    local shiftBias = (orig and orig.shiftBias) or (tCfg and tCfg.shiftBias) or -0.05
+    local z = max(0.0, min(1.0, tonumber(zObs) or M.SurfaceZhong(rec)))
+    local adjZ = max(0.06, min(0.96, z + shiftBias * 0.55))
+    local g = max(0.0, min(1.0, tonumber(effG) or 0.0))
+    local cot = max(0.0, min(1.0, tonumber(effCot) or 0.0))
+    local ch = floor(tonumber(crackHits) or 0)
+    local hue = (rec and rec.hue) or "green"
+    local hm = HUE_MUL[hue] or 0.75
+    local zBase = logInterpCurve(M.PRICE_CURVES[st] or M.PRICE_CURVES.jade, adjZ)
+    local cMul = 1.0
+    if hue ~= "none" and hm > 0 then
+        local cs = min(1.0, g * 0.90 * 1.25) * hm
+        local cGain = (M.COLOR_GAIN and M.COLOR_GAIN[st]) or 1.0
+        cMul = 1.0 + (cs ^ 1.35) * cGain
+    end
+    local pBase = (st == "jade") and 0.50 or (NON_JADE_WIN_PBASE[st] or 0.44)
+    local defDiv = (st == "jade") and (0.70 + 0.30 * ((orig and orig.defect) or 1.0)) or 1.0
+    local cotMul = (cot <= 0.08) and 1.12 or max(0.38, 1.12 - (cot - 0.08) * 1.35)
+    local crackMul = (ch == 0 and 1.00) or (ch == 1 and 0.84) or (ch == 2 and 0.62) or 0.46
+    local phenomMul = (rec and rec.phenom and z >= 0.62 and g >= 0.45) and 1.35 or 1.0
+    return max(100, Config.RoundPrice((zBase * cMul * shM * pBase / defDiv) * cotMul * crackMul * phenomMul))
 end
 
 function M.StoneName(stone)
@@ -580,11 +674,11 @@ end
 
 local STONE_DEFECT = {
     nanhong = 1.12,
-    jixue = 1.02,
-    jade = 1.00,
+    jixue = 1.04,
+    jade = 1.05,
     tianhuang = 0.96,
     lapis = 0.92,
-    hetian = 0.76,
+    hetian = 0.80,
 }
 
 function M.CracksOf(rough)
@@ -600,6 +694,7 @@ function M.CracksOf(rough)
             d = tonumber(cr.d) or 0,
             r = rVal,
             kind = cr.kind or (rVal >= 0.70 and "major" or (defKind or "minor")),
+            deep = (cr.deep == true),
         }
     end
     if type(rough) == "table" then
@@ -614,18 +709,20 @@ function M.CracksOf(rough)
     return out
 end
 
-function M.AnyCrackNear(rough, x, y, z, tol)
+function M.AnyCrackNear(rough, x, y, z, tol, shallowOnly)
     local cracks = M.CracksOf(rough)
     if #cracks == 0 then return false end
     tol = tol or 0.16
     local seed = rough and rough.J and rough.J.seed or 0
     for ci, cr in ipairs(cracks) do
-        local cx, cy, cz = cr.n[1] * cr.d, cr.n[2] * cr.d, cr.n[3] * cr.d
-        local dx, dy, dz = x - cx, y - cy, z - cz
-        if sqrt(dx * dx + dy * dy + dz * dz) <= (cr.r + 0.06) then
-            local sd = JadeField.CrackSD(x, y, z, cr, seed)
-            if math.abs(sd) < tol then
-                return true, cr, ci
+        if not (shallowOnly and cr.deep) then
+            local cx, cy, cz = cr.n[1] * cr.d, cr.n[2] * cr.d, cr.n[3] * cr.d
+            local dx, dy, dz = x - cx, y - cy, z - cz
+            if sqrt(dx * dx + dy * dy + dz * dz) <= (cr.r + 0.06) then
+                local sd = JadeField.CrackSD(x, y, z, cr, seed)
+                if math.abs(sd) < tol then
+                    return true, cr, ci
+                end
             end
         end
     end
@@ -652,6 +749,8 @@ function M.MakeJadeRough(seed, force)
     end
     local orig = (stone == "jade" and originId) and M.ORIGINS[originId] or nil
 
+    local stoneTier = (stone ~= "jade") and (force.stoneTier or "std") or nil
+    local tCfg = (stone ~= "jade") and M.NonJadeTierDef(stone, stoneTier) or nil
     local z, hue, colorAmt, rind, lump, defectMul, phenom
     if orig then
         local isBurst = r() < orig.burstP
@@ -689,11 +788,18 @@ function M.MakeJadeRough(seed, force)
             phenom = orig.phenoms[floor(r() * #orig.phenoms) + 1]
         end
     else
-        z = force.zhong ~= nil and force.zhong or min(0.97, r() ^ 1.45)
+        if force.zhong ~= nil then
+            z = force.zhong
+        elseif tCfg then
+            local isBurst = r() < tCfg.burstP
+            z = isBurst and (tCfg.zHi + (tCfg.zBurst - tCfg.zHi) * r()) or (tCfg.zLo + (tCfg.zHi - tCfg.zLo) * (r() ^ tCfg.zPow))
+        else
+            z = min(0.97, r() ^ 1.45)
+        end
         hue = force.hue or pickHue(stone, r)
-        colorAmt = force.colorAmt ~= nil and force.colorAmt or (r() ^ 1.55)
+        colorAmt = force.colorAmt ~= nil and force.colorAmt or (r() ^ 1.45)
         rind = force.rind or pickRind(stone, z, r)
-        lump = force.lump ~= nil and force.lump or (0.94 + r() * 0.34)
+        lump = force.lump ~= nil and force.lump or (0.94 + r() * 0.32)
         defectMul = force.defectMul ~= nil and force.defectMul or 1.0
         if type(force.phenom) == "string" then phenom = force.phenom end
     end
@@ -754,14 +860,15 @@ function M.MakeJadeRough(seed, force)
                     d = tonumber(fc.d) or 0,
                     r = tonumber(fc.r) or 0.65,
                     kind = fc.kind or (i == 1 and "major" or "minor"),
+                    deep = (fc.deep == true),
                 }
             end
         end
     else
-        local defect = max(0.4, min(1.55, (STONE_DEFECT[stone] or 1.0) * (1.10 - z * 0.20) * defectMul))
-        local p0 = max(0.08, min(0.55, 0.22 / defect))
+        local defect = max(0.45, min(1.65, (STONE_DEFECT[stone] or 1.0) * (1.12 - z * 0.18) * defectMul))
+        local p0 = max(0.06, min(0.45, 0.19 / defect))
         local rem = 1.0 - p0
-        local p1 = rem * max(0.34, min(0.62, 0.51 / (0.85 + 0.15 * defect)))
+        local p1 = rem * max(0.30, min(0.56, 0.45 / (0.85 + 0.15 * defect)))
         local p2 = rem * 0.36
         local rc = r()
         local nCracks = (rc < p0 and 0) or (rc < p0 + p1 and 1) or (rc < p0 + p1 + p2 and 2) or 3
@@ -777,50 +884,58 @@ function M.MakeJadeRough(seed, force)
                     break
                 end
             end
-            local isMajor = (i == 1)
+            local dh = (JadeField.Imul32(floor(seed or 1) + i * 97, 2246822519) ~ 0x9e3779b9) & 0xFFFFFFFF
+            local isMajor = (i == 1) or (i == 2 and (originId == "huika" or nCracks >= 3) and ((dh & 0xFFFF) / 65535.0) < 0.28)
+            local deepP = isMajor and ((rind == "wusha" or originId == "huika") and 0.30 or 0.20) or 0.45
+            local deep = (((dh >> 16) & 0xFFFF) / 65535.0) < deepP
             local cd = isMajor and ((r() - 0.5) * 0.58) or ((r() < 0.5 and -1 or 1) * (0.18 + r() * 0.42))
-            local cr = isMajor and (0.78 + r() * 0.52) or (0.36 + r() * 0.30)
+            local cr = isMajor and (deep and (0.66 + r() * 0.32) or (0.78 + r() * 0.52)) or (0.36 + r() * 0.30)
             cracks[#cracks + 1] = {
                 n = { nx / L, ny / L, nz / L },
                 d = cd,
                 r = cr,
                 kind = isMajor and "major" or "minor",
+                deep = deep,
             }
         end
     end
     local crack = cracks[1]
-    local songhua
-    if force.songhua ~= nil then
-        songhua = (force.songhua == true)
-    else
-        songhua = (colorAmt > 0.45 and hue ~= "none") or (r() < 0.15)
-    end
-    local mang
-    if force.mang ~= nil then
-        mang = (force.mang == true)
-    else
-        mang = z > 0.55 and (r() < 0.75) or (r() < 0.2)
-    end
     local preWin = force.preWindows
     local form = force.form or ((type(preWin) == "table" and #preWin > 0) and "window" or "raw")
     local surfaceZhong = z
     if force.surfaceZhong ~= nil then
         surfaceZhong = max(0.08, min(0.95, tonumber(force.surfaceZhong) or z))
-    elseif stone == "jade" then
+    else
         local sh1 = (JadeField.Imul32(floor(seed or 1), 1597334677) ~ 0x6c8e9cf5) & 0xFFFFFFFF
         local sh2 = (JadeField.Imul32(floor(seed or 1) + 31, 3812015801) ~ 0x9e3779b9) & 0xFFFFFFFF
         local tri = (sh1 / 4294967295.0) + (sh2 / 4294967295.0) - 1.0
-        local bias = (orig and orig.shiftBias) or 0.0
-        local spread = (orig and orig.shiftSpread) or 0.14
-        local shift = max(-0.24, min(0.24, bias + tri * spread))
-        if math.abs(shift) < 0.04 then shift = 0.0 end
-        local loZ = orig and max(0.08, orig.zLo - 0.04) or 0.08
-        local hiZ = orig and min(0.95, orig.zBurst + 0.06) or 0.95
+        local shiftCfg = orig or tCfg
+        local bias = (shiftCfg and shiftCfg.shiftBias) or 0.0
+        local spread = (shiftCfg and shiftCfg.shiftSpread) or 0.14
+        local maxAbs = (stone == "jade") and 0.24 or 0.18
+        local minNeg = (stone == "jade") and -0.26 or -0.18
+        local shift = max(minNeg, min(maxAbs, bias + tri * spread))
+        if math.abs(shift) < 0.03 then shift = 0.0 end
+        local loZ = orig and max(0.08, orig.zLo - 0.04) or 0.06
+        local hiZ = orig and min(0.95, orig.zBurst + 0.08) or 0.95
         surfaceZhong = max(loZ, min(hiZ, z - shift))
+    end
+    local songhua
+    if force.songhua ~= nil then
+        songhua = (force.songhua == true)
+    else
+        songhua = (colorAmt > 0.46 and hue ~= "none") or (r() < 0.18)
+    end
+    local mang
+    if force.mang ~= nil then
+        mang = (force.mang == true)
+    else
+        mang = (surfaceZhong > 0.54) and (r() < 0.72) or (r() < 0.20)
     end
     local rough = {
         kind = "jade",
         stone = stone,
+        stoneTier = stoneTier,
         id = "j" .. toBase36(seed),
         seed = seed,
         originId = originId,
@@ -846,7 +961,7 @@ end
 
 function M.TorchReading(rough, lp)
     if not rough or not lp then
-        return { water = "光散水短", tone = "底色难辨", crack = "透光顺畅", hasCrack = false, isMajorCrack = false, inWindow = false }
+        return { water = "光散水短", tone = "底色难辨", crack = "透光顺畅", hasCrack = false, isMajorCrack = false, blocked = false, inWindow = false }
     end
     local inWin = false
     if type(rough.preWindows) == "table" then
@@ -869,10 +984,31 @@ function M.TorchReading(rough, lp)
         ~ JadeField.Imul32(hz, 83492791)
         ~ JadeField.Imul32(sd, 2654435761)) & 0xFFFFFFFF
     h = (h ~ (h >> 13)) & 0xFFFFFFFF
-    local noise = ((h & 0xFFFF) / 32767.5) - 1.0
     local orig = rough.originId and M.ORIGINS[rough.originId] or nil
-    local amp = inWin and 0.0 or ((orig and orig.rindNoise) or (rough.rind == "wusha" and 0.08 or 0.055))
-    local zObs = max(0.0, min(1.0, M.SurfaceZhong(rough) + noise * amp))
+    local tCfg = (rough.stone ~= "jade") and M.NonJadeTierDef(rough.stone, rough.stoneTier) or nil
+    if not inWin then
+        local h2 = (JadeField.Imul32(h, 2246822519) ~ 0x85ebca6b) & 0xFFFFFFFF
+        local blindRoll = ((h2 >> 8) & 0xFFFF) / 65535.0
+        local darkRind = (rough.rind == "wusha" or rough.rind == "wuyapi" or rough.rind == "heipiqiao")
+        local blindP = (orig and orig.blindP) or (darkRind and 0.26 or nil) or (tCfg and tCfg.blindP) or 0.12
+        if blindRoll < blindP then
+            return {
+                water = "皮厚难透",
+                tone = "吃光难辨",
+                crack = "难辨深裂",
+                hasCrack = false,
+                isMajorCrack = false,
+                blocked = true,
+                inWindow = false,
+            }
+        end
+    end
+
+    local noise = ((h & 0xFFFF) / 32767.5) - 1.0
+    local darkRind = (rough.rind == "wusha" or rough.rind == "wuyapi" or rough.rind == "heipiqiao")
+    local amp = inWin and 0.0 or ((orig and orig.rindNoise) or (darkRind and 0.13 or 0.10))
+    local zBias = inWin and 0.0 or 0.035
+    local zObs = max(0.0, min(1.0, M.SurfaceZhong(rough) + zBias + noise * amp))
 
     local stone = rough.stone or "jade"
     local water
@@ -893,30 +1029,32 @@ function M.TorchReading(rough, lp)
     if rough.J then
         gr, cot = JadeField.JadeAt(lp.x or 0, lp.y or 0, lp.z or 0, rough.J)
     end
+    local noiseG = (((h >> 16) & 0xFFFF) / 32767.5) - 1.0
+    local grObs = inWin and gr or max(0.0, min(1.0, gr + 0.04 + noiseG * 0.12))
     local tone
     if stone == "jade" then
         local hue = rough.hue or "green"
         if hue == "green" then
-            if gr > 0.56 then tone = "浓绿聚光"
-            elseif gr > 0.24 then tone = "泛青绿气"
+            if grObs > 0.56 then tone = "浓绿聚光"
+            elseif grObs > 0.24 then tone = "泛青绿气"
             elseif (cot or 0) > 0.28 then tone = "白雾略厚"
             else tone = "底色偏淡" end
         elseif hue == "lavender" then
-            tone = gr > 0.24 and "透淡紫气" or "白雾微透"
+            tone = grObs > 0.24 and "透淡紫气" or "白雾微透"
         elseif hue == "yellow" then
             tone = "见黄雾气"
         elseif hue == "black" then
-            tone = gr > 0.35 and "透墨翠绿" or "黑底吃光"
+            tone = grObs > 0.35 and "透墨翠绿" or "黑底吃光"
         else
             tone = zObs >= 0.55 and "白冰清透" or "白雾偏干"
         end
     else
-        if gr > 0.46 then tone = "色气聚浓"
-        elseif gr > 0.20 then tone = "隐见本色"
+        if grObs > 0.46 then tone = "色气聚浓"
+        elseif grObs > 0.20 then tone = "隐见本色"
         else tone = "底灰偏暗" end
     end
 
-    local near, cr, ci = M.AnyCrackNear(rough, lp.x or 0, lp.y or 0, lp.z or 0, 0.34)
+    local near, cr, ci = M.AnyCrackNear(rough, lp.x or 0, lp.y or 0, lp.z or 0, inWin and 0.26 or 0.22, true)
     local isMaj = near and cr and cr.kind == "major" or false
     local crack = near and ((cr and cr.kind == "minor") and "隐见细裂影" or "断光大裂影") or "透光顺畅"
     return {
@@ -926,6 +1064,7 @@ function M.TorchReading(rough, lp)
         hasCrack = near == true,
         isMajorCrack = isMaj,
         crackIndex = near and ci or nil,
+        blocked = false,
         inWindow = inWin,
     }
 end

@@ -547,7 +547,7 @@ function M.MakeFloorRough(seed, floorNum, rareBonus, opts)
                 if minTier >= 2 then zMin = max(zMin, 0.80)
                 elseif minTier >= 1 then zMin = max(zMin, 0.62) end
                 local z = min(0.97, zMin + (1.0 - zMin) * (rng() ^ 1.45))
-                rough = JadeData.MakeJadeRough(seed, { stone = stone, zhong = z })
+                rough = JadeData.MakeJadeRough(seed, { stone = stone, zhong = z, stoneTier = (depthTier == 1) and "entry" or "std" })
                 rough.originId = dId
                 rough.originName = (dId == "local_pit") and (DEPTH_SHORT[dTier] or dist.name) or dist.name
             end

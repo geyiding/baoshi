@@ -265,7 +265,7 @@ function M.EvalPick(rough, fieldB, kind, mat, fast)
         }
     end
     local st = JadeData.SampleStats(rough, pts)
-    local green = min(1.0, st.green * 0.55 + st.gmax * 0.45)
+    local green = min(1.0, st.green * 0.72 + st.gmax * 0.28)
     local cracked = crackCount > 0
     local j = Judge.JudgeJade({
         stone = rough.stone or "jade",
