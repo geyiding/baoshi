@@ -111,6 +111,7 @@ local function freshState()
         rawOres = {},
         dust = { gold = 0, silver = 0 },
         seenRefineryGuide = false,
+        seenAuctionGuide = false,
         ingots = { silver = 2, gold = 1, rose = 0, platinum = 0 },
         molds = { band_mold = true },
         showcasePieceId = nil,
@@ -369,6 +370,7 @@ local function normalizeState(d)
         silver = (type(d.dust) == "table" and math.max(0, math.min(99, math.floor(tonumber(d.dust.silver) or 0)))) or 0,
     }
     st.seenRefineryGuide = (d.seenRefineryGuide == true)
+    st.seenAuctionGuide = (d.seenAuctionGuide == true)
     if type(d.ingots) == "table" then
         st.ingots = {
             silver   = math.max(0, math.floor(tonumber(d.ingots.silver) or 0)),
@@ -601,6 +603,7 @@ local function packCloudData()
         rawOres = st.rawOres,
         dust = st.dust,
         seenRefineryGuide = st.seenRefineryGuide,
+        seenAuctionGuide = st.seenAuctionGuide,
         ingots = st.ingots,
         molds = st.molds,
         showcasePieceId = st.showcasePieceId,
@@ -771,6 +774,7 @@ function M.FetchCloud(cb)
                             rawOres = cProg and cProg.rawOres,
                             dust = cProg and cProg.dust,
                             seenRefineryGuide = cProg and cProg.seenRefineryGuide,
+                            seenAuctionGuide = cProg and cProg.seenAuctionGuide,
                             ingots = cProg and cProg.ingots,
                             molds = cProg and cProg.molds,
                             showcasePieceId = cProg and cProg.showcasePieceId,

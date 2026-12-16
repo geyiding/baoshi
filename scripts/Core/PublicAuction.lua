@@ -1,4 +1,4 @@
--- 原石公盘核心逻辑：每日 6 块真 3D 公盘原石（含开窗明料/暗皮捡漏/做局暗裂/异象原晶/标王巨料）与连续压灯电量管理
+-- 原石公盘核心逻辑：每日 6 块明码标价原石（摊位挑石、压灯鉴皮、直购后可选带回或公切）
 local Config = require("Config")
 local Store = require("Core/Store")
 local Economy = require("Core/Economy")
@@ -14,35 +14,21 @@ local M = {}
 
 local floor, max, min = math.floor, math.max, math.min
 
-M.RIVAL_PROFILES = {
-    { name = "南市玉器行", short = "南市", trait = "迷恋松花" },
-    { name = "城东藏家", short = "城东", trait = "稳盯异象" },
-    { name = "沈氏婚庆", short = "沈氏", trait = "热场跟风" },
-    { name = "茶馆古玩客", short = "茶馆", trait = "只捡冷门" },
-}
-
-local RIVAL_BY_NAME = {}
-local RIVAL_DEALERS = {}
-for _, prof in ipairs(M.RIVAL_PROFILES) do
-    RIVAL_BY_NAME[prof.name] = prof
-    RIVAL_DEALERS[#RIVAL_DEALERS + 1] = prof.name
-end
-
-local function buildLotFromRough(idx, title, originName, buzz, rough, reserve, archetype, opts)
-    opts = opts or {}
+local function buildLotFromRough(idx, title, originName, buzz, rough, price, archetype)
     rough.originName = originName
     Pack.InitRoughShape(rough)
+    local p = max(1000, Config.RoundPrice(price))
     return {
         idx = idx,
         title = title,
         originName = originName,
-        buzz = buzz or "场内竞标",
+        buzz = buzz or "场口好料",
         archetype = archetype,
-        reserve = max(1000, Config.RoundPrice(reserve)),
-        coInvest = opts.coInvest == true,
-        partner = opts.partner,
+        price = p,
+        reserve = p,
         sold = false,
         wonByPlayer = false,
+        disposed = false,
         rough = rough,
     }
 end
@@ -50,7 +36,7 @@ end
 function M.EnsureSession(day)
     day = day or (Store.state and Store.state.day) or 1
     local cur = Store.state.pubAuction
-    if type(cur) == "table" and cur.version == 7 and cur.day == day and type(cur.lots) == "table" and #cur.lots >= 6 and cur.lampSecLeft ~= nil then
+    if type(cur) == "table" and cur.version == 8 and cur.day == day and type(cur.lots) == "table" and #cur.lots >= 6 and cur.lampSecLeft ~= nil then
         return cur
     end
 
@@ -77,7 +63,7 @@ function M.EnsureSession(day)
     local res1 = max(1800, Config.RoundPrice((r1.ask or 4000) * (0.90 + rng() * 0.18)))
     lots[1] = buildLotFromRough(1, o1.name .. "明窗料", o1.name, "稳健明窗", r1, res1, "windowed")
 
-    -- #2/#3 之一：场内冷门全皮料（平庸/小涨/12%真捡漏三档混合，底价严格按皮壳不剧透）
+    -- #2/#3 之一：场内冷门全皮料（平庸/小涨/12%真捡漏三档混合，定价严格按皮壳不剧透）
     local slIds = { "nanqi", "huika", "mowanji" }
     local slId = slIds[floor(rng() * #slIds) + 1]
     local slOrig = JadeData.OriginDef(slId) or JadeData.ORIGINS.mowanji
@@ -107,9 +93,9 @@ function M.EnsureSession(day)
     rSl.shapeId = "s2x2"
     JadeData.RepriceRough(rSl)
     local resSl = max(4500, Config.RoundPrice((rSl.ask or 8000) * (0.85 + rng() * 0.20)))
-    local lotSleeper = buildLotFromRough(2, slOrig.name .. "暗皮", slOrig.name, "场内冷门", rSl, resSl, "sleeper")
+    local lotSleeper = buildLotFromRough(2, slOrig.name .. "暗皮", slOrig.name, "低调暗皮", rSl, resSl, "sleeper")
 
-    -- #2/#3 之一：众人哄抬表现料（65%外强暗裂做局 / 35%真好料）
+    -- #2/#3 之一：外显表现料（65%外强暗裂做局 / 35%真好料）
     local cueIds = { "huika", "muna", "mowanji" }
     local cueId = cueIds[floor(rng() * #cueIds) + 1]
     local cueOrig = JadeData.OriginDef(cueId) or JadeData.ORIGINS.huika
@@ -136,7 +122,7 @@ function M.EnsureSession(day)
     JadeData.RepriceRough(rCu)
     local rindName = (JadeData.RINDS[rCu.rind] and JadeData.RINDS[rCu.rind].name) or "黄沙皮"
     local resCu = max(12000, Config.RoundPrice((rCu.ask or 16000) * (1.10 + rng() * 0.22)))
-    local lotCue = buildLotFromRough(3, "满花" .. rindName .. "料", cueOrig.name, "众人哄抬", rCu, resCu, isTrap and "trap" or "hype")
+    local lotCue = buildLotFromRough(3, "满花" .. rindName .. "料", cueOrig.name, "皮面显花", rCu, resCu, isTrap and "trap" or "hype")
 
     if rng() < 0.5 then
         lots[2], lots[3] = lotCue, lotSleeper
@@ -168,7 +154,7 @@ function M.EnsureSession(day)
     local dObj = MineData.GetDistrict(gemDist)
     local spName = Species.SPECIES[spk] and Species.SPECIES[spk].name or "名贵"
     local res4 = (gemDist == "kimberlite") and (65000 + rng() * 55000) or ((gemDist == "muzo") and (28000 + rng() * 24000) or (22000 + rng() * 20000))
-    lots[4] = buildLotFromRough(4, dObj.name .. spName, dObj.name, "原晶暗标", r4, res4, "gem_lot")
+    lots[4] = buildLotFromRough(4, dObj.name .. spName, dObj.name, "原晶毛料", r4, res4, "gem_lot")
 
     -- #5 特色名石（木那雪花 / 鸡血 / 和田或田黄开窗）
     local stonePick = rng()
@@ -203,9 +189,9 @@ function M.EnsureSession(day)
     r5.preWindows = { Boulder.PickBestWindow(r5, 0.22) }
     JadeData.RepriceRough(r5)
     local res5 = max(6000, Config.RoundPrice((r5.ask or 12000) * (0.95 + rng() * 0.18)))
-    lots[5] = buildLotFromRough(5, title5, origin5, "行家注目", r5, res5, "classic")
+    lots[5] = buildLotFromRough(5, title5, origin5, "精品明窗", r5, res5, "classic")
 
-    -- #6 标王巨料（大块头明窗高货竞标 + 可合股，保留 0~1 裂与变种博弈）
+    -- #6 标王巨料（大块头明窗高货，保留 0~1 裂与变种博弈）
     local grandGood = isGrand and (rng() < 0.62) or (rng() < 0.48)
     local o6Id = rng() < 0.55 and "mowanji" or "moxisha"
     local o6 = JadeData.OriginDef(o6Id) or JadeData.ORIGINS.mowanji
@@ -231,31 +217,28 @@ function M.EnsureSession(day)
     r6.shapeId = "s2x3"
     r6.preWindows = { Boulder.PickBestWindow(r6, 0.28) }
     JadeData.RepriceRough(r6)
-    local partner = RIVAL_DEALERS[floor(rng() * #RIVAL_DEALERS) + 1]
     local res6 = max(isGrand and 260000 or 110000, Config.RoundPrice((r6.ask or 120000) * (isGrand and 1.12 or 0.96)))
-    lots[6] = buildLotFromRough(6, isGrand and "七日标王巨料" or "压轴大巨料", o6.name, isGrand and "七日标王" or "焦点巨料", r6, res6, "grand", {
-        coInvest = true,
-        partner = partner,
-    })
+    lots[6] = buildLotFromRough(6, isGrand and "七日标王巨料" or "压轴大巨料", o6.name, isGrand and "七日镇摊" or "镇摊巨料", r6, res6, "grand")
 
-    local maxLampSec = 14.0 + Config.UpgradeLevel(Store.state, "headlamp") * 4.0
+    local wcCnt = (Store.state and Store.state.curios and min(2, max(0, floor(tonumber(Store.state.curios.water_crystal) or 0)))) or 0
+    local bonusSec = wcCnt * 3.0
+    local maxLampSec = 14.0 + Config.UpgradeLevel(Store.state, "headlamp") * 4.0 + bonusSec
     local perLotLamp = Config.HasAbility(Store.state, "headlamp")
     if perLotLamp then
+        local perSec = 6.0 + bonusSec
         for _, lot in ipairs(lots) do
-            lot.lampSecLeft = 6.0
+            lot.lampSecLeft = perSec
         end
-        maxLampSec = 6.0
+        maxLampSec = perSec
     end
-    local extraApp = (Store.state and Store.state.curios and min(2, max(0, floor(tonumber(Store.state.curios.water_crystal) or 0)))) or 0
+
     Store.state.pubAuction = {
-        version = 7,
+        version = 8,
         day = day,
         isGrand = isGrand,
         perLotLamp = perLotLamp,
         maxLampSec = maxLampSec,
         lampSecLeft = maxLampSec,
-        appraisalsLeft = 2 + extraApp,
-        lastSoldMul = 1.0,
         lots = lots,
     }
     Store.MarkDirty()
@@ -272,8 +255,9 @@ function M.GetLampLeft(lotIdx)
     if M.IsPerLotLamp(sess) then
         local lot = sess.lots and sess.lots[lotIdx or 1]
         if lot then
-            if lot.lampSecLeft == nil then lot.lampSecLeft = 6.0 end
-            return tonumber(lot.lampSecLeft) or 0, 6.0
+            local perMax = tonumber(sess.maxLampSec) or 6.0
+            if lot.lampSecLeft == nil then lot.lampSecLeft = perMax end
+            return tonumber(lot.lampSecLeft) or 0, perMax
         end
     end
     return tonumber(sess.lampSecLeft) or 0, tonumber(sess.maxLampSec) or 14.0
@@ -284,7 +268,8 @@ function M.DrainLamp(dt, lotIdx)
     if M.IsPerLotLamp(sess) then
         local lot = sess.lots and sess.lots[lotIdx or 1]
         if lot then
-            if lot.lampSecLeft == nil then lot.lampSecLeft = 6.0 end
+            local perMax = tonumber(sess.maxLampSec) or 6.0
+            if lot.lampSecLeft == nil then lot.lampSecLeft = perMax end
             local prev = tonumber(lot.lampSecLeft) or 0
             local nxt = max(0, prev - max(0, tonumber(dt) or 0))
             lot.lampSecLeft = nxt
@@ -303,298 +288,27 @@ function M.DrainLamp(dt, lotIdx)
     return nxt, nxt > 0.01
 end
 
-local function computeRivalMul(profName, lot, sess, rng)
-    local r = lot.rough or {}
-    local rmul
-    if profName == "茶馆古玩客" then
-        if lot.archetype == "sleeper" then
-            rmul = 1.08 + rng() * 0.20
-        else
-            rmul = 0.82 + rng() * 0.12
-        end
-        return max(0.78, min(1.68, rmul))
-    end
-
-    if profName == "城东藏家" then
-        rmul = 0.98 + (rng() - 0.5) * 0.14
-        if lot.archetype == "gem_lot" or ((r.phenom ~= nil or r.rare ~= nil) and r.form and r.form ~= "raw") then
-            rmul = rmul + 0.20
-        end
-        return max(0.78, min(1.68, rmul))
-    end
-
-    if lot.archetype == "trap" or lot.archetype == "hype" then
-        rmul = 1.06 + rng() * 0.22
-    elseif lot.archetype == "sleeper" then
-        rmul = 0.86 + rng() * 0.18
-    elseif lot.archetype == "grand" then
-        rmul = 1.04 + rng() * 0.28
-    else
-        rmul = 0.92 + rng() * 0.24
-    end
-
-    if profName == "南市玉器行" then
-        if r.songhua then rmul = rmul + 0.15 end
-        if lot.archetype == "trap" or lot.archetype == "hype" then rmul = max(rmul, 1.26 + rng() * 0.20) end
-    elseif profName == "沈氏婚庆" then
-        if (sess.lastSoldMul or 1.0) >= 1.20 then
-            rmul = rmul + 0.16
-        else
-            rmul = rmul - 0.04
-        end
-    end
-    return max(0.78, min(1.68, rmul))
-end
-
-function M.AppraiseCost(lot)
-    local res = (lot and lot.reserve) or 10000
-    return max(500, min(5000, Config.RoundPrice(res * 0.05)))
-end
-
-function M.Appraise(lotIdx)
+function M.BuyLot(lotIdx)
     local sess = M.EnsureSession()
     local lot = sess.lots and sess.lots[lotIdx]
-    if not lot then return false, "标的无效" end
-    if lot.sold then return false, "该标已落槌" end
-    if (sess.appraisalsLeft or 0) <= 0 then return false, "本场掌眼次数已用完" end
-
-    lot.appraisals = lot.appraisals or {}
-    local seen = {}
-    for _, a in ipairs(lot.appraisals) do seen[a.cat] = true end
-
-    local r = lot.rough or {}
-    local clues = {}
-    if not seen.crack then
-        local crCnt = (r.kind == "jade") and #JadeData.CracksOf(r) or (r.crackInside and 1 or 0)
-        local crackTxt = (crCnt >= 2) and "掌眼·内藏多道暗裂"
-            or (crCnt == 1 and "掌眼·隐见断纹暗裂" or "掌眼·皮肉完整未见大裂")
-        clues[#clues + 1] = {
-            cat = "crack",
-            text = crackTxt,
-        }
+    if not lot or not lot.rough then return false, "原石无效" end
+    if lot.sold then return false, "该原石已购入" end
+    local price = max(100, floor(tonumber(lot.price or lot.reserve) or 1000))
+    if (Store.state.money or 0) < price then
+        return false, string.format("金币不足（需 %s 金）", Config.FmtMoney(price))
     end
-    if not seen.zhong then
-        local txt
-        if r.kind == "jade" then
-            local z = JadeData.SurfaceZhong(r)
-            txt = z >= 0.80 and "掌眼·表层高冰极清透" or (z >= 0.60 and "掌眼·表层糯冰水头润" or "掌眼·表层肉粗棉多")
-        else
-            local cl = r.clarity or 0.2
-            txt = cl <= 0.12 and "掌眼·晶核极净透亮" or (cl <= 0.25 and "掌眼·偶见微絮可雕" or "掌眼·棉絮偏重")
-        end
-        clues[#clues + 1] = { cat = "zhong", text = txt }
-    end
-    if not seen.color then
-        local txt
-        if r.kind == "jade" then
-            local ca = r.colorAmt or 0.4
-            txt = ca >= 0.70 and "掌眼·浓正聚色带翠" or (ca >= 0.45 and "掌眼·中等飘色尚匀" or "掌眼·色淡偏浅")
-        else
-            local sat = r.sat or 0.7
-            txt = sat >= 0.90 and "掌眼·浓艳火彩极强" or (sat >= 0.70 and "掌眼·色泽纯正" or "掌眼·色调微淡")
-        end
-        clues[#clues + 1] = { cat = "color", text = txt }
-    end
-
-    if #clues == 0 then return false, "此标已看透，无需再掌眼" end
-
-    local cost = M.AppraiseCost(lot)
-    local okPay, err = Economy.SpendMoney(cost, "公盘掌眼：" .. (lot.title or ""))
-    if not okPay then return false, err end
-
-    local rng = Judge.Rng(((sess.day or 1) * 353 + lotIdx * 71 + #lot.appraisals * 19) & 0xFFFFFFFF)
-    local pick = clues[floor(rng() * #clues) + 1]
-    lot.appraisals[#lot.appraisals + 1] = pick
-    sess.appraisalsLeft = max(0, (sess.appraisalsLeft or 0) - 1)
+    local okPay, err = Economy.SpendMoney(price, "原石公盘：" .. (lot.title or ""))
+    if not okPay then return false, err or "金币不足" end
+    lot.sold = true
+    lot.wonByPlayer = true
+    lot.disposed = false
+    lot.rough.costPaid = price
+    lot.rough.originName = lot.originName
+    lot.rough.partner = nil
+    lot.rough.fromAuction = true
     Store.MarkDirty()
     Store.Flush()
-    return true, {
-        cat = pick.cat,
-        text = pick.text,
-        cost = cost,
-        left = sess.appraisalsLeft,
-    }
-end
-
-function M.SubmitBid(lotIdx, tierIdx, useCoInvest)
-    local sess = M.EnsureSession()
-    local lot = sess.lots and sess.lots[lotIdx]
-    if not lot then return false, "标的无效" end
-    if lot.sold then return false, "该标已落槌" end
-    if lot.round1Done then return false, "首轮已毕，请决胜次轮" end
-
-    local tierMults = { 1.0, 1.20, 1.45 }
-    local mult = tierMults[tierIdx or 1] or 1.0
-    local playerBid = max(500, Config.RoundPrice((lot.reserve or 10000) * mult))
-    local isPartner = (useCoInvest == true and lot.coInvest == true)
-    local playerPay = isPartner and max(250, Config.RoundPrice(playerBid * 0.5)) or playerBid
-
-    if (Store.state.money or 0) < playerPay then
-        return false, string.format("金币不足（需 %s 金）", Config.FmtMoney(playerPay))
-    end
-
-    local rng = Judge.Rng(((sess.day or 1) * 439 + lotIdx * 113 + (lot.rough.seed or 7)) & 0xFFFFFFFF)
-    local order = { 1, 2, 3, 4 }
-    for i = 4, 2, -1 do
-        local j = floor(rng() * i) + 1
-        order[i], order[j] = order[j], order[i]
-    end
-    local picked = {}
-    for _, idx in ipairs(order) do
-        local name = RIVAL_DEALERS[idx]
-        if not (isPartner and name == lot.partner) then
-            picked[#picked + 1] = name
-            if #picked >= 3 then break end
-        end
-    end
-    local rivals = {}
-    local maxRival = 0
-    local topEntry = nil
-    local beaters = 0
-    for i, name in ipairs(picked) do
-        local prof = RIVAL_BY_NAME[name] or { name = name, short = name, trait = "同行" }
-        local rmul = computeRivalMul(name, lot, sess, rng)
-        local rbid = Config.RoundPrice((lot.reserve or 10000) * rmul)
-        local entry = { who = prof.name, short = prof.short, trait = prof.trait, bid = rbid }
-        rivals[i] = entry
-        if rbid > maxRival then
-            maxRival = rbid
-            topEntry = entry
-        end
-        if rbid > playerBid then
-            beaters = beaters + 1
-        end
-    end
-
-    -- A4：标王（grand）改为两轮：首轮明标前两名进次轮暗标
-    if lot.archetype == "grand" then
-        if beaters >= 2 then
-            lot.sold = true
-            sess.lastSoldMul = maxRival / max(1, lot.reserve or 1000)
-            Store.MarkDirty()
-            return true, {
-                won = false,
-                round = 1,
-                eliminated = true,
-                playerBid = playerBid,
-                topRival = maxRival,
-                rivals = rivals,
-                lot = lot,
-            }
-        end
-        lot.round1Done = true
-        lot.round1 = {
-            playerBid = playerBid,
-            isPartner = isPartner,
-            finalist = topEntry,
-            floorBid = max(playerBid, maxRival),
-            rivals = rivals,
-        }
-        Store.MarkDirty()
-        return true, {
-            won = false,
-            round = 1,
-            advanced = true,
-            playerBid = playerBid,
-            finalist = topEntry,
-            floorBid = lot.round1.floorBid,
-            rivals = rivals,
-            lot = lot,
-        }
-    end
-
-    lot.sold = true
-    local won = playerBid >= maxRival
-    sess.lastSoldMul = max(playerBid, maxRival) / max(1, lot.reserve or 1000)
-    if won then
-        lot.wonByPlayer = true
-        Economy.SpendMoney(playerPay, "原石公盘：" .. (lot.title or ""))
-        lot.rough.costPaid = playerPay
-        lot.rough.originName = lot.originName
-        lot.rough.partner = isPartner and lot.partner or nil
-        lot.rough.fromAuction = true
-        Store.MarkDirty()
-        Store.Flush()
-        return true, {
-            won = true,
-            playerBid = playerBid,
-            playerPay = playerPay,
-            isPartner = isPartner,
-            partner = lot.partner,
-            rivals = rivals,
-            lot = lot,
-        }
-    end
-
-    Store.MarkDirty()
-    return true, {
-        won = false,
-        playerBid = playerBid,
-        topRival = maxRival,
-        rivals = rivals,
-        lot = lot,
-    }
-end
-
-function M.SubmitGrandFinal(lotIdx, extraTierIdx)
-    local sess = M.EnsureSession()
-    local lot = sess.lots and sess.lots[lotIdx]
-    if not lot or lot.archetype ~= "grand" or not lot.round1Done or lot.sold or not lot.round1 then
-        return false, "尚未进入标王次轮"
-    end
-
-    local r1 = lot.round1
-    local extraMults = { 1.10, 1.25, 1.40 }
-    local mult = extraMults[extraTierIdx or 1] or 1.10
-    local playerBid = max(1000, Config.RoundPrice((r1.floorBid or lot.reserve or 40000) * mult))
-    local isPartner = (r1.isPartner == true)
-    local playerPay = isPartner and max(500, Config.RoundPrice(playerBid * 0.5)) or playerBid
-
-    if (Store.state.money or 0) < playerPay then
-        return false, string.format("金币不足（需 %s 金）", Config.FmtMoney(playerPay))
-    end
-
-    local fin = r1.finalist or { who = "南市玉器行", short = "南市", trait = "迷恋松花" }
-    local rng = Judge.Rng(((sess.day or 1) * 971 + lotIdx * 179 + (r1.floorBid or 40000)) & 0xFFFFFFFF)
-    local traitAdj = (fin.who == "南市玉器行" and lot.rough.songhua) and 0.08 or (fin.who == "茶馆古玩客" and -0.06 or 0.02)
-    local rivalFinal = Config.RoundPrice((r1.floorBid or 40000) * (1.06 + rng() * 0.28 + traitAdj))
-
-    lot.sold = true
-    local won = playerBid >= rivalFinal
-    sess.lastSoldMul = max(playerBid, rivalFinal) / max(1, lot.reserve or 1000)
-
-    local finalRivals = { { who = fin.who, short = fin.short, trait = fin.trait, bid = rivalFinal } }
-    if won then
-        lot.wonByPlayer = true
-        Economy.SpendMoney(playerPay, "公盘标王决胜：" .. (lot.title or ""))
-        lot.rough.costPaid = playerPay
-        lot.rough.originName = lot.originName
-        lot.rough.partner = isPartner and lot.partner or nil
-        lot.rough.fromAuction = true
-        Store.MarkDirty()
-        Store.Flush()
-        return true, {
-            won = true,
-            round = 2,
-            playerBid = playerBid,
-            playerPay = playerPay,
-            isPartner = isPartner,
-            partner = lot.partner,
-            topRival = rivalFinal,
-            rivals = finalRivals,
-            lot = lot,
-        }
-    end
-
-    Store.MarkDirty()
-    return true, {
-        won = false,
-        round = 2,
-        playerBid = playerBid,
-        topRival = rivalFinal,
-        rivals = finalRivals,
-        lot = lot,
-    }
+    return true, { price = price, lot = lot }
 end
 
 function M.MarketItems()

@@ -28,9 +28,9 @@ local STALLS = {
     {
         id = "auction",
         title = "原石公盘",
-        sub = "暗标鉴石 · 场口好料",
-        icon = "Textures/Rough/jade_2x2.png",
-        badge = function() return Economy.IsAuctionDay() and "热拍" or nil end,
+        sub = "明码相石 · 压灯挑选",
+        icon = "Textures/Rough/stall_grand_king.png",
+        badge = function() return ((Store.state.day or 1) % 7) == 0 and "标王" or nil end,
         onOpen = function() App.Goto("public_auction", {}) end,
     },
     {

@@ -327,7 +327,7 @@ M.EXTRA_FINDS = {
     { id = "filigree_crown", cat = "accessory", name = "掐丝金花托", effectShort = "高定花丝工艺托架料",   glow = { 0.98, 0.76, 0.38 } },
     { id = "meteor_clasp",   cat = "accessory", name = "天铁星纹扣", effectShort = "高定吊坠/手链珍稀扣件", glow = { 0.70, 0.84, 0.98 } },
     { id = "amber_fossil",   cat = "curio",     name = "远古虫珀",   effectShort = "镇店光环·成件售价+5%", glow = { 0.96, 0.64, 0.16 } },
-    { id = "water_crystal",  cat = "curio",     name = "水胆晶簇",   effectShort = "公盘每场额外掌眼+1次", glow = { 0.52, 0.90, 0.98 } },
+    { id = "water_crystal",  cat = "curio",     name = "水胆晶簇",   effectShort = "公盘压灯续航+3秒", glow = { 0.52, 0.90, 0.98 } },
 }
 
 local EXTRA_BY_ID = {}

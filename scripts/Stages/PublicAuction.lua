@@ -1,4 +1,4 @@
--- 原石公盘大厅（真 3D 物理鉴石台）：360°手转审皮 + 贴皮实时压灯（吃光水头/隔裂阻光/宝石透视）+ 暗标合股竞拍
+-- 原石公盘大厅（实景摊位选石 -> 真 3D 打灯挑选 -> 明码付款后带回/公切）
 local UI = require("urhox-libs/UI")
 local Theme = require("Gui/Theme")
 local Draw = require("Gui/Draw")
@@ -15,6 +15,7 @@ local CutHelper = require("Jade/CutHelper")
 local Rough = require("Gem/Rough")
 local Species = require("Data/Species")
 local Bench = require("Stages/Bench")
+local PublicCut = require("Stages/PublicCut")
 local Audio = require("Core/Audio")
 local Gfx = require("Core/Gfx")
 local App = require("App")
@@ -22,25 +23,56 @@ local App = require("App")
 local M = {}
 local C = Theme.C
 
-local floor, ceil, max, min = math.floor, math.ceil, math.max, math.min
+local floor, ceil, max, min, abs, sin = math.floor, math.ceil, math.max, math.min, math.abs, math.sin
 
-local TIER_LABELS = { "底价", "+20%", "+45%" }
-local GRAND_R2_LABELS = { "+10%", "+25%", "+40%" }
+local STALL_BG_TEX = "Textures/Scenes/auction_stall_bg.png"
+local INSPECT_BG_TEX = "Textures/Scenes/public_auction_bg.png"
+
+-- 按 auction_stall_bg.png (756x1344) 标定的 6 块原石摆放锚点（后排木座 #6 -> 中排左右 #1/#5 -> 前排 #2/#3/#4）
+local STALL_SLOTS = {
+    [1] = { u = 0.265, v = 0.594, bw = 0.215, bh = 0.112 },
+    [2] = { u = 0.225, v = 0.748, bw = 0.225, bh = 0.116 },
+    [3] = { u = 0.500, v = 0.750, bw = 0.230, bh = 0.118 },
+    [4] = { u = 0.775, v = 0.748, bw = 0.225, bh = 0.116 },
+    [5] = { u = 0.735, v = 0.594, bw = 0.215, bh = 0.112 },
+    [6] = { u = 0.500, v = 0.514, bw = 0.295, bh = 0.140, hero = true },
+}
+local STALL_DRAW_ORDER = { 6, 1, 5, 2, 3, 4 }
+
+local DARK_RINDS = { heiwusha = true, baishipi = true, mo = true, hui = true }
+
+local STALL_SPRITES = {
+    grand    = "Textures/Rough/stall_grand_king.png",
+    gem_lot  = "Textures/Rough/stall_gem_matrix.png",
+    windowed = "Textures/Rough/stall_win_yellow.png",
+    classic  = "Textures/Rough/stall_win_pale.png",
+    rawBlack = "Textures/Rough/stall_raw_black.png",
+    rawRus   = "Textures/Rough/stall_raw_russet.png",
+}
 
 ---@type table|nil
 local S = nil
 ---@type table|nil
-local page, lotMetaLbl, originNoteLbl, tierRow, rotToolBtn, torchToolBtn, appraiseBtn, coInvestBtn, bidBtn, resMask
+local page, topbar, topRightBar, dayBtn, helpBtn, toolRow, dockPanel
 ---@type table|nil
-local resTitleLbl, resSubLbl, resCutBtn, resKeepBtn, resCloseBtn
----@type table<integer, table>
-local tierBtns, resRivalLbls = {}, {}
+local lotMetaLbl, originNoteLbl, rotToolBtn, torchToolBtn, altActionBtn, mainActionBtn
+---@type table|nil
+local resMask, resTitleLbl, resSubLbl, resCutBtn, resKeepBtn
+---@type table|nil
+local guideMask
 
 local refreshUI
 local loadLot3D
+local openBuyResultModal
+local enterStallView
+local enterInspectView
 
 local function isMarketMode()
     return S and S.mode == "market"
+end
+
+local function isStallView()
+    return S and S.mode == "auction" and S.view == "stall"
 end
 
 local function currentItems(sess)
@@ -56,30 +88,85 @@ end
 
 local function getLampInfo()
     if isMarketMode() then return PublicAuction.GetMarketLamp() end
-    return PublicAuction.GetLampLeft(S.lotIdx)
+    return PublicAuction.GetLampLeft(S and S.lotIdx or 1)
 end
 
 local function drainLamp(dt)
     if isMarketMode() then return PublicAuction.DrainMarketLamp(dt) end
-    return PublicAuction.DrainLamp(dt, S.lotIdx)
+    return PublicAuction.DrainLamp(dt, S and S.lotIdx or 1)
 end
 
-local function computeBidAmounts(lot)
-    local isR2 = (lot and lot.round1Done and not lot.sold and lot.round1) and true or false
-    if isR2 then
-        local extraMults = { 1.10, 1.25, 1.40 }
-        local mult = extraMults[(S and S.tierIdx) or 1] or 1.10
-        local bid = max(100, Config.RoundPrice((lot.round1.floorBid or lot.reserve or 4000) * mult))
-        local isCo = (lot.round1.isPartner == true)
-        local pay = isCo and max(50, Config.RoundPrice(bid * 0.5)) or bid
-        return bid, pay, isCo, true
+local function lotPrice(lot)
+    if not lot then return 0 end
+    if lot.rough and lot.isMarket then
+        return floor(lot.rough.ask or lot.reserve or 0)
     end
-    local tierMults = { 1.0, 1.20, 1.45 }
-    local mult = tierMults[(S and S.tierIdx) or 1] or 1.0
-    local bid = max(100, Config.RoundPrice((lot.reserve or 1000) * mult))
-    local isCo = (S and S.useCoInvest and lot.coInvest) and true or false
-    local pay = isCo and max(50, Config.RoundPrice(bid * 0.5)) or bid
-    return bid, pay, isCo, false
+    return floor(lot.price or lot.reserve or 0)
+end
+
+local function resolveStallSprites(lots)
+    local map = {}
+    local rawChoice = {}
+    for i = 1, 6 do
+        local lot = lots and lots[i]
+        local arch = lot and lot.archetype
+        if arch == "grand" or i == 6 then
+            map[i] = STALL_SPRITES.grand
+        elseif arch == "gem_lot" or (lot and lot.rough and lot.rough.kind ~= "jade") then
+            map[i] = STALL_SPRITES.gem_lot
+        elseif arch == "windowed" then
+            map[i] = STALL_SPRITES.windowed
+        elseif arch == "classic" then
+            map[i] = STALL_SPRITES.classic
+        else
+            local rind = lot and lot.rough and lot.rough.rind
+            local pick = DARK_RINDS[rind] and STALL_SPRITES.rawBlack or STALL_SPRITES.rawRus
+            rawChoice[#rawChoice + 1] = i
+            map[i] = pick
+        end
+    end
+    if #rawChoice == 2 then
+        local a, b = rawChoice[1], rawChoice[2]
+        if map[a] == map[b] then
+            map[b] = (map[a] == STALL_SPRITES.rawBlack) and STALL_SPRITES.rawRus or STALL_SPRITES.rawBlack
+        end
+    end
+    -- 兜底防重：确保 6 格互不相同
+    local used = {}
+    local fallback = {
+        STALL_SPRITES.windowed,
+        STALL_SPRITES.rawBlack,
+        STALL_SPRITES.rawRus,
+        STALL_SPRITES.gem_lot,
+        STALL_SPRITES.classic,
+        STALL_SPRITES.grand,
+    }
+    for i = 1, 6 do
+        local s = map[i]
+        if not s or used[s] then
+            for _, cand in ipairs(fallback) do
+                if not used[cand] then s = cand; break end
+            end
+        end
+        map[i] = s or STALL_SPRITES.windowed
+        used[map[i]] = true
+    end
+    return map
+end
+
+local function stallSpriteForLot(lot, idx)
+    if S and S.stallSprites and idx and S.stallSprites[idx] then
+        return S.stallSprites[idx]
+    end
+    if lot then
+        if lot.archetype == "grand" or idx == 6 then return STALL_SPRITES.grand end
+        if lot.archetype == "gem_lot" or (lot.rough and lot.rough.kind ~= "jade") then return STALL_SPRITES.gem_lot end
+        if lot.archetype == "windowed" then return STALL_SPRITES.windowed end
+        if lot.archetype == "classic" then return STALL_SPRITES.classic end
+        if DARK_RINDS[lot.rough and lot.rough.rind] then return STALL_SPRITES.rawBlack end
+        return STALL_SPRITES.rawRus
+    end
+    return STALL_SPRITES.windowed
 end
 
 local function setTorch(on, lp, sx, sy)
@@ -94,6 +181,9 @@ local function setTorch(on, lp, sx, sy)
             S.field:SetMaterial(S.rockMat.opaque)
             S.gem:SetGlow(0, 0, 0)
         end
+        if S.backdrop then
+            PublicCut.SetBackdropDim(S.backdrop, 0.56)
+        end
         if Gfx.keyLight then Gfx.keyLight.brightness = 1.65 end
         if Gfx.rimLight then Gfx.rimLight.brightness = 0.90 end
         return
@@ -102,6 +192,9 @@ local function setTorch(on, lp, sx, sy)
     S.torching = true
     if sx and sy then
         S.torchScreen = { x = sx, y = sy }
+    end
+    if S.backdrop then
+        PublicCut.SetBackdropDim(S.backdrop, 0.14)
     end
     if S.boulderMat and lp then
         S.boulderMat:SetShaderParameter("u_torch", Variant(Vector4(lp.x, lp.y, lp.z, 1.0)))
@@ -188,6 +281,28 @@ local function refreshTorchBtnLabel()
     torchToolBtn:SetDisabled((left or 0) <= 0.01)
 end
 
+openBuyResultModal = function(lot, paidPrice)
+    if not S or not resMask or not lot then return end
+    setTorch(false)
+    local price = floor(paidPrice or lotPrice(lot))
+    S.pendingPurchase = { lot = lot, price = price }
+    resTitleLbl:SetText("购石成功")
+    resSubLbl:SetText(string.format("%s · 实付 %s金", lot.title or "原石", Kit.FmtMoney(price)))
+    local isJade = (lot.rough and lot.rough.kind == "jade")
+    resCutBtn:SetText(isJade and "当场公切" or "现场剥岩")
+    resCutBtn:SetVisible(true)
+    resKeepBtn:SetVisible(true)
+    resMask:SetVisible(true)
+end
+
+local function dismissGuide()
+    if Store.state then
+        Store.state.seenAuctionGuide = true
+        Store.MarkDirty()
+    end
+    if guideMask then guideMask:SetVisible(false) end
+end
+
 local function buyMarketStone(goCut)
     if not S or not isMarketMode() then return end
     local lot = currentLot(PublicAuction.EnsureSession())
@@ -218,177 +333,155 @@ local function buyMarketStone(goCut)
     end
 end
 
-local function openResultModal(res)
-    if not S or not resMask then return end
-    setTorch(false)
-    S.lastResult = res
-    local lot = res.lot
-    if res.advanced then
-        local fin = res.finalist or {}
-        resTitleLbl:SetText("晋级次轮暗标")
-        resSubLbl:SetText(string.format("对阵 %s · 起步 %s金", fin.who or "同行", Kit.FmtMoney(res.floorBid or 0)))
-        resCutBtn:SetVisible(false)
-        resKeepBtn:SetVisible(false)
-        resCloseBtn:SetText("进入次轮决胜")
-        resCloseBtn:SetVisible(true)
-    elseif res.won then
-        resTitleLbl:SetText(res.isPartner and "合股中标" or "暗标中标")
-        local pTxt = res.isPartner
-            and string.format("出价 %s金 · 自付 %s金", Kit.FmtMoney(res.playerBid), Kit.FmtMoney(res.playerPay))
-            or string.format("成交 %s金 · %s", Kit.FmtMoney(res.playerPay), lot.originName)
-        resSubLbl:SetText(pTxt)
-        resCutBtn:SetVisible(true)
-        resKeepBtn:SetVisible(true)
-        resCloseBtn:SetVisible(false)
-    else
-        resTitleLbl:SetText(res.round == 1 and "首轮止步" or "惜败未中标")
-        resSubLbl:SetText(string.format("我方 %s金 · 最高 %s金", Kit.FmtMoney(res.playerBid), Kit.FmtMoney(res.topRival or 0)))
-        resCutBtn:SetVisible(false)
-        resKeepBtn:SetVisible(false)
-        resCloseBtn:SetText("继续看料")
-        resCloseBtn:SetVisible(true)
-    end
-
-    local rivals = res.rivals or {}
-    for i = 1, 3 do
-        local lbl = resRivalLbls[i]
-        local rv = rivals[i]
-        if lbl then
-            if rv then
-                local tagStr = rv.trait and ("(" .. rv.trait .. ")") or ""
-                lbl:SetText(string.format("%s%s · %s金", rv.who or "同行", tagStr, Kit.FmtMoney(rv.bid or 0)))
-                lbl:SetVisible(true)
-            else
-                lbl:SetVisible(false)
-            end
-        end
-    end
-    resMask:SetVisible(true)
-end
-
-local function submitCurrentBid()
-    if not S then return end
+local function buyCurrentLot()
+    if not S or isMarketMode() then return end
     local sess = PublicAuction.EnsureSession()
     local lot = currentLot(sess)
-    local ok, res
-    if lot and lot.round1Done and not lot.sold then
-        ok, res = PublicAuction.SubmitGrandFinal(S.lotIdx, S.tierIdx)
-    else
-        ok, res = PublicAuction.SubmitBid(S.lotIdx, S.tierIdx, S.useCoInvest)
-    end
-    if not ok then
-        Kit.ShowToast(type(res) == "string" and res or "竞价失败", true)
+    if not lot then return end
+    if lot.sold then
+        if not lot.disposed then
+            openBuyResultModal(lot, lot.price or lot.reserve)
+        else
+            Kit.ShowToast("该原石已购入", false)
+        end
         return
     end
-    if res.advanced then
-        Audio.Play("meet")
-    elseif res.won then
-        Audio.Play("stamp")
-        Audio.Play("coin")
-    else
-        Audio.Play("drop", 0.7)
+    local ok, res = PublicAuction.BuyLot(S.lotIdx)
+    if not ok then
+        Kit.ShowToast(type(res) == "string" and res or "购买失败", true)
+        return
     end
+    Audio.Play("stamp")
+    Audio.Play("coin")
     Kit.RefreshChrome()
     refreshUI()
-    openResultModal(res)
+    openBuyResultModal(res.lot, res.price)
+end
+
+enterStallView = function()
+    if not S then return end
+    setTorch(false)
+    clearLot3D()
+    S.view = "stall"
+    S.pressedLot = nil
+    S.tappedLot = nil
+    if S.backdrop and S.backdrop.node then
+        S.backdrop.node:SetDeepEnabled(false)
+    end
+    if S.shadowNode then
+        S.shadowNode:SetEnabled(false)
+    end
+    if S.root then
+        S.root:SetDeepEnabled(false)
+    end
+    Gfx.Set3DActive(false)
+    if topbar and topbar.backBtn then
+        topbar.backBtn:SetText("坊市")
+    end
+    refreshUI()
+end
+
+enterInspectView = function(idx, yawOverride, pitchOverride)
+    if not S then return end
+    S.view = "inspect"
+    S.pressedLot = nil
+    S.tappedLot = nil
+    S.tool = S.qaHoldTorch and "torch" or "rotate"
+    Gfx.Set3DActive(true)
+    if S.root then
+        S.root:SetDeepEnabled(true)
+    end
+    if S.backdrop and S.backdrop.node then
+        S.backdrop.node:SetDeepEnabled(true)
+        PublicCut.SyncBackdropPose(S.backdrop)
+        PublicCut.SetBackdropDim(S.backdrop, 0.56)
+    end
+    if S.shadowNode then
+        S.shadowNode:SetEnabled(true)
+    end
+    loadLot3D(idx or S.lotIdx or 1, yawOverride, pitchOverride)
+    if topbar and topbar.backBtn then
+        topbar.backBtn:SetText(isMarketMode() and "市场" or "回摊位")
+    end
+    refreshUI()
 end
 
 refreshUI = function()
     if not S or not page then return end
     local sess = PublicAuction.EnsureSession()
-    local lot = currentLot(sess)
-    if not lot then return end
-    if not lot.coInvest then S.useCoInvest = false end
+    local mkt = isMarketMode()
+    local stall = isStallView()
 
-    if rotToolBtn then
-        rotToolBtn:SetStyle({ borderColor = (S.tool == "rotate") and C.gold or C.line2 })
+    if topRightBar then
+        topRightBar:SetVisible(mkt or stall)
     end
-    if torchToolBtn then
-        torchToolBtn:SetStyle({ borderColor = (S.tool == "torch") and C.gold or C.line2 })
+    if helpBtn then
+        helpBtn:SetVisible(not mkt and stall)
     end
-    S._lastLampTxt = nil
-    refreshTorchBtnLabel()
+    if toolRow then
+        toolRow:SetVisible(not stall)
+    end
+    if dockPanel then
+        dockPanel:SetVisible(not stall)
+    end
 
-    if isMarketMode() then
-        local r = lot.rough
-        local cost = floor(r.ask or 0)
-        local orig = r.originId and JadeData.OriginDef(r.originId)
-        lotMetaLbl:SetText(cost <= 0 and (lot.title .. " · 免费领") or string.format("%s · %s金", lot.title, Kit.FmtMoney(cost)))
-        if tierRow then tierRow:SetVisible(false) end
-        if originNoteLbl then
-            originNoteLbl:SetVisible(true)
-            originNoteLbl:SetText((orig and orig.note) or "天然原石 · 压灯察色")
+    if topbar and topbar.backBtn then
+        if mkt then
+            topbar.backBtn:SetText("市场")
+        elseif stall then
+            topbar.backBtn:SetText("坊市")
+        else
+            topbar.backBtn:SetText("回摊位")
         end
-        if appraiseBtn then appraiseBtn:SetVisible(false) end
-        coInvestBtn:SetDisabled(lot.sold == true)
-        coInvestBtn:SetText(lot.sold and "已购入" or (cost <= 0 and "免费领料" or "收入仓库"))
-        coInvestBtn:SetStyle({ borderColor = C.line2 })
-        bidBtn:SetDisabled(lot.sold == true)
-        bidBtn:SetText(lot.sold and "已购入" or (cost <= 0 and "免费解石" or "购石解石"))
+    end
+
+    if stall then
         Kit.RefreshChrome()
         return
     end
 
-    if tierRow then tierRow:SetVisible(true) end
-    if originNoteLbl then originNoteLbl:SetVisible(false) end
-    if appraiseBtn then appraiseBtn:SetVisible(true) end
+    local lot = currentLot(sess)
+    if not lot then return end
 
-    local _, pay, isCo, isR2 = computeBidAmounts(lot)
-    local coNote = lot.coInvest and " · 可合股" or ""
+    if rotToolBtn then
+        rotToolBtn:SetActive(S.tool == "rotate", "gold")
+    end
+    if torchToolBtn then
+        torchToolBtn:SetActive(S.tool == "torch", "jade")
+    end
+    S._lastLampTxt = nil
+    refreshTorchBtnLabel()
+
+    if mkt then
+        local r = lot.rough
+        local cost = floor(r.ask or 0)
+        local orig = r.originId and JadeData.OriginDef(r.originId)
+        lotMetaLbl:SetText(cost <= 0 and (lot.title .. " · 免费领") or string.format("%s · %s金", lot.title, Kit.FmtMoney(cost)))
+        originNoteLbl:SetText((orig and orig.note) or "天然原石 · 压灯察色")
+        altActionBtn:SetDisabled(lot.sold == true)
+        altActionBtn:SetText(lot.sold and "已购入" or (cost <= 0 and "免费领料" or "收入仓库"))
+        mainActionBtn:SetDisabled(lot.sold == true)
+        mainActionBtn:SetText(lot.sold and "已购入" or (cost <= 0 and "免费解石" or "购石解石"))
+        Kit.RefreshChrome()
+        return
+    end
+
+    local price = lotPrice(lot)
     if lot.sold then
-        lotMetaLbl:SetText(string.format("%s · %s", lot.title, lot.wonByPlayer and "已拍得" or "已成交"))
-    elseif isR2 then
-        local fin = lot.round1 and lot.round1.finalist
-        lotMetaLbl:SetText(string.format("标王次轮 · 对阵%s · 实付 %s金", fin and (fin.short or fin.who) or "同行", Kit.FmtMoney(pay)))
+        lotMetaLbl:SetText(string.format("%s · %s", lot.title or "原石", lot.disposed and "已购入" or "待取料"))
+        originNoteLbl:SetText(lot.disposed and "该原石已完成入库或切石" or "已付款，请选带回家或当场公切")
+        altActionBtn:SetDisabled(false)
+        altActionBtn:SetText("换一块")
+        mainActionBtn:SetDisabled(false)
+        mainActionBtn:SetText(lot.disposed and "已购入" or "去取料")
     else
-        lotMetaLbl:SetText(string.format("%s · 实付 %s金%s", lot.title, Kit.FmtMoney(pay), coNote))
-    end
-
-    for i = 1, 3 do
-        local b = tierBtns[i]
-        if b then
-            b:SetText(isR2 and GRAND_R2_LABELS[i] or TIER_LABELS[i])
-            b:SetStyle({ borderColor = (S.tierIdx == i) and C.gold or C.line2 })
-            b:SetDisabled(lot.sold == true)
-        end
-    end
-
-    if appraiseBtn then
-        local appLeft = sess.appraisalsLeft or 0
-        local appCost = PublicAuction.AppraiseCost(lot)
-        local seenCnt = (lot.appraisals and #lot.appraisals) or 0
-        if seenCnt >= 3 then
-            appraiseBtn:SetText("已看透")
-            appraiseBtn:SetDisabled(true)
-        else
-            appraiseBtn:SetText(string.format("掌眼%s(%d)", Kit.FmtMoney(appCost), appLeft))
-            appraiseBtn:SetDisabled(lot.sold == true or appLeft <= 0 or (Store.state.money or 0) < appCost)
-        end
-    end
-
-    if isR2 then
-        coInvestBtn:SetDisabled(true)
-        coInvestBtn:SetText(isCo and "次轮合股" or "次轮独资")
-        coInvestBtn:SetStyle({ borderColor = isCo and C.gold or C.line2 })
-    elseif lot.coInvest then
-        coInvestBtn:SetDisabled(lot.sold == true)
-        coInvestBtn:SetText(isCo and "合股50%" or "独资暗标")
-        coInvestBtn:SetStyle({ borderColor = isCo and C.gold or C.line2 })
-    else
-        coInvestBtn:SetDisabled(true)
-        coInvestBtn:SetText("仅限独资")
-        coInvestBtn:SetStyle({ borderColor = C.line2 })
-    end
-
-    if lot.sold then
-        bidBtn:SetText(lot.wonByPlayer and "已中标" or "已落槌")
-        bidBtn:SetDisabled(true)
-    elseif isR2 then
-        bidBtn:SetText("暗标决胜")
-        bidBtn:SetDisabled((Store.state.money or 0) < pay)
-    else
-        bidBtn:SetText("投暗标")
-        bidBtn:SetDisabled((Store.state.money or 0) < pay)
+        lotMetaLbl:SetText(string.format("%s · %s金", lot.title or "原石", Kit.FmtMoney(price)))
+        originNoteLbl:SetText("未付款仅限压灯挑石，禁切禁擦")
+        altActionBtn:SetDisabled(false)
+        altActionBtn:SetText("换一块")
+        local canAfford = (Store.state.money or 0) >= price
+        mainActionBtn:SetDisabled(not canAfford)
+        mainActionBtn:SetText(canAfford and "付款购买" or "金币不足")
     end
     Kit.RefreshChrome()
 end
@@ -400,27 +493,315 @@ local function raycastStoneAt(x, y, w, h)
     return S.field:Raycast(ray, 24)
 end
 
+local function drawContactShadow(vg, cx, yBottom, rw)
+    if not nvgRadialGradient then return end
+    local rx1 = max(20, rw * 0.56)
+    local ry1 = max(7, rw * 0.16)
+    nvgSave(vg)
+    nvgTranslate(vg, cx + 5, yBottom + 2)
+    nvgScale(vg, rx1, ry1)
+    local p1 = nvgRadialGradient(vg, 0, 0, 0.10, 1.0, nvgRGBA(12, 16, 12, 128), nvgRGBA(12, 16, 12, 0))
+    nvgBeginPath(vg)
+    nvgCircle(vg, 0, 0, 1.0)
+    nvgFillPaint(vg, p1)
+    nvgFill(vg)
+    nvgRestore(vg)
+
+    local rx2 = max(14, rw * 0.42)
+    local ry2 = max(5, rw * 0.10)
+    nvgSave(vg)
+    nvgTranslate(vg, cx, yBottom + 1)
+    nvgScale(vg, rx2, ry2)
+    local p2 = nvgRadialGradient(vg, 0, 0, 0.15, 1.0, nvgRGBA(8, 12, 9, 192), nvgRGBA(8, 12, 9, 0))
+    nvgBeginPath(vg)
+    nvgCircle(vg, 0, 0, 1.0)
+    nvgFillPaint(vg, p2)
+    nvgFill(vg)
+    nvgRestore(vg)
+end
+
+local function drawStallView(vg, w, h, sess)
+    local ox, oy, dw, dh = Draw.ImageCover(vg, STALL_BG_TEX, 0, 0, w, h, 0.50, 1.0)
+
+    if nvgLinearGradient then
+        local topGrad = nvgLinearGradient(vg, 0, 0, 0, 114, nvgRGBA(8, 6, 5, 200), nvgRGBA(8, 6, 5, 0))
+        nvgBeginPath(vg)
+        nvgRect(vg, 0, 0, w, 114)
+        nvgFillPaint(vg, topGrad)
+        nvgFill(vg)
+    end
+
+    -- 顶部标题横条（右侧留出明日与?按钮位置）
+    local hdrX, hdrY, hdrW, hdrH = 12, 54, w - 24, 38
+    Draw.RoundRect(vg, hdrX + 2, hdrY + 3, hdrW - 4, hdrH - 2, 8, nvgRGBA(0, 0, 0, 105))
+    Draw.NineSlice(vg, "Textures/UI/card_jade_item.png", hdrX, hdrY, hdrW, hdrH, { dstX = 12, dstY = 10, srcX = 24, srcY = 24 }, 0.94)
+    local dayNum = sess.day or 1
+    local titleStr = sess.isGrand and string.format("原石公盘 · 第%d天（标王日）", dayNum) or string.format("原石公盘 · 第%d天", dayNum)
+    Draw.TextFit(vg, 24, hdrY + hdrH * 0.5, titleStr, hdrW - 126, 14, C.gold, "l", "m", "serif", "normal", 0.5)
+
+    local lots = sess.lots or {}
+    local hits = {}
+    local tagRecords = {}
+
+    for _, idx in ipairs(STALL_DRAW_ORDER) do
+        local lot = lots[idx]
+        local slot = STALL_SLOTS[idx]
+        if lot and slot then
+            local spr = stallSpriteForLot(lot, idx)
+            local _, iw, ih = Draw.GetImage(vg, spr)
+            local aspect = (iw and iw > 0 and ih and ih > 0) and (iw / ih) or 1.15
+            local boxW = dw * slot.bw
+            local boxH = dh * slot.bh
+            local rw, rh
+            if boxW / max(0.2, boxH) > aspect then
+                rh = boxH
+                rw = rh * aspect
+            else
+                rw = boxW
+                rh = rw / max(0.2, aspect)
+            end
+            local cx = ox + dw * slot.u
+            cx = max(rw * 0.5 + 10, min(w - rw * 0.5 - 10, cx))
+            local vBottom = oy + dh * slot.v
+            local cy = vBottom - rh * 0.45
+
+            -- 标王呼吸暖金光晕与按压高亮
+            if nvgRadialGradient and not lot.sold then
+                if slot.hero then
+                    local pulse = 0.5 + 0.5 * sin((S.pulseT or 0) * 2.4)
+                    local ga = floor(40 + 26 * pulse)
+                    local gr = max(rw, rh) * 0.68
+                    local gp = nvgRadialGradient(vg, cx, cy, 8, gr, nvgRGBA(232, 198, 126, ga), nvgRGBA(232, 198, 126, 0))
+                    nvgBeginPath(vg)
+                    nvgCircle(vg, cx, cy, gr)
+                    nvgFillPaint(vg, gp)
+                    nvgFill(vg)
+                end
+                if S.pressedLot == idx then
+                    local gr = max(rw, rh) * 0.66
+                    local gp = nvgRadialGradient(vg, cx, cy, 10, gr, nvgRGBA(246, 214, 138, 108), nvgRGBA(246, 214, 138, 0))
+                    nvgBeginPath(vg)
+                    nvgCircle(vg, cx, cy, gr)
+                    nvgFillPaint(vg, gp)
+                    nvgFill(vg)
+                end
+            end
+
+            drawContactShadow(vg, cx, vBottom, rw)
+
+            local alpha = lot.sold and 0.62 or 1.0
+            local tint = lot.sold and nvgRGBA(158, 162, 158, 162) or nvgRGBA(255, 248, 236, 255)
+            Draw.ImageBox(vg, spr, cx, cy, rw, rh, 0, alpha, tint)
+
+            if lot.sold then
+                Draw.Seal(vg, cx + rw * 0.25, cy - rh * 0.16, 24, lot.disposed and "售" or "取", 225)
+            end
+
+            local price = lotPrice(lot)
+            local tagW = (idx == 6) and 98 or 86
+            local tagH = 21
+            local tx = max(8, min(w - tagW - 8, floor(cx - tagW * 0.5)))
+            local ty = floor(vBottom + 3)
+            local txt, tCol
+            if lot.sold and lot.disposed then
+                txt = "已购入"
+                tCol = { 112, 98, 86, 255 }
+            elseif lot.sold then
+                txt = "待取料"
+                tCol = { 163, 38, 46, 255 }
+            elseif idx == 6 then
+                txt = "标王 " .. Kit.FmtMoney(price, "金")
+                tCol = { 142, 34, 34, 255 }
+            else
+                txt = string.format("#%d %s", idx, Kit.FmtMoney(price, "金"))
+                tCol = { 38, 26, 18, 255 }
+            end
+            Draw.RoundRect(vg, tx + 1, ty + 2, tagW - 2, tagH - 1, 5, nvgRGBA(0, 0, 0, 95))
+            Draw.NineSlice(vg, "Textures/UI/card_paper_ivory.png", tx, ty, tagW, tagH, { dstX = 6, dstY = 5, srcX = 24, srcY = 24 }, lot.sold and 0.72 or 0.98)
+            Draw.TextFit(vg, tx + tagW * 0.5, ty + tagH * 0.5, txt, tagW - 10, 10.5, tCol, "c", "m", "serif", "normal")
+
+            tagRecords[idx] = { x = tx, y = ty, w = tagW, h = tagH }
+            local hw = max(84, rw * 1.06)
+            local topY = cy - rh * 0.52
+            local botY = ty + tagH + 4
+            hits[#hits + 1] = {
+                idx = idx,
+                x = max(4, cx - hw * 0.5),
+                y = max(92, topY),
+                w = hw,
+                h = max(76, botY - max(92, topY)),
+            }
+        end
+    end
+    S.stallHits = hits
+    S.stallTags = tagRecords
+
+    -- 底部极简提示条
+    local hintW = min(w - 64, 224)
+    local hintH = 34
+    local hintX = floor((w - hintW) * 0.5)
+    local hintY = h - 48
+    Draw.RoundRect(vg, hintX + 2, hintY + 3, hintW - 4, hintH - 2, 8, nvgRGBA(0, 0, 0, 115))
+    Draw.NineSlice(vg, "Textures/UI/card_jade_item.png", hintX, hintY, hintW, hintH, { dstX = 12, dstY = 10, srcX = 24, srcY = 24 }, 0.94)
+    Draw.TextFit(vg, w * 0.5, hintY + hintH * 0.5, "点选原石 · 压灯挑选", hintW - 20, 12.5, C.gold, "c", "m", "serif", "normal", 0.5)
+end
+
+local function drawInspectView(vg, w, h, sess)
+    if nvgLinearGradient then
+        local topGrad = nvgLinearGradient(vg, 0, 0, 0, 168, nvgRGBA(10, 8, 7, 210), nvgRGBA(10, 8, 7, 0))
+        nvgBeginPath(vg)
+        nvgRect(vg, 0, 0, w, 168)
+        nvgFillPaint(vg, topGrad)
+        nvgFill(vg)
+    end
+
+    local mkt = isMarketMode()
+    local hdrTxt = mkt and "毛料早市 · 压灯相石" or string.format("原石相看 · #%d", S.lotIdx or 1)
+    Draw.TextFit(vg, 14, 71, hdrTxt, w - 104, 13.5, C.gold, "l", "m", "serif", "normal", 0.5)
+
+    local tagY = 98
+    if mkt then
+        local items = currentItems(sess)
+        local nTiles = #items
+        local stripY = 98
+        local gap = 10
+        local tileW, tileH = 62, 54
+        local startX = floor((w - (tileW * max(1, nTiles) + gap * max(0, nTiles - 1))) * 0.5)
+        local lotRects = {}
+        for i = 1, nTiles do
+            local lot = items[i]
+            local tx = startX + (i - 1) * (tileW + gap)
+            local ty = stripY
+            local isSel = (i == S.lotIdx)
+            lotRects[i] = { x = tx, y = ty, w = tileW, h = tileH, idx = i }
+
+            local tex = isSel and "Textures/UI/btn_ink_active.png" or "Textures/UI/card_jade_item.png"
+            local spec = isSel and { dstX = 12, dstY = 12, srcX = 40, srcY = 36 } or { dstX = 10, dstY = 10, srcX = 24, srcY = 24 }
+            Draw.NineSlice(vg, tex, tx, ty, tileW, tileH, spec, lot and lot.sold and 0.52 or 0.98)
+            if lot and lot.rough then
+                Draw.ImageBox(vg, Pack.RoughSprite(lot.rough), tx + tileW * 0.5, ty + tileH * 0.52, tileW * 0.76, tileH * 0.74, 0, lot.sold and 0.45 or 1.0)
+                Draw.Text(vg, tx + 5, ty + 9, "#" .. tostring(i), 9, isSel and C.gold or C.text2, "l", "m", "sans", "normal")
+                if lot.sold then
+                    Draw.Text(vg, tx + tileW * 0.5, ty + tileH - 9, "购", 9.5, C.jade, "c", "m", "serif", "normal")
+                end
+            end
+        end
+        S.lotRects = lotRects
+        tagY = stripY + tileH + 8
+    else
+        S.lotRects = {}
+    end
+
+    local lot = currentLot(sess)
+    if lot then
+        local tagX, tagW, tagH = 12, 152, 44
+        local fTxt = (lot.rough and lot.rough.kind == "jade")
+            and ((lot.originName or "老坑") .. " · " .. JadeData.FormLabel(lot.rough.form))
+            or (lot.originName or "老坑原石")
+        Draw.PaperCard(vg, tagX, tagY, tagW, tagH, 8)
+        Draw.TextFit(vg, tagX + 10, tagY + 15, fTxt, tagW - 18, 11.5, { 40, 26, 18, 255 }, "l", "m", "serif", "normal")
+        Draw.TextFit(vg, tagX + 10, tagY + 32, lot.buzz or "场口好料", tagW - 18, 10.5, { 116, 78, 42, 255 }, "l", "m", "serif", "normal")
+
+        if S.lastTorchRead and (S.torching or (S.lastTorchTimer or 0) > 0) then
+            local tr = S.lastTorchRead
+            local ay = tagY + tagH + 6
+            local cCol = tr.hasCrack and { 168, 38, 38, 255 }
+                or (tr.blocked and { 152, 104, 34, 255 } or { 38, 108, 68, 255 })
+            Draw.PaperCard(vg, tagX, ay, 192, 44, 8)
+            Draw.TextFit(vg, tagX + 10, ay + 14, string.format("压灯 · %s · %s", tr.water, tr.tone), 174, 10.5, { 40, 26, 18, 255 }, "l", "m", "serif", "normal")
+            Draw.TextFit(vg, tagX + 10, ay + 31, tr.crack or "透光顺畅", 174, 10.5, cCol, "l", "m", "serif", "normal")
+        end
+    end
+
+    if lot and lot.rough and lot.rough.kind == "jade" then
+        CutHelper.DrawCrackMarks(vg, lot.rough, S.lotNode or S.spin, w, h)
+    end
+    if S.torching and S.torchScreen then
+        local ts = S.torchScreen
+        nvgBeginPath(vg)
+        nvgCircle(vg, ts.x, ts.y, 14)
+        nvgStrokeColor(vg, nvgRGBA(255, 244, 198, 210))
+        nvgStrokeWidth(vg, 1.8)
+        nvgStroke(vg)
+        nvgBeginPath(vg)
+        nvgCircle(vg, ts.x, ts.y, 2.5)
+        nvgFillColor(vg, nvgRGBA(255, 250, 224, 240))
+        nvgFill(vg)
+    end
+
+    -- 手电电量细条（工具栏正上方）
+    local barW, barH = 224, 4
+    local barX = floor((w - barW) * 0.5)
+    local barY = h - 172
+    local lampLeft, lampMax = getLampInfo()
+    local ratio = max(0, min(1, (lampLeft or 0) / max(0.1, lampMax or 14)))
+    Draw.RoundRect(vg, barX, barY, barW, barH, 2, nvgRGBA(12, 16, 14, 210), nvgRGBA(96, 86, 62, 160), 0.8)
+    if ratio > 0.01 then
+        local fillCol = ratio > 0.25 and Theme.Nvg(C.jade, 245) or Theme.Nvg(C.danger, 245)
+        Draw.RoundRect(vg, barX, barY, max(4, barW * ratio), barH, 2, fillCol)
+    end
+
+    -- 底部操作底座九宫格描底
+    local dockH = 108
+    local dockY = h - 12 - dockH
+    Draw.RoundRect(vg, 14, dockY + 3, w - 28, dockH - 2, 10, nvgRGBA(0, 0, 0, 115))
+    Draw.NineSlice(vg, "Textures/UI/panel_jade_modal.png", 12, dockY, w - 24, dockH, { dstX = 20, dstY = 18, srcX = 46, srcY = 46 }, 0.98)
+end
+
 function M.Build()
-    local topbar = Kit.Topbar {
-        backText = "市场",
+    topbar = Kit.Topbar {
+        backText = "坊市",
         onBack = function()
+            if not S then App.Goto("market_hub", {}); return end
             if isMarketMode() then
                 App.Goto("market_hub", { view = "rough_market" })
-            else
+            elseif isStallView() then
                 App.Goto("market_hub", {})
+            else
+                Audio.Play("click", 0.65)
+                enterStallView()
             end
         end,
     }
 
-    local dayBtn = Kit.Btn {
-        text = "明日", variant = "secondary", width = 72, height = 34, fontSize = 12.5, paddingHorizontal = 6,
+    dayBtn = Kit.Btn {
+        text = "明日", variant = "secondary", width = 62, height = 34, fontSize = 12.5, paddingHorizontal = 6,
         onClick = function()
+            if not S then return end
             local d, delivered = Economy.AdvanceDay()
-            S.tierIdx = 1; S.useCoInvest = false
-            loadLot3D(1); Audio.Play("click"); refreshUI()
+            S.lotIdx = 1
+            if S.view == "inspect" then
+                loadLot3D(1)
+            else
+                local sess = PublicAuction.EnsureSession()
+                S.stallSprites = resolveStallSprites(sess.lots)
+            end
+            Audio.Play("click"); refreshUI()
             Kit.ShowToast((delivered or 0) > 0 and string.format("第%d天 · 矿队送%d石", d, delivered) or string.format("第 %d 天开场", d))
         end,
     }
+
+    helpBtn = Kit.Btn {
+        text = "?", variant = "secondary", width = 34, height = 34, fontSize = 13.5, paddingHorizontal = 4,
+        onClick = function()
+            if guideMask then
+                Audio.Play("click", 0.7)
+                guideMask:SetVisible(true)
+            end
+        end,
+    }
+
+    topRightBar = UI.Panel {
+        position = "absolute",
+        right = 18,
+        top = 56,
+        flexDirection = "row",
+        alignItems = "center",
+        gap = 6,
+        pointerEvents = "box-none",
+        children = { dayBtn, helpBtn },
+    }
+
     rotToolBtn = Kit.Btn {
         text = "转石", variant = "secondary", flexGrow = 1, flexBasis = 0, height = 36, paddingHorizontal = 4, fontSize = 12.5,
         onClick = function()
@@ -438,90 +819,146 @@ function M.Build()
             Audio.Play("click", 0.7); refreshUI()
         end,
     }
-    appraiseBtn = Kit.Btn {
-        text = "掌眼 300(2)", variant = "gold", flexGrow = 1.25, flexBasis = 0, height = 36, paddingHorizontal = 4, fontSize = 11.5,
+
+    -- 底部操作底座
+    lotMetaLbl = UI.Label { text = "帕敢明窗料", fontSize = 13.5, height = 22, fontFamily = "serif", fontWeight = "normal", fontColor = C.gold, whiteSpace = "nowrap" }
+    originNoteLbl = UI.Label { text = "未付款仅限压灯挑石，禁切禁擦", fontSize = 11.5, height = 19, fontColor = C.text2, whiteSpace = "nowrap" }
+
+    altActionBtn = Kit.Btn {
+        text = "换一块", variant = "secondary", flexGrow = 0.9, flexBasis = 0, height = 40, paddingHorizontal = 4, fontSize = 13,
         onClick = function()
             if not S then return end
-            local ok, res = PublicAuction.Appraise(S.lotIdx)
-            if ok and type(res) == "table" then
-                Audio.Play("sparkle"); refreshUI()
-                Kit.ShowToast(string.format("%s（剩%d次）", res.text or "掌眼完成", res.left or 0))
+            if isMarketMode() then
+                buyMarketStone(false)
             else
-                Kit.ShowToast(type(res) == "string" and res or "无法掌眼", true)
+                Audio.Play("click", 0.65)
+                enterStallView()
             end
         end,
     }
 
-    -- 底部操作底座
-    lotMetaLbl = UI.Label { text = "帕敢明窗料", fontSize = 12.5, fontFamily = "serif", fontWeight = "bold", fontColor = C.gold, whiteSpace = "nowrap" }
-    originNoteLbl = UI.Label { text = "天然原石 · 压灯察色", fontSize = 11.5, fontColor = C.text2, whiteSpace = "nowrap", visible = false }
-
-    tierBtns = {}
-    for i = 1, 3 do
-        tierBtns[i] = Kit.Btn {
-            text = TIER_LABELS[i], variant = "secondary", flexGrow = 1, flexBasis = 0, height = 38, paddingHorizontal = 4, fontSize = 12.5,
-            onClick = function() if S then S.tierIdx = i; Audio.Play("click", 0.65); refreshUI() end end,
-        }
-    end
-
-    coInvestBtn = Kit.Btn {
-        text = "独资暗标", variant = "secondary", flexGrow = 1.0, flexBasis = 0, height = 40, paddingHorizontal = 4, fontSize = 12.5,
+    mainActionBtn = Kit.Btn {
+        text = "付款购买", variant = "gold", flexGrow = 1.35, flexBasis = 0, height = 40, paddingHorizontal = 6, fontSize = 13.5,
         onClick = function()
             if not S then return end
-            if isMarketMode() then buyMarketStone(false); return end
-            local lot = currentLot(PublicAuction.EnsureSession())
-            if not lot or not lot.coInvest then return end
-            S.useCoInvest = not S.useCoInvest; Audio.Play("click", 0.7); refreshUI()
+            if isMarketMode() then
+                buyMarketStone(true)
+            else
+                buyCurrentLot()
+            end
         end,
     }
 
-    bidBtn = Kit.Btn {
-        text = "投暗标", variant = "gold", flexGrow = 1.25, flexBasis = 0, height = 40, paddingHorizontal = 6, fontSize = 13.5,
-        onClick = function() if isMarketMode() then buyMarketStone(true) else submitCurrentBid() end end,
+    -- 首次公盘规矩弹窗
+    guideMask = UI.Panel {
+        id = "pubAucGuideMask",
+        position = "absolute",
+        left = 0, top = 0, width = "100%", height = "100%",
+        backgroundColor = { 6, 8, 7, 178 },
+        justifyContent = "center", alignItems = "center",
+        visible = false, zIndex = 62, pointerEvents = "auto",
+        children = {
+            Kit.SkinPanel {
+                skin = "modal",
+                width = "88%", maxWidth = 400, padding = 20, gap = 10,
+                children = {
+                    UI.Label {
+                        text = "公盘规矩", fontSize = 18, height = 28,
+                        fontFamily = "serif", fontWeight = "bold", fontColor = C.gold, alignSelf = "center", whiteSpace = "nowrap",
+                    },
+                    Kit.Canvas {
+                        position = "relative", width = "100%", height = 120, pointerEvents = "none",
+                        onDraw = function(vg, _, _, cw, ch)
+                            if nvgRadialGradient then
+                                local gp = nvgRadialGradient(vg, cw * 0.5, ch * 0.5, 8, 60, nvgRGBA(223, 193, 134, 84), nvgRGBA(0, 0, 0, 0))
+                                nvgBeginPath(vg)
+                                nvgCircle(vg, cw * 0.5, ch * 0.5, 60)
+                                nvgFillPaint(vg, gp)
+                                nvgFill(vg)
+                            end
+                            Draw.ImageBox(vg, STALL_SPRITES.grand, cw * 0.5, ch * 0.5, 114, 114, 0, 1.0)
+                        end,
+                    },
+                    UI.Label { text = "1. 摊上六石明码标价，先挑后付", fontSize = 12.5, height = 21, fontColor = C.paper, whiteSpace = "nowrap" },
+                    UI.Label { text = "2. 选石仅限转石压灯，禁切禁擦", fontSize = 12.5, height = 21, fontColor = C.paper, whiteSpace = "nowrap" },
+                    UI.Label { text = "3. 付款后可选带回家或当场公切", fontSize = 12.5, height = 21, fontColor = C.paper, whiteSpace = "nowrap" },
+                    Kit.Btn { text = "知道了", variant = "gold", width = "100%", height = 42, fontSize = 13.5, onClick = dismissGuide },
+                },
+            },
+        },
     }
 
-    -- 暗标开标结果弹窗
-    resTitleLbl = UI.Label { text = "暗标中标", fontSize = 17, fontFamily = "serif", fontWeight = "bold", fontColor = C.gold, alignSelf = "center", whiteSpace = "nowrap" }
-    resSubLbl = UI.Label { text = "成交", fontSize = 13, fontColor = C.paper, alignSelf = "center", whiteSpace = "nowrap" }
-    resRivalLbls = {}
-    for i = 1, 3 do
-        resRivalLbls[i] = UI.Label { text = "", fontSize = 11.5, fontColor = C.text2, alignSelf = "center", whiteSpace = "nowrap", visible = false }
-    end
+    -- 购石成功二选一弹窗（无关闭钮，防止付款后漏领）
+    resTitleLbl = UI.Label { text = "购石成功", fontSize = 18, height = 28, fontFamily = "serif", fontWeight = "bold", fontColor = C.gold, alignSelf = "center", whiteSpace = "nowrap" }
+    resSubLbl = UI.Label { text = "成交", fontSize = 13, height = 22, fontColor = C.paper, alignSelf = "center", whiteSpace = "nowrap" }
 
     local resPreviewCanvas = Kit.Canvas {
         position = "relative",
         width = "100%",
-        height = 84,
+        height = 124,
         pointerEvents = "none",
         onDraw = function(vg, _, _, cw, ch)
-            local res = S and S.lastResult
-            local lot = res and res.lot
+            local p = S and S.pendingPurchase
+            local lot = p and p.lot
             if not lot or not lot.rough then return end
-            local spr = Pack.RoughSprite(lot.rough)
+            local spr = stallSpriteForLot(lot, lot.idx)
             if nvgRadialGradient then
-                local col = res.won and nvgRGBA(223, 193, 134, 92) or nvgRGBA(120, 120, 120, 52)
-                local pnt = nvgRadialGradient(vg, cw * 0.5, ch * 0.5, 6, 44, col, nvgRGBA(0, 0, 0, 0))
+                local gp = nvgRadialGradient(vg, cw * 0.5, ch * 0.5, 8, 60, nvgRGBA(223, 193, 134, 96), nvgRGBA(0, 0, 0, 0))
                 nvgBeginPath(vg)
-                nvgCircle(vg, cw * 0.5, ch * 0.5, 44)
-                nvgFillPaint(vg, pnt)
+                nvgCircle(vg, cw * 0.5, ch * 0.5, 60)
+                nvgFillPaint(vg, gp)
                 nvgFill(vg)
             end
-            Draw.ImageBox(vg, spr, cw * 0.5, ch * 0.5, 76, 76, 0, 1.0)
-            Draw.Seal(vg, cw * 0.5 + 54, ch * 0.5 - 12, 30, res.won and "得" or "失")
+            Draw.ImageBox(vg, spr, cw * 0.5, ch * 0.5, 114, 114, 0, 1.0)
+            Draw.Seal(vg, cw * 0.5 + 62, ch * 0.5 - 24, 30, "购")
+        end,
+    }
+
+    resKeepBtn = Kit.Btn {
+        text = "带回家",
+        variant = "secondary",
+        flexGrow = 1,
+        flexBasis = 0,
+        height = 42,
+        fontSize = 13.5,
+        onClick = function()
+            local p = S and S.pendingPurchase
+            local lot = p and p.lot
+            if not lot or not lot.rough then resMask:SetVisible(false); return end
+            if lot.disposed then resMask:SetVisible(false); return end
+            local okAdded = Store.AddWarehouseRough(lot.rough)
+            if not okAdded then
+                Kit.ShowToast("原石仓库已满，请先公切", true)
+                return
+            end
+            lot.disposed = true
+            S.pendingPurchase = nil
+            resMask:SetVisible(false)
+            Store.MarkDirty()
+            Store.Flush()
+            Audio.Play("pop")
+            Kit.ShowToast("已带回工坊仓库")
+            enterStallView()
         end,
     }
 
     resCutBtn = Kit.Btn {
-        text = "现场切石",
+        text = "当场公切",
         variant = "gold",
         flexGrow = 1,
         flexBasis = 0,
         height = 42,
-        fontSize = 13,
+        fontSize = 13.5,
         onClick = function()
-            local lot = S and S.lastResult and S.lastResult.lot
+            local p = S and S.pendingPurchase
+            local lot = p and p.lot
+            if not lot or not lot.rough then resMask:SetVisible(false); return end
+            if lot.disposed then resMask:SetVisible(false); return end
+            lot.disposed = true
+            S.pendingPurchase = nil
             resMask:SetVisible(false)
-            if not lot or not lot.rough then return end
+            Store.MarkDirty()
+            Store.Flush()
             if lot.rough.kind == "jade" then
                 App.Goto("jadecut", { rough = lot.rough, fromAuction = true, publicMode = true })
             else
@@ -529,59 +966,25 @@ function M.Build()
             end
         end,
     }
-    resKeepBtn = Kit.Btn {
-        text = "收入仓库",
-        variant = "secondary",
-        flexGrow = 1,
-        flexBasis = 0,
-        height = 42,
-        fontSize = 13,
-        onClick = function()
-            local lot = S and S.lastResult and S.lastResult.lot
-            if lot and lot.rough then
-                local okAdded = Store.AddWarehouseRough(lot.rough)
-                if not okAdded then
-                    Kit.ShowToast("原石仓库已满，请直切或清理", true)
-                    return
-                end
-                resMask:SetVisible(false)
-                Store.Flush()
-                Audio.Play("pop")
-                Kit.ShowToast("已搬入工坊仓库")
-            else
-                resMask:SetVisible(false)
-            end
-        end,
-    }
-    resCloseBtn = Kit.Btn {
-        text = "继续看料",
-        variant = "secondary",
-        width = "100%",
-        height = 42,
-        fontSize = 13,
-        visible = false,
-        onClick = function() resMask:SetVisible(false) end,
-    }
 
     resMask = UI.Panel {
         id = "pubAucResultMask",
         position = "absolute",
         left = 0, top = 0, width = "100%", height = "100%",
-        backgroundColor = { 0, 0, 0, 180 },
+        backgroundColor = { 0, 0, 0, 182 },
         justifyContent = "center", alignItems = "center",
         visible = false, zIndex = 60, pointerEvents = "auto",
         children = {
             Kit.SkinPanel {
                 skin = "modal",
-                width = "90%", maxWidth = 396, padding = 20, gap = 10,
+                width = "88%", maxWidth = 400, padding = 20, gap = 10,
                 children = {
                     resTitleLbl,
                     resPreviewCanvas,
                     resSubLbl,
-                    resRivalLbls[1], resRivalLbls[2], resRivalLbls[3],
                     UI.Panel {
-                        width = "100%", flexDirection = "row", gap = 8,
-                        children = { resCutBtn, resKeepBtn, resCloseBtn },
+                        width = "100%", flexDirection = "row", gap = 10,
+                        children = { resKeepBtn, resCutBtn },
                     },
                 },
             },
@@ -592,124 +995,29 @@ function M.Build()
         onDraw = function(vg, _, _, w, h)
             if not S then return end
             local sess = PublicAuction.EnsureSession()
-
-            -- 顶部微暗渐变衬托标题与选料条（3D 舞台完全透出）
-            if nvgLinearGradient then
-                local topGrad = nvgLinearGradient(vg, 0, 0, 0, 175, nvgRGBA(10, 8, 7, 215), nvgRGBA(10, 8, 7, 0))
-                nvgBeginPath(vg)
-                nvgRect(vg, 0, 0, w, 175)
-                nvgFillPaint(vg, topGrad)
-                nvgFill(vg)
+            if isStallView() then
+                drawStallView(vg, w, h, sess)
+            else
+                drawInspectView(vg, w, h, sess)
             end
-
-            local hdrTxt = isMarketMode() and "毛料早市 · 压灯相石" or string.format("第 %d 天原石公盘 · 竞拍购料", sess.day or 1)
-            Draw.TextFit(vg, 14, 71, hdrTxt, w - 104, 13, C.gold, "l", "m", "serif", "bold", 0.5)
-
-            -- 上方纯图选料条（早市 3 格居中，公盘 6 格）
-            local items = currentItems(sess)
-            local nTiles = #items
-            local stripY = 98
-            local mkt = isMarketMode()
-            local gap = mkt and 10 or 5
-            local padX = 12
-            local tileW = mkt and 62 or floor((w - padX * 2 - gap * 5) / 6)
-            local tileH = mkt and 54 or min(56, max(48, tileW))
-            local startX = mkt and floor((w - (tileW * max(1, nTiles) + gap * max(0, nTiles - 1))) * 0.5) or padX
-            local lotRects = {}
-
-            for i = 1, nTiles do
-                local lot = items[i]
-                local tx = startX + (i - 1) * (tileW + gap)
-                local ty = stripY
-                local isSel = (i == S.lotIdx)
-                lotRects[i] = { x = tx, y = ty, w = tileW, h = tileH, idx = i }
-
-                local tex = isSel and "Textures/UI/btn_ink_active.png" or "Textures/UI/card_jade_item.png"
-                local spec = isSel and { dstX = 12, dstY = 12, srcX = 40, srcY = 36 } or { dstX = 10, dstY = 10, srcX = 24, srcY = 24 }
-                Draw.NineSlice(vg, tex, tx, ty, tileW, tileH, spec, lot and lot.sold and 0.52 or 0.98)
-                if lot and lot.rough then
-                    Draw.ImageBox(vg, Pack.RoughSprite(lot.rough), tx + tileW * 0.5, ty + tileH * 0.52, tileW * 0.76, tileH * 0.74, 0, lot.sold and 0.45 or 1.0)
-                    Draw.Text(vg, tx + 5, ty + 9, "#" .. tostring(i), 9, isSel and C.gold or C.text2, "l", "m", "sans", "bold")
-                    if not mkt and i == 6 then
-                        Draw.Text(vg, tx + tileW - 4, ty + 9, "王", 8.5, C.gold, "r", "m", "serif", "bold")
-                    end
-                    if lot.sold then
-                        local mark = mkt and "购" or (lot.wonByPlayer and "得" or "落")
-                        Draw.Text(vg, tx + tileW * 0.5, ty + tileH - 9, mark, 9.5, lot.wonByPlayer and C.jade or C.text3, "c", "m", "serif", "bold")
-                    end
-                end
-            end
-            S.lotRects = lotRects
-
-            -- 左上轻量化场口与行风牌 + 掌眼/压灯读数笺（不含任何剧透）
-            local lot = currentLot(sess)
-            if lot then
-                local tagX, tagY = 12, stripY + tileH + 8
-                local tagW, tagH = 148, 44
-                local fTxt = (lot.rough and lot.rough.kind == "jade")
-                    and ((lot.originName or "老坑") .. " · " .. JadeData.FormLabel(lot.rough.form))
-                    or (lot.originName or "老坑原石")
-                Draw.PaperCard(vg, tagX, tagY, tagW, tagH, 8)
-                Draw.TextFit(vg, tagX + 10, tagY + 15, fTxt, tagW - 18, 11.5, { 40, 26, 18, 255 }, "l", "m", "serif", "bold")
-                Draw.TextFit(vg, tagX + 10, tagY + 32, lot.buzz or "场内竞标", tagW - 18, 10.5, { 116, 78, 42, 255 }, "l", "m", "serif", "bold")
-                local ay = tagY + tagH + 6
-                if not mkt and lot.appraisals and #lot.appraisals > 0 then
-                    local ah = 8 + #lot.appraisals * 19
-                    Draw.PaperCard(vg, tagX, ay, 184, ah, 8)
-                    for i, ap in ipairs(lot.appraisals) do
-                        Draw.TextFit(vg, tagX + 10, ay + 13 + (i - 1) * 19, ap.text or "", 166, 10.5, { 46, 88, 62, 255 }, "l", "m", "serif", "bold")
-                    end
-                    ay = ay + ah + 6
-                end
-                if S.lastTorchRead and (S.torching or (S.lastTorchTimer or 0) > 0) then
-                    local tr = S.lastTorchRead
-                    local cCol = tr.hasCrack and { 168, 38, 38, 255 }
-                        or (tr.blocked and { 152, 104, 34, 255 } or { 38, 108, 68, 255 })
-                    Draw.PaperCard(vg, tagX, ay, 192, 44, 8)
-                    Draw.TextFit(vg, tagX + 10, ay + 14, string.format("压灯 · %s · %s", tr.water, tr.tone), 174, 10.5, { 40, 26, 18, 255 }, "l", "m", "serif", "bold")
-                    Draw.TextFit(vg, tagX + 10, ay + 31, tr.crack or "透光顺畅", 174, 10.5, cCol, "l", "m", "serif", "bold")
-                end
-            end
-
-            -- 已打灯显影裂痕与压灯接触光圈准星
-            if lot and lot.rough and lot.rough.kind == "jade" then
-                CutHelper.DrawCrackMarks(vg, lot.rough, S.lotNode or S.spin, w, h)
-            end
-            if S.torching and S.torchScreen then
-                local ts = S.torchScreen
-                nvgBeginPath(vg)
-                nvgCircle(vg, ts.x, ts.y, 14)
-                nvgStrokeColor(vg, nvgRGBA(255, 244, 198, 210))
-                nvgStrokeWidth(vg, 1.8)
-                nvgStroke(vg)
-                nvgBeginPath(vg)
-                nvgCircle(vg, ts.x, ts.y, 2.5)
-                nvgFillColor(vg, nvgRGBA(255, 250, 224, 240))
-                nvgFill(vg)
-            end
-
-            -- 手电电量细条（工具栏正上方）
-            local barW, barH = 224, 4
-            local barX = floor((w - barW) * 0.5)
-            local barY = h - 208
-            local lampLeft, lampMax = getLampInfo()
-            local ratio = max(0, min(1, (lampLeft or 0) / max(0.1, lampMax or 14)))
-            Draw.RoundRect(vg, barX, barY, barW, barH, 2, nvgRGBA(12, 16, 14, 210), nvgRGBA(96, 86, 62, 160), 0.8)
-            if ratio > 0.01 then
-                local fillCol = ratio > 0.25 and Theme.Nvg(C.jade, 245) or Theme.Nvg(C.danger, 245)
-                Draw.RoundRect(vg, barX, barY, max(4, barW * ratio), barH, 2, fillCol)
-            end
-
-            -- 底部底座九宫格描底
-            local dockH = 144
-            local dockY = h - 12 - dockH
-            Draw.RoundRect(vg, 14, dockY + 3, w - 28, dockH - 2, 10, nvgRGBA(0, 0, 0, 115))
-            Draw.NineSlice(vg, "Textures/UI/panel_jade_modal.png", 12, dockY, w - 24, dockH, { dstX = 20, dstY = 18, srcX = 46, srcY = 46 }, 0.98)
         end,
         onDown = function(x, y, w, h)
             if not S then return end
-            S.down = { x = x, y = y, lastX = x, lastY = y, moved = false }
+            if isStallView() then
+                S.down = { x = x, y = y, moved = false }
+                S.pressedLot = nil
+                local hits = S.stallHits or {}
+                for i = #hits, 1, -1 do
+                    local hr = hits[i]
+                    if x >= hr.x and x <= hr.x + hr.w and y >= hr.y and y <= hr.y + hr.h then
+                        S.pressedLot = hr.idx
+                        return
+                    end
+                end
+                return
+            end
 
+            S.down = { x = x, y = y, lastX = x, lastY = y, moved = false }
             for _, lr in ipairs(S.lotRects or {}) do
                 if x >= lr.x and x <= lr.x + lr.w and y >= lr.y and y <= lr.y + lr.h then
                     S.tappedLot = lr.idx
@@ -734,10 +1042,19 @@ function M.Build()
             S.turn:Start()
         end,
         onMove = function(x, y, w, h)
-            if not S or not S.down or S.tappedLot then return end
+            if not S or not S.down then return end
+            if isStallView() then
+                if abs(x - S.down.x) > 12 or abs(y - S.down.y) > 12 then
+                    S.down.moved = true
+                    S.pressedLot = nil
+                end
+                return
+            end
+
+            if S.tappedLot then return end
             local dx = x - S.down.lastX
             local dy = y - S.down.lastY
-            if math.abs(x - S.down.x) > 4 or math.abs(y - S.down.y) > 4 then
+            if abs(x - S.down.x) > 4 or abs(y - S.down.y) > 4 then
                 S.down.moved = true
             end
             S.down.lastX = x
@@ -765,6 +1082,34 @@ function M.Build()
         end,
         onUp = function(x, y)
             if not S then return end
+            if isStallView() then
+                local tapIdx = S.pressedLot
+                local moved = S.down and S.down.moved
+                S.pressedLot = nil
+                S.down = nil
+                if not tapIdx or moved then return end
+                for _, hr in ipairs(S.stallHits or {}) do
+                    if hr.idx == tapIdx and x >= hr.x - 6 and x <= hr.x + hr.w + 6 and y >= hr.y - 6 and y <= hr.y + hr.h + 6 then
+                        local sess = PublicAuction.EnsureSession()
+                        local lot = sess.lots and sess.lots[tapIdx]
+                        if not lot then return end
+                        if lot.sold then
+                            if not lot.disposed then
+                                Audio.Play("click", 0.7)
+                                openBuyResultModal(lot, lot.price or lot.reserve)
+                            else
+                                Kit.ShowToast("该原石已购入", false)
+                            end
+                            return
+                        end
+                        Audio.Play("click", 0.75)
+                        enterInspectView(tapIdx)
+                        return
+                    end
+                end
+                return
+            end
+
             if S.tappedLot then
                 local tapIdx = S.tappedLot
                 S.tappedLot = nil
@@ -792,43 +1137,37 @@ function M.Build()
         end,
     }
 
-    local toolRow = UI.Panel {
+    toolRow = UI.Panel {
         position = "absolute",
-        bottom = 164,
+        bottom = 128,
         left = 0,
         width = "100%",
         alignItems = "center",
         pointerEvents = "box-none",
         children = {
             UI.Panel {
-                width = 336,
+                width = 256,
                 flexDirection = "row",
-                gap = 6,
+                gap = 10,
                 pointerEvents = "box-none",
-                children = { rotToolBtn, torchToolBtn, appraiseBtn },
+                children = { rotToolBtn, torchToolBtn },
             },
         },
     }
 
-    tierRow = UI.Panel {
-        width = "100%", flexDirection = "row", gap = 6,
-        children = { tierBtns[1], tierBtns[2], tierBtns[3] },
-    }
-
-    local dockPanel = UI.Panel {
+    dockPanel = UI.Panel {
         position = "absolute",
         left = 12, right = 12, bottom = 12,
-        height = 144,
+        height = 108,
         paddingHorizontal = 14, paddingVertical = 10, gap = 6,
         justifyContent = "center",
         pointerEvents = "box-none",
         children = {
             lotMetaLbl,
             originNoteLbl,
-            tierRow,
             UI.Panel {
                 width = "100%", flexDirection = "row", gap = 8,
-                children = { coInvestBtn, bidBtn },
+                children = { altActionBtn, mainActionBtn },
             },
         },
     }
@@ -840,14 +1179,10 @@ function M.Build()
         children = {
             canvas,
             topbar,
-            UI.Panel {
-                position = "absolute", right = 12, top = 54,
-                flexDirection = "row", alignItems = "center",
-                pointerEvents = "box-none",
-                children = { dayBtn },
-            },
+            topRightBar,
             toolRow,
             dockPanel,
+            guideMask,
             resMask,
         },
     }
@@ -858,19 +1193,38 @@ end
 function M.Enter(data)
     data = data or {}
     if resMask then resMask:SetVisible(false) end
+    if guideMask then guideMask:SetVisible(false) end
     local sess = PublicAuction.EnsureSession()
 
     local root = Gfx.scene:CreateChild("PublicAuctionStage")
-    Bench.Setup(root, { bg = { 0.025, 0.020, 0.017 }, cam = { 0, 1.04, -6.55 }, look = { 0, -0.06, 0 }, fov = 38, floor = "wood", floorY = -1.32, shadowR = 1.48 })
+    Bench.Setup(root, {
+        bg = { 0.025, 0.020, 0.017 },
+        cam = { 0, 1.02, -6.45 },
+        look = { 0, -0.02, 0 },
+        fov = 38,
+        floor = false,
+        fogStart = 38,
+        fogEnd = 78,
+    })
+    local backdrop = PublicCut.AttachBackdrop(root, Gfx.cameraNode, Gfx.camera, INSPECT_BG_TEX)
+    local shadowNode = Gfx.MakeContactShadow(root, 1.32, 0.62)
+    shadowNode.position = Vector3(0, -1.06, 0)
+
     local spin = root:CreateChild("AuctionSpin")
-    spin.position = Vector3(0, 0.10, 0)
+    spin.position = Vector3(0, -0.04, 0)
     local turn = Bench.Turn.new(spin, { mode = "trackball", yaw = data.qaYaw or 18, pitch = data.qaPitch or -12, auto = 0 })
+
+    local mode = (data.mode == "market") and "market" or "auction"
+    local initView = (mode == "market" or data.view == "inspect" or data.qaTorchRay) and "inspect" or "stall"
 
     S = {
         root = root,
+        backdrop = backdrop,
+        shadowNode = shadowNode,
         spin = spin,
         turn = turn,
-        mode = (data.mode == "market") and "market" or "auction",
+        mode = mode,
+        view = initView,
         lotNode = nil,
         field = nil,
         boulderMat = nil,
@@ -883,45 +1237,60 @@ function M.Enter(data)
         torchScreen = nil,
         lastTorchRead = nil,
         lastTorchTimer = 0,
-        tierIdx = 1,
-        useCoInvest = false,
         lotRects = {},
-        lastResult = nil,
+        stallSprites = resolveStallSprites(sess.lots),
+        stallHits = {},
+        stallTags = {},
+        pressedLot = nil,
+        pulseT = 0,
+        pendingPurchase = nil,
         qaHoldTorch = data.qaTorchRay == true,
     }
 
-    loadLot3D(S.lotIdx, data.qaYaw, data.qaPitch)
+    if initView == "inspect" then
+        enterInspectView(S.lotIdx, data.qaYaw, data.qaPitch)
+        if data.qaTorchRay then
+            local sw, sh = App.w or 390, App.h or 844
+            local cx = data.qaRayX or (sw * 0.5)
+            local cy = data.qaRayY or (sh * 0.45)
+            local hit = raycastStoneAt(cx, cy, sw, sh)
+            if hit then
+                setTorch(true, hit.localPos, cx, cy)
+                S.qaHitOk = true
+            end
+        end
+    else
+        enterStallView()
+    end
 
-    if data.qaTorchRay then
-        local sw, sh = App.w or 390, App.h or 844
-        local cx = data.qaRayX or (sw * 0.5)
-        local cy = data.qaRayY or (sh * 0.45)
-        local hit = raycastStoneAt(cx, cy, sw, sh)
-        if hit then
-            setTorch(true, hit.localPos, cx, cy)
-            S.qaHitOk = true
+    local uncollected = nil
+    if mode == "auction" then
+        for _, lot in ipairs(sess.lots or {}) do
+            if lot.sold and lot.wonByPlayer and not lot.disposed then
+                uncollected = lot
+                break
+            end
         end
     end
 
-    if data.qaResult then
-        local lot = sess.lots[S.lotIdx]
+    if uncollected then
+        openBuyResultModal(uncollected, uncollected.price or uncollected.reserve)
+    elseif data.qaResult then
+        local lot = sess.lots and sess.lots[S.lotIdx]
         if lot then
-            openResultModal({
-                won = true,
-                playerBid = lot.reserve,
-                playerPay = lot.coInvest and floor(lot.reserve * 0.5) or lot.reserve,
-                isPartner = lot.coInvest == true,
-                partner = lot.partner,
-                rivals = { { who = "南市玉器行", bid = floor(lot.reserve * 0.92) }, { who = "城东藏家", bid = floor(lot.reserve * 0.85) } },
-                lot = lot,
-            })
+            openBuyResultModal(lot, lot.price or lot.reserve)
         end
+    elseif mode == "auction" and not Store.state.seenAuctionGuide and not data.skipGuide then
+        if guideMask then guideMask:SetVisible(true) end
     end
     refreshUI()
 end
 
 function M.Update(dt)
     if not S then return end
+    S.pulseT = (S.pulseT or 0) + (dt or 0)
+    if S.view ~= "inspect" then return end
+    if S.backdrop then PublicCut.UpdateBackdrop(S.backdrop) end
     if S.turn then S.turn:Update(dt) end
     if S.gem then S.gem:Update() end
     if S.torching then
@@ -945,6 +1314,7 @@ function M.Exit()
         S.root:Remove()
     end
     if resMask then resMask:SetVisible(false) end
+    if guideMask then guideMask:SetVisible(false) end
     S = nil
 end
 
@@ -955,10 +1325,22 @@ end
 function M._GetQa()
     return {
         S = S,
+        Core = PublicAuction,
+        Economy = Economy,
+        guideMask = guideMask,
+        resMask = resMask,
+        topbar = topbar,
+        enterStallView = enterStallView,
+        enterInspectView = enterInspectView,
+        buyCurrentLot = buyCurrentLot,
         buyMarketStone = buyMarketStone,
+        openBuyResultModal = openBuyResultModal,
+        dismissGuide = dismissGuide,
         refreshUI = refreshUI,
         loadLot3D = loadLot3D,
         setTorch = setTorch,
+        resKeepBtn = resKeepBtn,
+        resCutBtn = resCutBtn,
     }
 end
 

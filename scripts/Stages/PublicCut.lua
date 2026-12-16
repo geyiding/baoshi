@@ -44,9 +44,9 @@ local function applyBackdropBrightness(mat, factor)
     mat:SetShaderParameter("MatDiffColor", Variant(Color(g * 1.02, g * 1.00, g * 0.96, 1.0)))
 end
 
-function M.AttachBackdrop(root, camNode, cam)
+function M.AttachBackdrop(root, camNode, cam, texPath)
     if not root or not camNode or not cam then return nil end
-    local tex = cache:GetResource("Texture2D", BACKDROP_TEX)
+    local tex = cache:GetResource("Texture2D", texPath or BACKDROP_TEX)
     if tex then
         if tex.SetNumLevels then tex:SetNumLevels(1) end
         if tex.SetAddressMode and _G.COORD_U and _G.COORD_V and _G.ADDRESS_CLAMP then
