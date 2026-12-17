@@ -21,9 +21,11 @@ local App = require("App")
 local M = {}
 local C = Theme.C
 
-local floor, max, min, ceil, sqrt = math.floor, math.max, math.min, math.ceil, math.sqrt
+local floor, max, min, ceil, sqrt, sin = math.floor, math.max, math.min, math.ceil, math.sqrt, math.sin
 
--- 数据驱动摊位注册表：后期新增坊市区块只需在此追加配置即可自动排布翻页
+local refreshAll
+
+-- 数据驱动摊位注册表：各街区节点与二级店铺共用
 local STALLS = {
     {
         id = "auction",
@@ -121,12 +123,195 @@ local STALLS = {
     },
 }
 
+local STALL_BY_ID = {}
+for _, st in ipairs(STALLS) do
+    STALL_BY_ID[st.id] = st
+end
+
+local function countUnstrippedJade()
+    local cnt = 0
+    for _, r in ipairs(Store.state.warehouse or {}) do
+        if type(r) == "table" and r.kind == "jade" and not r.preStripped then
+            cnt = cnt + 1
+        end
+    end
+    return cnt
+end
+
+local function jadeDistrictBadge()
+    if ((Store.state.day or 1) % 7) == 0 then
+        return "标王"
+    end
+    local cnt = countUnstrippedJade()
+    return cnt > 0 and (tostring(cnt) .. "待解") or nil
+end
+
+local function craftDistrictBadge()
+    local n = Store.OreCount()
+    return n > 0 and (tostring(n) .. "待炼") or nil
+end
+
+local function certDistrictBadge()
+    local st = STALL_BY_ID.cert_agency
+    return st and st.badge and st.badge() or nil
+end
+
+local MAP_SCENES = {
+    hub = {
+        bg = "Textures/Scenes/market_map_bg.png",
+        title = "宝匠坊市",
+        hint = "点选街区 · 入市交易",
+        showMetals = false,
+        drawPins = false,
+        nodes = {
+            {
+                id = "cert_agency",
+                label = "鉴证中心",
+                stallId = "cert_agency",
+                badge = certDistrictBadge,
+                u = 0.25, v = 0.20, uw = 0.54, vh = 0.22,
+                pu = 0.50, pv = 0.185, tu = 0.51, tv = 0.29,
+            },
+            {
+                id = "district_craft",
+                label = "金工匠街",
+                targetView = "district_craft",
+                badge = craftDistrictBadge,
+                u = 0.45, v = 0.39, uw = 0.50, vh = 0.26,
+                pu = 0.75, pv = 0.395, tu = 0.71, tv = 0.53,
+            },
+            {
+                id = "district_jade",
+                label = "原石玉市",
+                targetView = "district_jade",
+                badge = jadeDistrictBadge,
+                u = 0.09, v = 0.57, uw = 0.52, vh = 0.21,
+                pu = 0.33, pv = 0.565, tu = 0.34, tv = 0.68,
+            },
+        },
+    },
+    district_jade = {
+        bg = "Textures/Scenes/market_jade_yard_bg.png",
+        title = "原石玉市",
+        hint = "点选摊位 · 入场相石",
+        showMetals = false,
+        drawPins = true,
+        nodes = {
+            {
+                id = "auction",
+                label = "原石公盘",
+                stallId = "auction",
+                u = 0.31, v = 0.26, uw = 0.54, vh = 0.27,
+                pu = 0.55, pv = 0.225, tu = 0.56, tv = 0.295,
+            },
+            {
+                id = "public_cut",
+                label = "公开解石",
+                stallId = "public_cut",
+                u = 0.08, v = 0.48, uw = 0.35, vh = 0.21,
+                pu = 0.24, pv = 0.44, tu = 0.26, tv = 0.54,
+            },
+            {
+                id = "rough_market",
+                label = "毛料早市",
+                stallId = "rough_market",
+                u = 0.56, v = 0.57, uw = 0.36, vh = 0.20,
+                pu = 0.73, pv = 0.545, tu = 0.73, tv = 0.61,
+            },
+        },
+    },
+    district_craft = {
+        bg = "Textures/Scenes/market_craft_lane_bg.png",
+        title = "金工匠街",
+        hint = "点选店面 · 进铺交易",
+        showMetals = true,
+        drawPins = true,
+        nodes = {
+            {
+                id = "refinery",
+                label = "精炼金铺",
+                stallId = "refinery",
+                u = 0.09, v = 0.25, uw = 0.41, vh = 0.22,
+                pu = 0.31, pv = 0.235, tu = 0.32, tv = 0.31,
+            },
+            {
+                id = "metal_shop",
+                label = "金银料行",
+                stallId = "metal_shop",
+                u = 0.53, v = 0.35, uw = 0.41, vh = 0.26,
+                pu = 0.74, pv = 0.34, tu = 0.73, tv = 0.42,
+            },
+            {
+                id = "melee_shop",
+                label = "配石辅料",
+                stallId = "melee_shop",
+                u = 0.08, v = 0.50, uw = 0.42, vh = 0.27,
+                pu = 0.27, pv = 0.49, tu = 0.29, tv = 0.57,
+            },
+            {
+                id = "mold_shop",
+                label = "金工模具",
+                stallId = "mold_shop",
+                u = 0.56, v = 0.61, uw = 0.38, vh = 0.26,
+                pu = 0.73, pv = 0.61, tu = 0.75, tv = 0.68,
+            },
+        },
+    },
+}
+
+local VALID_VIEWS = {
+    hub = true,
+    district_jade = true,
+    district_craft = true,
+    metal_shop = true,
+    rough_market = true,
+    melee_shop = true,
+    mold_shop = true,
+    cert_agency = true,
+}
+
+local PARENT_VIEW = {
+    district_jade = "hub",
+    district_craft = "hub",
+    cert_agency = "hub",
+    rough_market = "district_jade",
+    metal_shop = "district_craft",
+    melee_shop = "district_craft",
+    mold_shop = "district_craft",
+}
+
+local TOP_BACK_TEXT = {
+    hub = "大厅",
+    district_jade = "回总图",
+    district_craft = "回总图",
+    cert_agency = "回总图",
+    rough_market = "回玉市",
+    metal_shop = "回匠街",
+    melee_shop = "回匠街",
+    mold_shop = "回匠街",
+}
+
+local SUB_BACK_TEXT = {
+    rough_market = "返回玉市",
+    metal_shop = "返回匠街",
+    melee_shop = "返回匠街",
+    mold_shop = "返回匠街",
+    cert_agency = "返回坊市",
+}
+
+local SUB_BG = {
+    rough_market = "Textures/Scenes/market_jade_yard_bg.png",
+    metal_shop = "Textures/Scenes/market_craft_lane_bg.png",
+    melee_shop = "Textures/Scenes/market_craft_lane_bg.png",
+    mold_shop = "Textures/Scenes/market_craft_lane_bg.png",
+    cert_agency = "Textures/Scenes/public_auction_bg.png",
+}
+
 ---@type table|nil
 local S = nil
 ---@type table|nil
-local page, hubGrid, subContainer, backHubBtn, pageNavRow, pageLbl, prevBtn, nextBtn, oreRowPanel
+local page, topbar, subContainer, backHubBtn, backHubInnerBtn, oreRowPanel
 local certNavRow, certPageLbl, certPrevBtn, certNextBtn, certEmptyLbl
-local stallCards = {}
 local metalRows, oreSellBtns = {}, {}
 local roughRows = {}
 local meleeRows = {}
@@ -141,47 +326,69 @@ local function certList()
     return out
 end
 
-local refreshAll
-
 local function switchView(viewName)
     if not S then return end
-    S.view = viewName or "hub"
+    S.view = (viewName and VALID_VIEWS[viewName]) and viewName or "hub"
+    S.pressedId = nil
+    S.tap = nil
+    S.hotspots = {}
+    S.lastPlaques = {}
     refreshAll()
+end
+
+local function goBack()
+    if not S or S.view == "hub" then
+        App.Goto("home", {})
+    else
+        switchView(PARENT_VIEW[S.view] or "hub")
+    end
+end
+
+local function openNode(nodeId)
+    if not S then return end
+    local scene = MAP_SCENES[S.view or "hub"]
+    if not scene then return end
+    local target = nil
+    for _, n in ipairs(scene.nodes) do
+        if n.id == nodeId then
+            target = n
+            break
+        end
+    end
+    if not target then return end
+    Audio.Play("click", 0.72)
+    if target.targetView then
+        switchView(target.targetView)
+        return
+    end
+    local st = STALL_BY_ID[target.stallId or target.id]
+    if not st then return end
+    if st.onOpen then
+        st.onOpen()
+    elseif st.view then
+        switchView(st.view)
+    end
 end
 
 refreshAll = function()
     if not S or not page then return end
     Economy.EnsureDaily()
-    local isHub = (S.view == "hub")
-    hubGrid:SetVisible(isHub)
-    subContainer:SetVisible(not isHub)
-    if backHubBtn then backHubBtn:SetVisible(not isHub) end
+    local v = S.view or "hub"
+    local isMap = (MAP_SCENES[v] ~= nil)
+    subContainer:SetVisible(not isMap)
+    if backHubBtn then backHubBtn:SetVisible(not isMap) end
+    if backHubInnerBtn and not isMap then
+        backHubInnerBtn:SetText(SUB_BACK_TEXT[v] or "返回坊市")
+    end
+    if topbar and topbar.backBtn then
+        topbar.backBtn:SetText(TOP_BACK_TEXT[v] or "大厅")
+    end
 
     if oreRowPanel then
-        oreRowPanel:SetVisible(S.view == "metal_shop")
+        oreRowPanel:SetVisible(v == "metal_shop")
     end
-    if isHub then
-        local totalPages = max(1, ceil(#STALLS / 4))
-        S.hubPage = max(1, min(totalPages, S.hubPage or 1))
-        pageNavRow:SetVisible(totalPages > 1)
-        pageLbl:SetText(string.format("%d / %d", S.hubPage, totalPages))
-        prevBtn:SetDisabled(S.hubPage <= 1)
-        nextBtn:SetDisabled(S.hubPage >= totalPages)
-        local baseIdx = (S.hubPage - 1) * 4
-        for slot = 1, 4 do
-            local stDef = STALLS[baseIdx + slot]
-            local sc = stallCards[slot]
-            if sc then
-                sc.stall = stDef
-                if stDef then
-                    sc.title:SetText(stDef.title)
-                    sc.sub:SetText(stDef.sub)
-                    sc.root:SetVisible(true)
-                else
-                    sc.root:SetVisible(false)
-                end
-            end
-        end
+    if isMap then
+        -- 俯视路线图画布每帧直读 Store.state，无需刷新卡片节点
     elseif S.view == "metal_shop" then
         for i, mk in ipairs(MetalData.INGOT_ORDER) do
             local row = metalRows[i]
@@ -363,93 +570,9 @@ refreshAll = function()
 end
 
 function M.Build()
-    local topbar = Kit.Topbar {
+    topbar = Kit.Topbar {
         backText = "大厅",
-        onBack = function()
-            if S and S.view ~= "hub" then
-                switchView("hub")
-            else
-                App.Goto("home", {})
-            end
-        end,
-    }
-
-    -- 1. 坊市 2x2 主摊位网格（图大字少，统一翡翠镶金皮肤）
-    stallCards = {}
-    for slot = 1, 4 do
-        local sc = { stall = nil }
-        local t = UI.Label { text = "摊位", fontSize = 15, fontFamily = "serif", fontWeight = "bold", fontColor = C.gold, whiteSpace = "nowrap" }
-        local sub = UI.Label { text = "说明", fontSize = 11.5, fontColor = C.text2, whiteSpace = "nowrap" }
-        local ico = Kit.Canvas {
-            position = "relative",
-            width = "100%",
-            height = 96,
-            pointerEvents = "none",
-            onDraw = function(vg, _, _, cw, ch)
-                local stDef = sc.stall
-                if not stDef or not stDef.icon then return end
-                Draw.ImageBox(vg, stDef.icon, cw * 0.5, ch * 0.5, min(cw - 16, 86), 86, 0, 1.0)
-                if stDef.badge then
-                    local btxt = stDef.badge()
-                    if btxt and btxt ~= "" then
-                        local bw = max(44, min(68, #btxt * 5 + 16))
-                        Draw.RoundRect(vg, cw - bw - 2, 2, bw, 18, 2, Theme.Nvg(C.cinnabar, 238), nvgRGBA(223, 193, 134, 220), 1.0)
-                        Draw.Text(vg, cw - bw * 0.5 - 2, 11, btxt, 10, C.paper, "c", "m", "sans", "bold")
-                    end
-                end
-            end,
-        }
-        local enterBtn = Kit.Btn {
-            text = "进入",
-            variant = "gold",
-            width = "100%",
-            height = 34,
-            fontSize = 12.5,
-            onClick = function()
-                if not sc.stall then return end
-                Audio.Play("click", 0.7)
-                if sc.stall.onOpen then
-                    sc.stall.onOpen()
-                elseif sc.stall.view then
-                    switchView(sc.stall.view)
-                end
-            end,
-        }
-        sc.title, sc.sub = t, sub
-        sc.root = Kit.SkinPanel {
-            skin = "card",
-            width = "48%",
-            height = 196,
-            padding = 10,
-            justifyContent = "space-between",
-            alignItems = "center",
-            children = { ico, t, sub, enterBtn },
-        }
-        stallCards[slot] = sc
-    end
-
-    prevBtn = Kit.Btn { text = "上页", variant = "secondary", width = 76, height = 34, fontSize = 12, onClick = function() if S then S.hubPage = max(1, S.hubPage - 1); refreshAll() end end }
-    pageLbl = UI.Label { text = "1 / 1", fontSize = 12, fontColor = C.text2 }
-    nextBtn = Kit.Btn { text = "下页", variant = "secondary", width = 76, height = 34, fontSize = 12, onClick = function() if S then S.hubPage = S.hubPage + 1; refreshAll() end end }
-    pageNavRow = UI.Panel {
-        width = "100%", flexDirection = "row", justifyContent = "space-between", alignItems = "center", visible = false,
-        children = { prevBtn, pageLbl, nextBtn },
-    }
-
-    hubGrid = UI.Panel {
-        position = "absolute",
-        left = 14,
-        right = 14,
-        top = 124,
-        gap = 10,
-        pointerEvents = "box-none",
-        children = {
-            UI.Panel {
-                width = "100%", flexDirection = "row", flexWrap = "wrap", justifyContent = "space-between", gap = 10,
-                children = { stallCards[1].root, stallCards[2].root, stallCards[3].root, stallCards[4].root },
-            },
-            pageNavRow,
-        },
+        onBack = goBack,
     }
 
     -- 2. 二级商店视图：金银料行 / 毛料早市 / 配石辅料（固定高卡片，零跳变）
@@ -457,7 +580,7 @@ function M.Build()
     local subChildren = {}
     for i = 1, 4 do
         local row = { key = nil }
-        local t = UI.Label { text = "金锭", fontSize = 14, fontFamily = "serif", fontWeight = "bold", fontColor = C.paper }
+        local t = UI.Label { text = "金锭", fontSize = 14, fontFamily = "serif", fontWeight = "normal", fontColor = C.paper }
         local sub = UI.Label { text = "纯度", fontSize = 11.5, fontColor = C.text2 }
         local ico = Kit.Canvas {
             position = "relative", width = 48, height = 48, flexShrink = 0, pointerEvents = "none",
@@ -521,7 +644,7 @@ function M.Build()
     roughRows = {}
     for i = 1, 3 do
         local row = { rough = nil }
-        local t = UI.Label { text = "毛料", fontSize = 14, fontFamily = "serif", fontWeight = "bold", fontColor = C.paper, whiteSpace = "nowrap" }
+        local t = UI.Label { text = "毛料", fontSize = 14, fontFamily = "serif", fontWeight = "normal", fontColor = C.paper, whiteSpace = "nowrap" }
         local sub = UI.Label { text = "线索", fontSize = 11.5, fontColor = C.text2, whiteSpace = "nowrap", maxLines = 1 }
         local ico = Kit.Canvas {
             position = "relative", width = 44, height = 44, flexShrink = 0, pointerEvents = "none",
@@ -556,7 +679,7 @@ function M.Build()
     meleeRows = {}
     for i = 1, 6 do
         local row = { sp = nil }
-        local t = UI.Label { text = "配石", fontSize = 13.5, fontFamily = "serif", fontWeight = "bold", fontColor = C.paper }
+        local t = UI.Label { text = "配石", fontSize = 13.5, fontFamily = "serif", fontWeight = "normal", fontColor = C.paper }
         local sub = UI.Label { text = "10颗/包", fontSize = 11, fontColor = C.text2 }
         local b = Kit.Btn {
             text = "补一包",
@@ -591,7 +714,7 @@ function M.Build()
     moldRows = {}
     for i = 1, 4 do
         local row = { moldId = nil }
-        local t = UI.Label { text = "模具", fontSize = 14, fontFamily = "serif", fontWeight = "bold", fontColor = C.paper }
+        local t = UI.Label { text = "模具", fontSize = 14, fontFamily = "serif", fontWeight = "normal", fontColor = C.paper }
         local sub = UI.Label { text = "纹样", fontSize = 11.5, fontColor = C.text2 }
         local ico = Kit.Canvas {
             position = "relative", width = 48, height = 48, flexShrink = 0, pointerEvents = "none",
@@ -633,7 +756,7 @@ function M.Build()
     end
 
     certEmptyLbl = UI.Label {
-        text = "展柜暂无可送检藏品",
+        text = "暂无可送检藏品",
         width = "100%",
         height = 120,
         fontSize = 13,
@@ -647,7 +770,7 @@ function M.Build()
     for i = 1, 4 do
         local row = { piece = nil }
         local tapPos = nil
-        local t = UI.Label { text = "藏品", fontSize = 13.5, fontFamily = "serif", fontWeight = "bold", fontColor = C.paper, whiteSpace = "nowrap" }
+        local t = UI.Label { text = "藏品", fontSize = 13.5, fontFamily = "serif", fontWeight = "normal", fontColor = C.paper, whiteSpace = "nowrap" }
         local sub = UI.Label { text = "待检", fontSize = 11, fontColor = C.text2, whiteSpace = "nowrap", maxLines = 1 }
         local ico = Kit.Canvas {
             position = "relative", width = 48, height = 48, flexShrink = 0, pointerEvents = "auto",
@@ -729,6 +852,14 @@ function M.Build()
         children = subChildren,
     }
 
+    backHubInnerBtn = Kit.Btn {
+        text = "返回坊市",
+        variant = "secondary",
+        width = "100%",
+        height = 44,
+        fontSize = 13.5,
+        onClick = goBack,
+    }
     backHubBtn = UI.Panel {
         position = "absolute",
         left = 20,
@@ -736,29 +867,238 @@ function M.Build()
         bottom = 18,
         visible = false,
         pointerEvents = "box-none",
-        children = {
-            Kit.Btn {
-                text = "返回坊市",
-                variant = "secondary",
-                width = "100%",
-                height = 44,
-                fontSize = 13.5,
-                onClick = function() switchView("hub") end,
-            },
-        },
+        children = { backHubInnerBtn },
     }
 
+    local function hitNodeId(x, y)
+        if not S or not S.hotspots then return nil end
+        for _, hs in ipairs(S.hotspots) do
+            if x >= hs.x and x <= (hs.x + hs.w) and y >= hs.y and y <= (hs.y + hs.h) then
+                return hs.id
+            end
+        end
+        return nil
+    end
+
     local canvas = Kit.Canvas {
+        onDown = function(x, y)
+            if not S or not MAP_SCENES[S.view or "hub"] then return end
+            local id = hitNodeId(x, y)
+            S.tap = { x = x, y = y, id = id }
+            S.pressedId = id
+        end,
+        onMove = function(x, y)
+            if S and S.tap and sqrt((x - S.tap.x) ^ 2 + (y - S.tap.y) ^ 2) > 16 then
+                S.pressedId = nil
+            end
+        end,
+        onUp = function(x, y)
+            if not S then return end
+            local tp = S.tap
+            S.tap = nil
+            S.pressedId = nil
+            if not tp or not MAP_SCENES[S.view or "hub"] then return end
+            if sqrt((x - tp.x) ^ 2 + (y - tp.y) ^ 2) <= 16 then
+                local id = hitNodeId(x, y)
+                if id and id == tp.id then
+                    openNode(id)
+                end
+            end
+        end,
         onDraw = function(vg, _, _, w, h)
             if not S then return end
-            Draw.ImageCover(vg, "Textures/Scenes/public_auction_bg.png", 0, 0, w, h, 0.5)
+            S.lastCanvasSize = { w = w, h = h }
+            local v = S.view or "hub"
+            local scene = MAP_SCENES[v]
+
+            if scene then
+                local ox, oy, dw, dh = Draw.ImageCover(vg, scene.bg, 0, 0, w, h, 0.50)
+
+                -- 顶部柔暗渐变，保障顶栏与横匾识读清晰
+                if nvgLinearGradient then
+                    local topGrad = nvgLinearGradient(vg, 0, 0, 0, 108, nvgRGBA(8, 12, 11, 200), nvgRGBA(8, 12, 11, 0))
+                    nvgBeginPath(vg)
+                    nvgRect(vg, 0, 0, w, 108)
+                    nvgFillPaint(vg, topGrad)
+                    nvgFill(vg)
+                end
+
+                -- 顶部标题横匾
+                if not scene.showMetals then
+                    local hpw, hph = 172, 38
+                    local hpx = floor((w - hpw) * 0.5)
+                    local hpy = 56
+                    local lineW = max(16, min(48, hpx - 18))
+                    local cy = hpy + hph * 0.5
+                    local dL = hpx - 6
+                    local dR = hpx + hpw + 6
+                    nvgBeginPath(vg)
+                    nvgMoveTo(vg, dL - lineW, cy)
+                    nvgLineTo(vg, dL, cy)
+                    nvgMoveTo(vg, dR, cy)
+                    nvgLineTo(vg, dR + lineW, cy)
+                    nvgStrokeColor(vg, nvgRGBA(218, 188, 128, 165))
+                    nvgStrokeWidth(vg, 1.0)
+                    nvgStroke(vg)
+
+                    for _, dx in ipairs({ dL, dR }) do
+                        nvgBeginPath(vg)
+                        nvgMoveTo(vg, dx, cy - 3.5)
+                        nvgLineTo(vg, dx + 3.5, cy)
+                        nvgLineTo(vg, dx, cy + 3.5)
+                        nvgLineTo(vg, dx - 3.5, cy)
+                        nvgClosePath(vg)
+                        nvgFillColor(vg, nvgRGBA(223, 193, 134, 210))
+                        nvgFill(vg)
+                    end
+
+                    Draw.RoundRect(vg, hpx + 2, hpy + 3, hpw - 4, hph - 2, 8, nvgRGBA(0, 0, 0, 135))
+                    Draw.NineSlice(vg, "Textures/UI/btn_ink.png", hpx, hpy, hpw, hph, { dstX = 12, dstY = 12, srcX = 28, srcY = 26 }, 0.98)
+                    Draw.TextFit(vg, w * 0.5, cy, scene.title, hpw - 24, 17, C.gold, "c", "m", "serif", "normal", 2.0)
+                else
+                    local hpw = min(w - 28, 332)
+                    local hph = 52
+                    local hpx = floor((w - hpw) * 0.5)
+                    local hpy = 56
+                    Draw.PlaqueBox(vg, hpx, hpy, hpw, hph, 10)
+                    Draw.TextFit(vg, w * 0.5, hpy + 18, scene.title, hpw - 20, 15, C.gold, "c", "m", "serif", "normal", 2.0)
+                    local subHdr = string.format("金矿:%d 银矿:%d | 银:%d 金:%d 玫:%d 铂:%d",
+                        Store.OreCount("gold"), Store.OreCount("silver"),
+                        Store.IngotCount("silver"), Store.IngotCount("gold"), Store.IngotCount("rose"), Store.IngotCount("platinum"))
+                    Draw.TextFit(vg, w * 0.5, hpy + 39, subHdr, hpw - 18, 10.5, C.text2, "c", "m", "sans", "normal")
+                end
+
+                local minY = scene.showMetals and 118 or 106
+                local maxY = h - 50
+                local pulse = 0.5 + 0.5 * sin((S.pulseT or 0) * 2.8)
+                local plaqueHits, buildingHits, plaquesOut = {}, {}, {}
+
+                for _, node in ipairs(scene.nodes) do
+                    local btxt = nil
+                    if node.badge then
+                        btxt = node.badge()
+                    elseif node.stallId then
+                        local st = STALL_BY_ID[node.stallId]
+                        if st and st.badge then btxt = st.badge() end
+                    end
+                    local hasBadge = (btxt ~= nil and btxt ~= "")
+                    local isPressed = (S.pressedId == node.id)
+                    local tx = ox + dw * node.tu
+                    local ty = oy + dh * node.tv
+
+                    if (isPressed or hasBadge) and nvgRadialGradient then
+                        local rad = isPressed and 54 or (30 + pulse * 10)
+                        local alpha = isPressed and 130 or floor(40 + pulse * 36)
+                        local gp = nvgRadialGradient(vg, tx, ty, 3, rad, nvgRGBA(232, 198, 122, alpha), nvgRGBA(232, 198, 122, 0))
+                        nvgBeginPath(vg)
+                        nvgCircle(vg, tx, ty, rad)
+                        nvgFillPaint(vg, gp)
+                        nvgFill(vg)
+                    end
+
+                    local pw = node.pw or 110
+                    local ph = 34
+                    local px = floor(max(10, min(w - pw - (hasBadge and 14 or 10), ox + dw * node.pu - pw * 0.5)))
+                    local py = floor(max(minY + (hasBadge and 11 or 0), min(maxY - ph, oy + dh * node.pv - ph * 0.5)))
+
+                    if scene.drawPins then
+                        local ax = px + pw * 0.5
+                        local ay = (ty >= py + ph * 0.5) and (py + ph - 3) or (py + 3)
+                        local dist = sqrt((tx - ax) ^ 2 + (ty - ay) ^ 2)
+                        if dist > 12 then
+                            nvgSave(vg)
+                            if nvgLineCap and NVG_ROUND then nvgLineCap(vg, NVG_ROUND) end
+                            local function strokePtr(col, lw)
+                                nvgBeginPath(vg)
+                                nvgMoveTo(vg, ax, ay)
+                                nvgLineTo(vg, tx, ty)
+                                nvgStrokeColor(vg, col)
+                                nvgStrokeWidth(vg, lw)
+                                nvgStroke(vg)
+                            end
+                            strokePtr(nvgRGBA(10, 14, 12, 195), 2.6)
+                            strokePtr(nvgRGBA(226, 200, 144, 232), 1.25)
+                            nvgRestore(vg)
+                        end
+                        if not Draw.ImageBox(vg, "Textures/UI/pin_jade_gold.png", tx, ty, 18, 18, 0, 1.0) then
+                            nvgBeginPath(vg)
+                            nvgCircle(vg, tx, ty, 4)
+                            nvgFillColor(vg, Theme.Nvg(C.jade, 255))
+                            nvgFill(vg)
+                        end
+                    end
+
+                    Draw.RoundRect(vg, px + 2, py + 4, pw - 4, ph - 2, 7, nvgRGBA(0, 0, 0, 130))
+                    if isPressed then
+                        Draw.NineSlice(vg, "Textures/UI/btn_ink_active.png", px, py + 1, pw, ph, { dstX = 15, dstY = 13, srcX = 40, srcY = 36 }, 1.0)
+                    else
+                        Draw.NineSlice(vg, "Textures/UI/btn_ink.png", px, py, pw, ph, { dstX = 12, dstY = 12, srcX = 28, srcY = 26 }, 0.98)
+                    end
+                    Draw.TextFit(vg, px + pw * 0.5, py + ph * 0.5 + (isPressed and 1 or 0), node.label, pw - 16, 14.5, C.gold, "c", "m", "serif", "normal", 1.2)
+
+                    local bx, by, bw, bh
+                    if hasBadge then
+                        bw = floor(max(38, min(64, Draw.MeasureWidth(vg, btxt, 10.5, "sans", "normal") + 14)))
+                        bh = 17
+                        bx = floor(min(w - bw - 4, px + pw - bw + 6))
+                        by = floor(max(4, py - 11))
+                        if btxt == "标王" then
+                            Draw.RoundRect(vg, bx, by, bw, bh, 5, nvgRGBA(218, 178, 92, 248), nvgRGBA(255, 242, 200, 235), 1.0)
+                            Draw.Text(vg, bx + bw * 0.5, by + bh * 0.5, btxt, 10.5, { 26, 22, 16, 255 }, "c", "m", "sans", "normal")
+                        else
+                            Draw.RoundRect(vg, bx, by, bw, bh, 5, Theme.Nvg(C.cinnabar, 244), nvgRGBA(244, 214, 158, 220), 1.0)
+                            Draw.Text(vg, bx + bw * 0.5, by + bh * 0.5, btxt, 10.5, C.paper, "c", "m", "sans", "normal")
+                        end
+                    end
+
+                    plaquesOut[#plaquesOut + 1] = {
+                        id = node.id, label = node.label, badge = btxt,
+                        x = px, y = py, w = pw, h = ph,
+                        bx = bx, by = by, bw = bw, bh = bh,
+                    }
+                    plaqueHits[#plaqueHits + 1] = { id = node.id, x = px - 2, y = py - 2, w = pw + 4, h = ph + 4 }
+
+                    local hx = max(0, ox + dw * node.u)
+                    local hy = max(minY - 8, oy + dh * node.v)
+                    local hx2 = min(w, ox + dw * (node.u + node.uw))
+                    local hy2 = min(h - 44, oy + dh * (node.v + node.vh))
+                    if hx2 > hx + 8 and hy2 > hy + 8 then
+                        buildingHits[#buildingHits + 1] = { id = node.id, x = hx, y = hy, w = hx2 - hx, h = hy2 - hy }
+                    end
+                end
+
+                local mergedHits = {}
+                for _, hRec in ipairs(plaqueHits) do mergedHits[#mergedHits + 1] = hRec end
+                for _, hRec in ipairs(buildingHits) do mergedHits[#mergedHits + 1] = hRec end
+                S.hotspots = mergedHits
+                S.lastPlaques = plaquesOut
+
+                -- 底部极窄指引条
+                local barH = 42
+                local barY = h - barH
+                nvgBeginPath(vg)
+                nvgRect(vg, 0, barY, w, barH)
+                nvgFillColor(vg, nvgRGBA(14, 18, 17, 226))
+                nvgFill(vg)
+                nvgBeginPath(vg)
+                nvgMoveTo(vg, 0, barY)
+                nvgLineTo(vg, w, barY)
+                nvgStrokeColor(vg, nvgRGBA(214, 182, 122, 150))
+                nvgStrokeWidth(vg, 1.0)
+                nvgStroke(vg)
+                Draw.TextFit(vg, w * 0.5, barY + barH * 0.5, scene.hint, w - 32, 13, C.gold, "c", "m", "serif", "normal", 1.2)
+                return
+            end
+
+            S.hotspots = {}
+            S.lastPlaques = {}
+            Draw.ImageCover(vg, SUB_BG[v] or "Textures/Scenes/public_auction_bg.png", 0, 0, w, h, 0.5)
             nvgBeginPath(vg)
             nvgRect(vg, 0, 0, w, h)
             nvgFillColor(vg, nvgRGBA(8, 10, 9, 178))
             nvgFill(vg)
 
             local titleMap = {
-                hub = "宝匠坊市 · 择市交易",
                 cert_agency = "鉴证中心 · 权威出证",
                 metal_shop = "金银料行 · 购金银锭",
                 rough_market = "毛料早市 · 每日三石",
@@ -768,9 +1108,9 @@ function M.Build()
             local pw = min(w - 28, 344)
             local px = floor((w - pw) * 0.5)
             Draw.PlaqueBox(vg, px, 56, pw, 54, 10)
-            Draw.TextFit(vg, w * 0.5, 73, titleMap[S.view or "hub"] or "宝匠坊市", pw - 20, 13.5, C.gold, "c", "m", "serif", "bold")
+            Draw.TextFit(vg, w * 0.5, 73, titleMap[v] or "宝匠坊市", pw - 20, 13.5, C.gold, "c", "m", "serif", "normal")
             local subHdr
-            if S.view == "cert_agency" then
+            if v == "cert_agency" then
                 subHdr = "常规鉴证定级 · 珍品大证认产地"
             else
                 subHdr = string.format("金矿:%d 银矿:%d | 银:%d 金:%d 玫:%d 铂:%d",
@@ -780,7 +1120,7 @@ function M.Build()
             Draw.TextFit(
                 vg, w * 0.5, 95,
                 subHdr,
-                pw - 18, 10.5, C.text2, "c", "m", "sans", "bold"
+                pw - 18, 10.5, C.text2, "c", "m", "sans", "normal"
             )
         end,
     }
@@ -791,7 +1131,7 @@ function M.Build()
         height = "100%",
         visible = false,
         pointerEvents = "box-none",
-        children = { canvas, topbar, hubGrid, subContainer, backHubBtn },
+        children = { canvas, topbar, subContainer, backHubBtn },
     }
     M.page = page
     return page
@@ -811,15 +1151,21 @@ function M.Enter(data)
             end
         end
     end
+    local initView = (data.view and VALID_VIEWS[data.view]) and data.view or "hub"
     S = {
-        view = data.view or "hub",
-        hubPage = 1,
+        view = initView,
         certPage = certPage,
+        pulseT = 0,
+        hotspots = {},
+        lastPlaques = {},
     }
     refreshAll()
 end
 
-function M.Update(_)
+function M.Update(dt)
+    if S then
+        S.pulseT = (S.pulseT or 0) + (tonumber(dt) or 0)
+    end
 end
 
 function M.Exit()
@@ -829,6 +1175,18 @@ end
 
 function M.SwitchView(viewName)
     switchView(viewName)
+end
+
+function M._GetQa()
+    return {
+        S = S,
+        switchView = switchView,
+        openNode = openNode,
+        goBack = goBack,
+        topbar = topbar,
+        backHubInnerBtn = backHubInnerBtn,
+        Economy = Economy,
+    }
 end
 
 return M

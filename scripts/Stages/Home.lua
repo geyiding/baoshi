@@ -193,7 +193,8 @@ function M.Build()
             Draw.TextFit(vg, w * 0.5, 62, string.format("第 %d 天 · %s", Store.state.day or 1, rank.name), w - 32, 12.5, C.gold, "c", "m", "serif", "bold", 0.5)
 
             local cap = Config.CabinetCapacity(Store.state)
-            local pieceCnt = #(Store.state.pieces or {})
+            local cabCnt = Store.CabinetCount()
+            local vaultCnt = Store.VaultCount()
             local haulCnt = #(Store.state.warehouse or {})
             local needMarketDot = Economy.HasDeliverableOrder() or Economy.IsAuctionDay() or Economy.IsCatalogDay()
 
@@ -203,12 +204,13 @@ function M.Build()
             local tx1, ty1 = ox + dw * 0.16, oy + dh * 0.44
             local px1 = clampPlaqueX(ox + dw * 0.25, pw, w)
             local py1 = floor(max(86, oy + dh * 0.20))
+            local cabSub = vaultCnt > 0 and string.format("展%d/%d · 库%d", cabCnt, cap, vaultCnt) or string.format("陈列 %d/%d", cabCnt, cap)
             local r1 = Draw.CalloutPlaque(vg, {
                 x = px1, y = py1, w = pw, h = ph,
                 tx = tx1, ty = ty1,
                 bx = px1 + pw * 0.5, by = ty1 - 18,
                 title = "珍宝展柜",
-                sub = string.format("陈列 %d/%d", pieceCnt, cap),
+                sub = cabSub,
                 showDot = false,
             })
 

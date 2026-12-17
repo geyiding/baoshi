@@ -487,6 +487,26 @@ local CLIENT_POOL = { "街口银楼", "南市玉器行", "林家绣楼", "沈氏
 -- 高级定制（声望 40 起）：多石作品，酬金高、声望加成大
 local VIP_POOL = { "沈氏婚庆", "城东藏家", "周家二小姐", "外滩洋行" }
 
+local CLIENT_TRAIT_POOL = {
+    ["街口银楼"]   = { "shrewd", "stingy" },
+    ["南市玉器行"] = { "connoisseur", "shrewd" },
+    ["林家绣楼"]   = { "easygoing", "impatient" },
+    ["沈氏婚庆"]   = { "wealthy", "impatient" },
+    ["茶馆古玩客"] = { "connoisseur", "easygoing" },
+    ["城东藏家"]   = { "connoisseur", "wealthy" },
+    ["周家二小姐"] = { "wealthy", "impatient" },
+    ["外滩洋行"]   = { "wealthy", "shrewd" },
+}
+
+local function pickClientTrait(client, rng)
+    local pool = CLIENT_TRAIT_POOL[client]
+    if pool and #pool > 0 then
+        local idx = rng and (floor(rng() * #pool) + 1) or 1
+        return pool[idx] or pool[1]
+    end
+    return "easygoing"
+end
+
 M.MAX_ACTIVE_ORDERS = 4
 M.ORDER_URGENCIES = {
     rush   = { id = "rush",   label = "特急", rewardMul = 1.45, fameBonus = 4, penaltyRate = 0.25, famePenalty = 4 },
@@ -527,6 +547,7 @@ local function applyOrderUrgency(ord, rng, day, isCustom, forceNormal)
     ord.fame = (ord.fame or 10) + cfg.fameBonus
     ord.penalty = max(50, Config.RoundPrice(rew * cfg.penaltyRate))
     ord.famePenalty = cfg.famePenalty
+    ord.trait = ord.trait or pickClientTrait(ord.client, rng)
     ord.accepted = false
     return ord
 end
@@ -1457,6 +1478,11 @@ M.BUYER_TRAITS = {
             pitchedMiss = "少跟我扯工艺，耐心不多了！",
             deal = "痛快成交，包起来吧！",
             walk = "太墨迹了，不伺候啦！",
+            orderNormal = "掌柜，按单打一件，麻利点！",
+            orderUrgent = "急着戴呢，这几天能赶出来不？",
+            orderCustom = "要件定制货，越快交货越好！",
+            sellerReal = "急着脱手，价钱合适马上拿走！",
+            sellerTreated = "爽快点，晚了这成色就被抢光！",
         },
     },
     shrewd = {
@@ -1473,6 +1499,11 @@ M.BUYER_TRAITS = {
             pitchedMiss = "听故事可值不了钱，别虚抬。",
             deal = "算盘对齐，这单划算！",
             walk = "漫天要价，改日再来吧。",
+            orderNormal = "按市价开单，工细就准时结账。",
+            orderUrgent = "工期紧加了赏，晚了按约扣金。",
+            orderCustom = "这件定制要严丝合缝，别糊弄。",
+            sellerReal = "照行价让两成，掌柜掌掌眼？",
+            sellerTreated = "急需回款才出，不二价看看吧。",
         },
     },
     connoisseur = {
@@ -1489,6 +1520,11 @@ M.BUYER_TRAITS = {
             pitchedMiss = "老藏家只看眼前这手做工，不听产地。",
             deal = "承蒙割爱，必当珍藏！",
             walk = "缘分未到，另寻别家吧。",
+            orderNormal = "劳烦掌柜慢工细活，品相要正。",
+            orderUrgent = "赴雅集急用，成色万不可将就。",
+            orderCustom = "久闻大名，特来托付这件定制。",
+            sellerReal = "旧藏腾柜，诚心寻个懂行买家。",
+            sellerTreated = "老物件出手，掌柜不妨细细品。",
         },
     },
     stingy = {
@@ -1505,6 +1541,11 @@ M.BUYER_TRAITS = {
             pitchedMiss = "花里胡哨少吹嘘，差点不想谈了！",
             deal = "好歹没吃亏，拿货走人！",
             walk = "心太黑了，买不起买不起！",
+            orderNormal = "钱我可数好了，按样做别多收。",
+            orderUrgent = "加急费已算满，千万别拖期啊！",
+            orderCustom = "定制虽贵点，手艺可得值回价。",
+            sellerReal = "少一分都不卖，够便宜你了！",
+            sellerTreated = "亏本转出的，别再狠压价啦！",
         },
     },
     wealthy = {
@@ -1521,6 +1562,11 @@ M.BUYER_TRAITS = {
             pitchedMiss = "我挑宝贝看排面，少聊琐碎瑕丝。",
             deal = "合该归我，取金来！",
             walk = "扫兴，换下一家银楼！",
+            orderNormal = "钱不是问题，只管照体面了做！",
+            orderUrgent = "加急重赏！务必准时送到府上。",
+            orderCustom = "替我精制一件压场，重金酬谢。",
+            sellerReal = "闲置小玩意，你看着给个价吧。",
+            sellerTreated = "收着占地方，凑个整数带走吧。",
         },
     },
     easygoing = {
@@ -1537,9 +1583,118 @@ M.BUYER_TRAITS = {
             pitchedMiss = "哈哈，这个我不太懂，稍加一点。",
             deal = "开心成交，下回还照顾您！",
             walk = "预算实在超了，改天再看。",
+            orderNormal = "掌柜手艺稳，再劳您打一件。",
+            orderUrgent = "这回有点赶，辛苦掌柜加个班！",
+            orderCustom = "家里有喜事，专门来找您定制！",
+            sellerReal = "家传老物件，熟客优先让给您。",
+            sellerTreated = "手头紧转给您，您看着拿主意。",
         },
     },
 }
+
+local METAL_SHORT = { silver = "925银", gold = "18K金", rose = "玫瑰金", platinum = "铂金" }
+local METAL_PROD = { band = "竹节戒", earring = "流苏耳环", bangle = "古法手镯", lock = "平安金锁" }
+
+function M.GetGuestTrait(entity)
+    local tid = entity and entity.trait
+    if tid and M.BUYER_TRAITS[tid] then
+        return M.BUYER_TRAITS[tid]
+    end
+    local fb = pickClientTrait(entity and entity.client)
+    return M.BUYER_TRAITS[fb] or M.BUYER_TRAITS.easygoing
+end
+
+function M.OrderSpeakLine(ord)
+    local tr = M.GetGuestTrait(ord)
+    local L = tr.lines or {}
+    if ord and ord.custom then
+        return L.orderCustom or L.orderNormal or "劳烦掌柜定制一件。"
+    elseif ord and (ord.urgency == "rush" or ord.urgency == "urgent") then
+        return L.orderUrgent or L.orderNormal or "烦请掌柜加急赶制。"
+    end
+    return L.orderNormal or "劳烦掌柜按单制一件。"
+end
+
+function M.SellerSpeakLine(sl)
+    local tr = M.GetGuestTrait(sl)
+    local L = tr.lines or {}
+    local treated = (sl and sl.isTreated == true)
+        or (sl and sl.piece and type(sl.piece.treat) == "table" and sl.piece.treat.level == "处理")
+    if treated then
+        return L.sellerTreated or (sl and sl.quote) or "急转一件旧货，掌柜给个价？"
+    end
+    return L.sellerReal or (sl and sl.quote) or "旧藏腾柜，诚心寻个懂行买家。"
+end
+
+function M.OrderSpecSummary(ord)
+    ord = ord or {}
+    local gWord = ((ord.minGrade or 2) >= 3) and "珍品" or "良品"
+    local gVal = gWord .. "起"
+    if ord.kind == "gem" then
+        local sp = Species.SPECIES[ord.species]
+        local spName = (sp and sp.name) or "宝石"
+        local mShort = METAL_SHORT[ord.metal] or "18K金"
+        local mtW = (ord.mount == "pendant") and "吊坠" or "戒指"
+        local mtShort = (ord.mount == "pendant") and "坠" or "戒"
+        if ord.halo then
+            return {
+                itemName = "钻围" .. spName .. mtW,
+                minGradeWord = gWord,
+                specs = { { "主石", spName }, { "工艺", "钻围光环" }, { "款式", mShort .. mtShort }, { "品级", gVal } },
+                specLine = string.format("钻围 · %s · %s", mShort, gVal),
+                shortLine = "钻围·" .. gVal,
+            }
+        else
+            local cutW = CUT_SHORT[ord.cut] or "不限"
+            return {
+                itemName = spName .. mtW,
+                minGradeWord = gWord,
+                specs = { { "主石", spName }, { "切工", cutW }, { "款式", mShort .. mtShort }, { "品级", gVal } },
+                specLine = string.format("%s · %s · %s", cutW, mShort, gVal),
+                shortLine = cutW .. "·" .. gVal,
+            }
+        end
+    elseif ord.kind == "jade" then
+        local sDef = JadeData.STONES[ord.stone] or JadeData.STONES.jade
+        local pDef = JadeData.PRODUCTS[ord.product] or JadeData.PRODUCTS.buckle
+        local sName = sDef.name or sDef.prefix or "玉石"
+        local pName = pDef.name or "玉件"
+        return {
+            itemName = (sDef.prefix or sDef.name or "") .. pName,
+            minGradeWord = gWord,
+            specs = { { "玉料", sName }, { "器型", pName }, { "品级", gVal } },
+            specLine = string.format("%s · %s", pName, gVal),
+            shortLine = gVal,
+        }
+    elseif ord.kind == "metal" then
+        local mShort = METAL_SHORT[ord.metal] or "18K金"
+        local pName = (MetalData.PRODUCTS and MetalData.PRODUCTS[ord.product] and MetalData.PRODUCTS[ord.product].name) or METAL_PROD[ord.product] or "金饰"
+        return {
+            itemName = MetalData.MetalPieceName(ord.metal, ord.product, nil),
+            minGradeWord = gWord,
+            specs = { { "金料", mShort }, { "款式", pName }, { "品级", gVal } },
+            specLine = string.format("%s · %s · %s", mShort, pName, gVal),
+            shortLine = gVal,
+        }
+    elseif ord.kind == "multi" then
+        local mel = ord.melee or "diamond"
+        local word = (mel == "diamond") and "满钻" or ((MultiData.SHORT[mel] or "碎钻") .. "排")
+        return {
+            itemName = word .. "手链",
+            minGradeWord = gWord,
+            specs = { { "配石", word }, { "款式", "网球手链" }, { "品级", gVal } },
+            specLine = string.format("%s · 网球链 · %s", word, gVal),
+            shortLine = gVal,
+        }
+    end
+    return {
+        itemName = ord.title or "定制件",
+        minGradeWord = gWord,
+        specs = { { "品级", gVal } },
+        specLine = gVal,
+        shortLine = gVal,
+    }
+end
 
 -- A2：从作品真实属性提炼 2~3 个可讲工艺卖点（只列作品真具备的）
 ---@param piece table|nil
@@ -1590,7 +1745,7 @@ end
 
 local function sellablePieces()
     local out = {}
-    for _, p in ipairs(Store.state.pieces or {}) do
+    for _, p in ipairs(Store.CabinetPieces()) do
         if not p.master then out[#out + 1] = p end
     end
     return out
@@ -1606,7 +1761,7 @@ local function makeBuyerEntry(piece, day, seq, fame)
     local initAdd = cb and cb.buyerInitBonus or 0.0
     local maxAdd = cb and cb.buyerMaxBonus or 0.0
     local offer = max(60, floor(baseVal * (tr.initMul + initAdd) / 10) * 10)
-    local showcaseBonus = (Config.HasAbility(Store.state, "cabinet") and Store.state.showcasePieceId and Store.FindPiece(Store.state.showcasePieceId) ~= nil) and 0.10 or 0.0
+    local showcaseBonus = (Config.HasAbility(Store.state, "cabinet") and Store.state.showcasePieceId and Store.IsInCabinet(Store.FindPiece(Store.state.showcasePieceId))) and 0.10 or 0.0
     local maxP = max(offer + 20, floor(baseVal * (tr.maxMul + showcaseBonus + maxAdd) / 10) * 10)
     return {
         id = string.format("buy_%d_%d", day, seq),
@@ -1662,7 +1817,7 @@ function M.EnsureBuyers(day)
     else
         for i = #list, 1, -1 do
             local b = list[i]
-            if b.state == "sold" or b.state == "dismissed" or not Store.FindPiece(b.pieceId) then
+            if b.state == "sold" or b.state == "dismissed" or not Store.IsInCabinet(Store.FindPiece(b.pieceId)) then
                 table.remove(list, i)
             end
         end
@@ -2367,16 +2522,20 @@ local function makeSellerEntry(day, seq, fame)
     local askMul = isTreated and (0.62 + pr() * 0.16) or (0.45 + pr() * 0.20)
     local ask = max(120, Config.RoundPrice(A * askMul))
     local client = CLIENT_POOL[floor(pr() * #CLIENT_POOL) + 1]
-    return {
+    local trait = pickClientTrait(client, pr)
+    local slObj = {
         id = string.format("sell_%d_%d", day, seq),
         client = client,
+        trait = trait,
+        isTreated = isTreated == true,
         state = "active",
         ask = ask,
         apparentPrice = A,
         haggled = false,
         piece = piece,
-        quote = isTreated and "货色难得，急周转诚心出。" or "祖传老货，家里急用低价转。",
     }
+    slObj.quote = M.SellerSpeakLine(slObj)
+    return slObj
 end
 
 function M.EnsureSellers(day)
@@ -2467,7 +2626,8 @@ local function materializeQueueGuest(q, idx)
     if not q or q.handled then return nil end
     if q.kind == "buyer" then
         local b = findBuyerById(q.refId)
-        local p = b and b.state ~= "sold" and b.state ~= "dismissed" and Store.FindPiece(b.pieceId) or nil
+        local cand = b and b.state ~= "sold" and b.state ~= "dismissed" and Store.FindPiece(b.pieceId) or nil
+        local p = (cand and Store.IsInCabinet(cand)) and cand or nil
         if not b or not p then
             q.handled = true
             return nil
@@ -2552,10 +2712,6 @@ end
 function M.BuyFromSeller(sellerId, customPrice)
     local s = M.FindSeller(sellerId)
     if not s or s.state ~= "active" or not s.piece then return false, "卖货客已离开" end
-    local cap = Config.CabinetCapacity(Store.state)
-    if #(Store.state.pieces or {}) >= cap then
-        return false, "展柜已满，先清理或升级"
-    end
     local price = floor(customPrice or s.ask or 0)
     if not M.SpendMoney(price, "前厅收货：" .. (s.piece.name or "")) then
         return false, string.format("现金不足 %s 金", Config.FmtMoney(price))
@@ -2564,12 +2720,12 @@ function M.BuyFromSeller(sellerId, customPrice)
     p.bought = { from = "卖货客·" .. (s.client or ""), price = price, day = Store.state.day or 1 }
     p.costPaid = price
     M.RefreshPieceAppraisal(p)
-    Store.AddPiece(p)
+    local _, inVault = Store.AddPiece(p)
     s.state = "bought"
     markQueueHandled("seller", sellerId)
     Store.MarkDirty()
     Store.Flush()
-    return true, p, price
+    return true, p, price, inVault
 end
 
 function M.RefuseSeller(sellerId)
@@ -2677,7 +2833,7 @@ function M.IssueCertificate(piece, tier)
     if cert.authentic and piece.id then
         local cb = CertData.GetBonus(piece)
         local newBase = max(100, floor(piece.price or 400))
-        local showcaseBonus = (Config.HasAbility(Store.state, "cabinet") and Store.state.showcasePieceId and Store.FindPiece(Store.state.showcasePieceId) ~= nil) and 0.10 or 0.0
+        local showcaseBonus = (Config.HasAbility(Store.state, "cabinet") and Store.state.showcasePieceId and Store.IsInCabinet(Store.FindPiece(Store.state.showcasePieceId))) and 0.10 or 0.0
         for _, b in ipairs(Store.state.buyers or {}) do
             if b.pieceId == piece.id and b.state == "active" then
                 local tr = M.BUYER_TRAITS[b.trait] or M.BUYER_TRAITS.easygoing

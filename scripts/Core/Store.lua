@@ -1123,29 +1123,201 @@ function M.ShopName()
     return (n and n ~= "") and n or "宝匠"
 end
 
----@param piece table
-function M.AddPiece(piece)
-    piece.id = piece.id or M.NewId()
-    if not piece.slot then
-        local used = {}
-        for _, p in ipairs(M.state.pieces) do
-            if p.slot then used[p.slot] = true end
+function M.IsInVault(p)
+    return type(p) == "table" and p.stored == true
+end
+
+function M.IsInCabinet(p)
+    return type(p) == "table" and p.stored ~= true
+end
+
+function M.CanCarvePiece(p)
+    return type(p) == "table" and not p.master and p.kind == "jade" and p.product == "plaque"
+end
+
+function M.CanMountPiece(p)
+    return type(p) == "table" and not p.master and p.kind == "jade" and p.product == "cabochon" and not p.metal
+end
+
+function M.CabinetPieces()
+    local out = {}
+    for _, p in ipairs(M.state.pieces or {}) do
+        if type(p) == "table" and p.stored ~= true then
+            out[#out + 1] = p
         end
-        local s = 1
-        while used[s] do s = s + 1 end
-        piece.slot = s
+    end
+    return out
+end
+
+function M.VaultPieces()
+    local out = {}
+    for _, p in ipairs(M.state.pieces or {}) do
+        if type(p) == "table" and p.stored == true then
+            out[#out + 1] = p
+        end
+    end
+    return out
+end
+
+function M.CabinetCount()
+    return #M.CabinetPieces()
+end
+
+function M.VaultCount(filter)
+    if filter == "craftable" then
+        local cnt = 0
+        for _, p in ipairs(M.state.pieces or {}) do
+            if type(p) == "table" and p.stored == true and (M.CanCarvePiece(p) or M.CanMountPiece(p)) then
+                cnt = cnt + 1
+            end
+        end
+        return cnt
+    end
+    return #M.VaultPieces()
+end
+
+function M.BuildRoughFromPiece(p)
+    local seed = p.seed or 421
+    local stone = p.stone or "jade"
+    local hue = p.hue or "green"
+    local zhong = p.zhong or 0.6
+    local J = p.J
+    if not J then
+        J = JadeData.MakeJadeRough(seed, { stone = stone, zhong = zhong, hue = hue, colorAmt = p.green or 0.5 }).J
+    end
+    local rough = {
+        id = p.id,
+        kind = "jade",
+        stone = stone,
+        hue = hue,
+        zhong = zhong,
+        seed = seed,
+        J = J,
+        crack = p.crack,
+        cracks = p.cracks,
+        phenom = p.phenom,
+        originId = p.originId,
+        originName = p.originName,
+        costPaid = p.costPaid,
+        partner = p.partner,
+        treat = p.treat,
+    }
+    return rough, (p.toRough or Poly.MatScale(0.48, 0.48, 0.48))
+end
+
+---@param piece table
+---@param opts table|nil
+function M.AddPiece(piece, opts)
+    if piece.id then
+        local ex = M.FindPiece(piece.id)
+        if ex then
+            return ex, (ex.stored == true)
+        end
+    end
+    piece.id = piece.id or M.NewId()
+    M.state.pieces = M.state.pieces or {}
+    if opts and opts.toVault then
+        piece.stored = true
+        piece.slot = nil
+    else
+        local used = {}
+        for _, p in ipairs(M.CabinetPieces()) do
+            if type(p.slot) == "number" then used[p.slot] = true end
+        end
+        local cap = Config.CabinetCapacity(M.state)
+        local chosen = nil
+        if opts and type(opts.slot) == "number" and opts.slot >= 1 and opts.slot <= cap and not used[opts.slot] then
+            chosen = opts.slot
+        else
+            for s = 1, cap do
+                if not used[s] then
+                    chosen = s
+                    break
+                end
+            end
+        end
+        if chosen then
+            piece.stored = nil
+            piece.slot = chosen
+        else
+            piece.stored = true
+            piece.slot = nil
+        end
     end
     table.insert(M.state.pieces, 1, piece)
     M.MarkDirty()
     M.Flush()
-    return piece
+    return piece, (piece.stored == true)
 end
 
 function M.FindPiece(id)
-    for _, p in ipairs(M.state.pieces) do
+    for _, p in ipairs(M.state.pieces or {}) do
         if p.id == id then return p end
     end
     return nil
+end
+
+function M.MoveToVault(id)
+    local p = M.FindPiece(id)
+    if not p then return false, "未找到藏品" end
+    if p.master then return false, "赠藏不可下架" end
+    if p.stored == true then return true end
+    if M.state.showcasePieceId == id then M.state.showcasePieceId = nil end
+    p.stored = true
+    p.slot = nil
+    M.MarkDirty()
+    M.Flush()
+    return true
+end
+
+function M.MoveToCabinet(id, targetSlot)
+    local p = M.FindPiece(id)
+    if not p then return false, "未找到藏品" end
+    if p.stored ~= true then return true, p.slot end
+    local cap = Config.CabinetCapacity(M.state)
+    local used = {}
+    for _, it in ipairs(M.CabinetPieces()) do
+        if type(it.slot) == "number" then used[it.slot] = true end
+    end
+    local chosen = nil
+    if type(targetSlot) == "number" and targetSlot >= 1 and targetSlot <= cap and not used[targetSlot] then
+        chosen = targetSlot
+    else
+        for s = 1, cap do
+            if not used[s] then
+                chosen = s
+                break
+            end
+        end
+    end
+    if not chosen then
+        return false, "展柜已满，先下架或升级"
+    end
+    p.stored = nil
+    p.slot = chosen
+    M.MarkDirty()
+    M.Flush()
+    return true, chosen
+end
+
+function M.ReplacePiece(oldId, newPiece)
+    newPiece.id = newPiece.id or M.NewId()
+    local ps = M.state.pieces or {}
+    for i = 1, #ps do
+        if ps[i].id == oldId then
+            local old = ps[i]
+            newPiece.stored = old.stored
+            newPiece.slot = old.slot
+            ps[i] = newPiece
+            if M.state.showcasePieceId == oldId then
+                M.state.showcasePieceId = newPiece.id
+            end
+            M.MarkDirty()
+            M.Flush()
+            return newPiece, true
+        end
+    end
+    return M.AddPiece(newPiece, { toVault = true })
 end
 
 function M.RemovePiece(id)

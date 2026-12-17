@@ -28,7 +28,7 @@ local CUT_MASTERY_LIST = {
 ---@type table|nil
 local S = nil
 ---@type table|nil
-local page, stallMask, upgradeMask, openBtn
+local page, stallMask, upgradeMask, openBtn, vaultBtn
 local stallCards = {}
 local masteryChips = {}
 local upgCards = {}
@@ -36,8 +36,12 @@ local upgPageLbl, upgPrevBtn, upgNextBtn
 
 local function refreshOpenBtn()
     local n = #(Store.state.warehouse or {})
+    local vn = Store.VaultCount()
     if openBtn then
-        openBtn:SetText(n > 0 and string.format("仓库(%d)", n) or "仓库")
+        openBtn:SetText(n > 0 and string.format("原石%d", n) or "原石")
+    end
+    if vaultBtn then
+        vaultBtn:SetText(vn > 0 and string.format("库存%d", vn) or "库存")
     end
 end
 
@@ -167,14 +171,27 @@ function M.Build()
     }
 
     openBtn = Kit.Btn {
-        text = "仓库",
+        text = "原石",
         variant = "gold",
         flexGrow = 1,
         flexBasis = 0,
         height = 46,
-        fontSize = 12,
+        fontSize = 11.5,
         paddingHorizontal = 2,
         onClick = openWarehouseBench,
+    }
+    vaultBtn = Kit.Btn {
+        text = "库存",
+        variant = "secondary",
+        flexGrow = 1,
+        flexBasis = 0,
+        height = 46,
+        fontSize = 11.5,
+        paddingHorizontal = 2,
+        onClick = function()
+            local hasCraft = Store.VaultCount("craftable") > 0
+            App.Goto("cabinet", { tab = 2, filter = hasCraft and "craftable" or "all", fromWorkshop = true })
+        end,
     }
     local forgeBtn = Kit.Btn {
         text = "打金",
@@ -182,7 +199,7 @@ function M.Build()
         flexGrow = 1,
         flexBasis = 0,
         height = 46,
-        fontSize = 12,
+        fontSize = 11.5,
         paddingHorizontal = 2,
         onClick = function() App.Goto("forge", {}) end,
     }
@@ -193,7 +210,7 @@ function M.Build()
         flexGrow = 1,
         flexBasis = 0,
         height = 46,
-        fontSize = 12,
+        fontSize = 11.5,
         paddingHorizontal = 2,
         onClick = function() App.Goto("multiset", {}) end,
     }
@@ -203,7 +220,7 @@ function M.Build()
         flexGrow = 1,
         flexBasis = 0,
         height = 46,
-        fontSize = 12,
+        fontSize = 11.5,
         paddingHorizontal = 2,
         onClick = function() App.Goto("mine", {}) end,
     }
@@ -457,8 +474,8 @@ function M.Build()
             topbar,
             UI.Panel {
                 position = "absolute", left = 14, right = 14, bottom = 16,
-                flexDirection = "row", gap = 6, pointerEvents = "box-none",
-                children = { openBtn, forgeBtn, multiBtn, mineBtn },
+                flexDirection = "row", gap = 5, pointerEvents = "box-none",
+                children = { openBtn, vaultBtn, forgeBtn, multiBtn, mineBtn },
             },
             stallMask,
             upgradeMask,

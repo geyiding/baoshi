@@ -270,10 +270,10 @@ end
 
 function M.Build()
     local topbar = Kit.Topbar {
-        backText = "坊市",
+        backText = "匠街",
         onBack = function()
             if S and S.phase == "smelting" then return end
-            App.Goto("market_hub", {})
+            App.Goto("market_hub", { view = "district_craft" })
         end,
     }
 

@@ -27,9 +27,13 @@ local floor, min, max, ceil, sqrt = math.floor, math.min, math.max, math.ceil, m
 ---@type table|nil
 local S = nil
 ---@type table|nil
-local page, inspectPanel, shelfBar, shelfLbl, modeBar, cabTabBtn, chrTabBtn, chrBar, chrPageLbl, chrPrevBtn, chrNextBtn
+local page, topbar, inspectPanel, shelfBar, shelfLbl, modeBar, cabTabBtn, vaultTabBtn, chrTabBtn
 ---@type table|nil
-local certTitleLbl, certSubLbl, certQuoteLbl, certSellBtn, certDeliverBtn, certVipBtn, certMountBtn, certShowcaseBtn, certLabBtn, certViewBtn, lightBtn
+local vaultBar, vaultPageLbl, vaultPrevBtn, vaultNextBtn, vaultAllBtn, vaultCraftBtn
+---@type table|nil
+local chrBar, chrPageLbl, chrPrevBtn, chrNextBtn
+---@type table|nil
+local certTitleLbl, certSubLbl, certQuoteLbl, certSellBtn, certDeliverBtn, certVipBtn, certCarveBtn, certMountBtn, certMoveBtn, certShowcaseBtn, certLabBtn, certViewBtn, lightBtn
 ---@type table|nil
 local mountMask, mountCostLbl, mountDiffLbl, mountConfirmBtn, payCashBtn, payIngotBtn, qaMountHooks
 ---@type table|nil
@@ -66,7 +70,7 @@ local function applyInspectLight()
 end
 
 local function normalizePieceSlots()
-    local ps = Store.state.pieces or {}
+    local ps = Store.CabinetPieces()
     local used = {}
     for _, p in ipairs(ps) do
         if type(p.slot) == "number" and p.slot >= 1 and not used[p.slot] then
@@ -85,12 +89,58 @@ local function normalizePieceSlots()
     end
 end
 
+local function vaultFilteredList()
+    local all = Store.VaultPieces()
+    if not S or S.vaultFilter ~= "craftable" then
+        return all
+    end
+    local out = {}
+    for _, p in ipairs(all) do
+        if Store.CanCarvePiece(p) or Store.CanMountPiece(p) then
+            out[#out + 1] = p
+        end
+    end
+    return out
+end
+
+local function refreshTabHeaders()
+    if not S then return end
+    local cap = Config.CabinetCapacity(Store.state)
+    local cabN = Store.CabinetCount()
+    local vaultN = Store.VaultCount()
+    if cabTabBtn then
+        cabTabBtn:SetText(string.format("展柜 %d/%d", cabN, cap))
+        cabTabBtn:SetStyle({ borderColor = S.tab == 1 and C.gold or C.line2 })
+    end
+    if vaultTabBtn then
+        vaultTabBtn:SetText(vaultN > 0 and string.format("库存 %d", vaultN) or "库存")
+        vaultTabBtn:SetStyle({ borderColor = S.tab == 2 and C.gold or C.line2 })
+    end
+    if chrTabBtn then
+        chrTabBtn:SetStyle({ borderColor = S.tab == 3 and C.gold or C.line2 })
+    end
+end
+
+local function refreshVaultBar()
+    if not S then return end
+    local list = vaultFilteredList()
+    local totalP = max(1, ceil(#list / 9))
+    S.vaultPage = max(1, min(totalP, S.vaultPage or 1))
+    if vaultBar then vaultBar:SetVisible(S.tab == 2 and not S.inspectPiece) end
+    if vaultPageLbl then vaultPageLbl:SetText(string.format("%d/%d", S.vaultPage, totalP)) end
+    if vaultPrevBtn then vaultPrevBtn:SetDisabled(S.vaultPage <= 1) end
+    if vaultNextBtn then vaultNextBtn:SetDisabled(S.vaultPage >= totalP) end
+    local isCraft = (S.vaultFilter == "craftable")
+    if vaultAllBtn then vaultAllBtn:SetActive(not isCraft, "gold") end
+    if vaultCraftBtn then vaultCraftBtn:SetActive(isCraft, "gold") end
+end
+
 local function refreshChronicleBar()
     if not S then return end
     local list = Store.state.chronicle or {}
     local totalP = max(1, ceil(#list / 4))
     S.chrPage = max(1, min(totalP, S.chrPage or 1))
-    if chrBar then chrBar:SetVisible(S.tab == 2 and not S.inspectPiece) end
+    if chrBar then chrBar:SetVisible(S.tab == 3 and not S.inspectPiece) end
     if chrPageLbl then chrPageLbl:SetText(string.format("%d / %d 页", S.chrPage, totalP)) end
     if chrPrevBtn then chrPrevBtn:SetDisabled(S.chrPage <= 1) end
     if chrNextBtn then chrNextBtn:SetDisabled(S.chrPage >= totalP) end
@@ -98,22 +148,30 @@ end
 
 local function switchModeTab(tabIdx)
     if not S then return end
-    S.tab = (tabIdx == 2) and 2 or 1
-    if cabTabBtn then cabTabBtn:SetStyle({ borderColor = S.tab == 1 and C.gold or C.line2 }) end
-    if chrTabBtn then chrTabBtn:SetStyle({ borderColor = S.tab == 2 and C.gold or C.line2 }) end
+    if tabIdx == 2 then
+        S.tab = 2
+    elseif tabIdx == 3 then
+        S.tab = 3
+        S.pickTargetSlot = nil
+    else
+        S.tab = 1
+        S.pickTargetSlot = nil
+    end
+    refreshTabHeaders()
     if shelfBar then
         local cap = Config.CabinetCapacity(Store.state)
-        local ps = Store.state.pieces or {}
-        local totalShelves = max(1, ceil(max(cap, #ps) / 9))
+        local cabN = Store.CabinetCount()
+        local totalShelves = max(1, ceil(max(cap, cabN) / 9))
         shelfBar:SetVisible(S.tab == 1 and totalShelves > 1 and not S.inspectPiece)
     end
+    refreshVaultBar()
     refreshChronicleBar()
 end
 
 local function rebuildCabinetSlots()
     if not S then return end
     normalizePieceSlots()
-    local ps = Store.state.pieces or {}
+    local ps = Store.CabinetPieces()
     local cap = Config.CabinetCapacity(Store.state)
     local totalShelves = max(1, math.ceil(max(cap, #ps) / 9))
     S.shelfPage = max(1, min(totalShelves, S.shelfPage or 1))
@@ -132,6 +190,26 @@ local function rebuildCabinetSlots()
         end
     end
     S.slotMap = slotMap
+
+    local vList = vaultFilteredList()
+    local vPages = max(1, ceil(#vList / 9))
+    S.vaultPage = max(1, min(vPages, S.vaultPage or 1))
+    local vStart = (S.vaultPage - 1) * 9 + 1
+    local vaultMap = {}
+    for idx0 = 0, 8 do
+        vaultMap[idx0] = vList[vStart + idx0]
+    end
+    S.vaultMap = vaultMap
+
+    refreshTabHeaders()
+    refreshVaultBar()
+end
+
+local function setVaultFilter(f)
+    if not S then return end
+    S.vaultFilter = (f == "craftable") and "craftable" or "all"
+    S.vaultPage = 1
+    rebuildCabinetSlots()
 end
 
 local function setHome2DBackground()
@@ -165,6 +243,7 @@ local function openInspect(piece)
     S.inspectPiece = piece
     if modeBar then modeBar:SetVisible(false) end
     if shelfBar then shelfBar:SetVisible(false) end
+    if vaultBar then vaultBar:SetVisible(false) end
     if chrBar then chrBar:SetVisible(false) end
 
     if S.inspectHandle then S.inspectHandle:Destroy(); S.inspectHandle = nil end
@@ -191,22 +270,34 @@ local function openInspect(piece)
         end
     end
     certQuoteLbl:SetText(info.quote)
+    local inCab = Store.IsInCabinet(piece)
     if piece.master then
-        certSellBtn:SetText("恩师赠藏")
+        certSellBtn:SetText("赠藏")
         certSellBtn:SetDisabled(true)
         if certVipBtn then certVipBtn:SetVisible(false) end
         if certShowcaseBtn then certShowcaseBtn:SetVisible(false) end
+        if certMoveBtn then certMoveBtn:SetVisible(false) end
     else
-        certSellBtn:SetText("直接售出")
+        certSellBtn:SetText("售出")
         certSellBtn:SetDisabled(false)
         local canVip = (piece.grade or 0) >= 3 or piece.unique == true or piece.phenomName ~= nil
         if certVipBtn then certVipBtn:SetVisible(canVip) end
+        if certMoveBtn then
+            certMoveBtn:SetVisible(true)
+            if inCab then
+                certMoveBtn:SetText("入库")
+                certMoveBtn:SetVisualState("ink", { 228, 222, 208, 255 }, 1.0)
+            else
+                certMoveBtn:SetText("上架")
+                certMoveBtn:SetVisualState("gold", { 24, 28, 24, 255 }, 1.0)
+            end
+        end
         if certShowcaseBtn then
-            local hasShow = Config.HasAbility(Store.state, "cabinet")
+            local hasShow = inCab and Config.HasAbility(Store.state, "cabinet")
             certShowcaseBtn:SetVisible(hasShow)
             if hasShow then
                 local isShow = Store.state.showcasePieceId == piece.id
-                certShowcaseBtn:SetText(isShow and "撤镇店" or "镇店")
+                certShowcaseBtn:SetText(isShow and "撤镇" or "镇店")
             end
         end
     end
@@ -219,9 +310,11 @@ local function openInspect(piece)
         certDeliverBtn:SetVisible(false)
         S.matchOrderIdx = nil
     end
+    if certCarveBtn then
+        certCarveBtn:SetVisible(Store.CanCarvePiece(piece))
+    end
     if certMountBtn then
-        local canMount = (not piece.master) and piece.kind == "jade" and piece.product == "cabochon" and (not piece.metal)
-        certMountBtn:SetVisible(canMount)
+        certMountBtn:SetVisible(Store.CanMountPiece(piece))
     end
     if certLabBtn then certLabBtn:SetVisible(not piece.master and piece.kind ~= "metal") end
     if certViewBtn then
@@ -234,12 +327,14 @@ local function openInspect(piece)
 end
 
 function M.Build()
-    local topbar = Kit.Topbar {
+    topbar = Kit.Topbar {
         backText = "大厅",
         onBack = function()
             if S and S.inspectPiece then
                 Audio.Play("click")
                 closeInspect()
+            elseif S and S.fromWorkshop then
+                App.Goto("workshop", {})
             else
                 App.Goto("home", {})
             end
@@ -247,20 +342,61 @@ function M.Build()
     }
 
     cabTabBtn = Kit.Btn {
-        text = "珍宝展柜", variant = "secondary", flexGrow = 1, flexBasis = 0, height = 34, fontSize = 12,
+        text = "展柜", variant = "secondary", flexGrow = 1, flexBasis = 0, height = 34, fontSize = 12, paddingHorizontal = 2,
         onClick = function() Audio.Play("click", 0.65); switchModeTab(1) end,
     }
-    chrTabBtn = Kit.Btn {
-        text = "神料战绩", variant = "secondary", flexGrow = 1, flexBasis = 0, height = 34, fontSize = 12,
+    vaultTabBtn = Kit.Btn {
+        text = "库存", variant = "secondary", flexGrow = 1, flexBasis = 0, height = 34, fontSize = 12, paddingHorizontal = 2,
         onClick = function() Audio.Play("click", 0.65); switchModeTab(2) end,
+    }
+    chrTabBtn = Kit.Btn {
+        text = "战绩", variant = "secondary", flexGrow = 1, flexBasis = 0, height = 34, fontSize = 12, paddingHorizontal = 2,
+        onClick = function() Audio.Play("click", 0.65); switchModeTab(3) end,
     }
     modeBar = UI.Panel {
         position = "absolute", left = 14, right = 14, top = 54,
-        flexDirection = "row", gap = 8, pointerEvents = "box-none",
-        children = { cabTabBtn, chrTabBtn },
+        flexDirection = "row", gap = 6, pointerEvents = "box-none",
+        children = { cabTabBtn, vaultTabBtn, chrTabBtn },
     }
 
-    chrPageLbl = UI.Label { text = "1 / 1 页", fontSize = 12, fontColor = C.gold, fontWeight = "bold", whiteSpace = "nowrap" }
+    vaultAllBtn = Kit.Btn {
+        text = "全部", variant = "secondary", width = 56, height = 32, fontSize = 11.5, paddingHorizontal = 4,
+        onClick = function() Audio.Play("click", 0.65); setVaultFilter("all") end,
+    }
+    vaultCraftBtn = Kit.Btn {
+        text = "可加工", variant = "secondary", width = 62, height = 32, fontSize = 11.5, paddingHorizontal = 4,
+        onClick = function() Audio.Play("click", 0.65); setVaultFilter("craftable") end,
+    }
+    vaultPrevBtn = Kit.Btn {
+        text = "‹", variant = "secondary", width = 32, height = 32, paddingHorizontal = 2,
+        onClick = function()
+            if not S then return end
+            S.vaultPage = max(1, (S.vaultPage or 1) - 1)
+            rebuildCabinetSlots()
+        end,
+    }
+    vaultPageLbl = UI.Label { text = "1/1", fontSize = 11.5, fontWeight = "normal", fontColor = C.gold, whiteSpace = "nowrap" }
+    vaultNextBtn = Kit.Btn {
+        text = "›", variant = "secondary", width = 32, height = 32, paddingHorizontal = 2,
+        onClick = function()
+            if not S then return end
+            local list = vaultFilteredList()
+            local totalP = max(1, ceil(#list / 9))
+            S.vaultPage = min(totalP, (S.vaultPage or 1) + 1)
+            rebuildCabinetSlots()
+        end,
+    }
+    vaultBar = UI.Panel {
+        position = "absolute", left = 14, right = 14, top = 112,
+        flexDirection = "row", justifyContent = "space-between", alignItems = "center",
+        visible = false, pointerEvents = "box-none",
+        children = {
+            UI.Panel { flexDirection = "row", gap = 6, children = { vaultAllBtn, vaultCraftBtn } },
+            UI.Panel { flexDirection = "row", gap = 6, alignItems = "center", children = { vaultPrevBtn, vaultPageLbl, vaultNextBtn } },
+        },
+    }
+
+    chrPageLbl = UI.Label { text = "1 / 1 页", fontSize = 12, fontWeight = "normal", fontColor = C.gold, whiteSpace = "nowrap" }
     chrPrevBtn = Kit.Btn {
         text = "上页", variant = "secondary", width = 78, height = 36, fontSize = 12,
         onClick = function() if S then S.chrPage = max(1, (S.chrPage or 1) - 1); refreshChronicleBar() end end,
@@ -276,7 +412,7 @@ function M.Build()
         children = { chrPrevBtn, chrPageLbl, chrNextBtn },
     }
 
-    shelfLbl = UI.Label { text = "第1柜 · 3/9", fontSize = 11.5, fontFamily = Theme.Family("第1柜", "serif"), fontWeight = "bold", fontColor = C.gold }
+    shelfLbl = UI.Label { text = "第1柜 · 3/9", fontSize = 11.5, fontFamily = Theme.Family("第1柜", "serif"), fontWeight = "normal", fontColor = C.gold }
     shelfBar = UI.Panel {
         position = "absolute", left = 0, right = 0, top = 112,
         flexDirection = "row", justifyContent = "center", alignItems = "center", gap = 10,
@@ -291,7 +427,7 @@ function M.Build()
             Kit.Btn { text = "›", variant = "secondary", width = 36, height = 32, paddingHorizontal = 4, onClick = function()
                 if not S then return end
                 local cap = Config.CabinetCapacity(Store.state)
-                local totalShelves = max(1, math.ceil(max(cap, #(Store.state.pieces or {})) / 9))
+                local totalShelves = max(1, math.ceil(max(cap, Store.CabinetCount()) / 9))
                 S.shelfPage = min(totalShelves, (S.shelfPage or 1) + 1)
                 rebuildCabinetSlots()
             end },
@@ -300,19 +436,19 @@ function M.Build()
 
     -- 单件特写鉴赏宣纸证书（下半屏浮动卡，上方保持 3D 拖转区）
     certTitleLbl = UI.Label { text = "藏品", fontSize = 18, fontFamily = "serif", fontWeight = "bold", fontColor = { 28, 20, 14, 255 } }
-    certSubLbl = UI.Label { text = "估价", fontSize = 13, fontColor = { 163, 38, 46, 255 }, fontWeight = "bold" }
+    certSubLbl = UI.Label { text = "估价", fontSize = 13, fontColor = { 163, 38, 46, 255 }, fontWeight = "normal" }
     certQuoteLbl = UI.Label { text = "", width = "100%", fontSize = 11.5, fontColor = { 68, 52, 38, 255 }, whiteSpace = "normal" }
     certFactLabels = {}
     local factCols = {}
     for i = 1, 4 do
-        local vLbl = UI.Label { text = "-", fontSize = 12, fontColor = { 28, 20, 14, 255 }, fontWeight = "bold" }
+        local vLbl = UI.Label { text = "-", fontSize = 12, fontColor = { 28, 20, 14, 255 }, fontWeight = "normal" }
         local kLbl = UI.Label { text = "-", fontSize = 10.5, fontColor = { 112, 92, 74, 255 } }
         certFactLabels[i] = { k = kLbl, v = vLbl }
         factCols[i] = UI.Panel { flexGrow = 1, alignItems = "center", gap = 2, children = { vLbl, kLbl } }
     end
 
     certSellBtn = Kit.Btn {
-        text = "直接售出", variant = "primary", flexGrow = 1, flexBasis = 0, height = 42, paddingHorizontal = 4, fontSize = 12,
+        text = "售出", variant = "primary", flexGrow = 1, flexBasis = 0, height = 40, paddingHorizontal = 2, fontSize = 11.5,
         onClick = function()
             if not S or not S.inspectPiece or S.inspectPiece.master then return end
             local p = S.inspectPiece
@@ -331,7 +467,7 @@ function M.Build()
     }
 
     certVipBtn = Kit.Btn {
-        text = "包厢抢拍", variant = "jade", flexGrow = 1, flexBasis = 0, height = 42, paddingHorizontal = 4, fontSize = 12, visible = false,
+        text = "抢拍", variant = "jade", flexGrow = 1, flexBasis = 0, height = 40, paddingHorizontal = 2, fontSize = 11.5, visible = false,
         onClick = function()
             if not S or not S.inspectPiece or S.inspectPiece.master then return end
             local p = S.inspectPiece
@@ -340,8 +476,25 @@ function M.Build()
         end,
     }
 
+    certCarveBtn = Kit.Btn {
+        text = "去雕刻", variant = "jade", flexGrow = 1, flexBasis = 0, height = 40, paddingHorizontal = 2, fontSize = 11.5, visible = false,
+        onClick = function()
+            if not S or not S.inspectPiece or not Store.CanCarvePiece(S.inspectPiece) then return end
+            local p = S.inspectPiece
+            local rTab = S.tab or 1
+            local rFromWs = (S.fromWorkshop == true)
+            closeInspect()
+            App.Goto("jadecarve", {
+                sourcePiece = p,
+                returnStage = "cabinet",
+                returnTab = rTab,
+                returnFromWorkshop = rFromWs,
+            })
+        end,
+    }
+
     certDeliverBtn = Kit.Btn {
-        text = "交委托", variant = "gold", flexGrow = 1, flexBasis = 0, height = 42, paddingHorizontal = 4, fontSize = 12, visible = false,
+        text = "交委托", variant = "gold", flexGrow = 1, flexBasis = 0, height = 40, paddingHorizontal = 2, fontSize = 11.5, visible = false,
         onClick = function()
             if not S or not S.inspectPiece or not S.matchOrderIdx then return end
             local ord = Store.state.orders and Store.state.orders[S.matchOrderIdx]
@@ -370,10 +523,10 @@ function M.Build()
     }
 
     certShowcaseBtn = Kit.Btn {
-        text = "镇店", variant = "secondary", flexGrow = 0.78, flexBasis = 0, height = 42, paddingHorizontal = 4, fontSize = 11.5, visible = false,
+        text = "镇店", variant = "secondary", flexGrow = 1, flexBasis = 0, height = 38, paddingHorizontal = 2, fontSize = 11, visible = false,
         onClick = function()
             if not S or not S.inspectPiece or S.inspectPiece.master then return end
-            if not Config.HasAbility(Store.state, "cabinet") then return end
+            if not Config.HasAbility(Store.state, "cabinet") or not Store.IsInCabinet(S.inspectPiece) then return end
             local p = S.inspectPiece
             Audio.Play("click")
             if Store.state.showcasePieceId == p.id then
@@ -382,7 +535,7 @@ function M.Build()
                 Kit.ShowToast("已撤下镇店之宝")
             else
                 Store.state.showcasePieceId = p.id
-                certShowcaseBtn:SetText("撤镇店")
+                certShowcaseBtn:SetText("撤镇")
                 Kit.ShowToast("已设镇店之宝：前厅上限+10%")
             end
             Store.MarkDirty()
@@ -391,30 +544,68 @@ function M.Build()
     }
 
     local putBackBtn = Kit.Btn {
-        text = "放回", variant = "secondary", flexGrow = 0.72, flexBasis = 0, height = 42, paddingHorizontal = 2, fontSize = 11.5,
+        text = "返回", variant = "secondary", flexGrow = 1, flexBasis = 0, height = 38, paddingHorizontal = 2, fontSize = 11,
         onClick = function()
             Audio.Play("click")
             closeInspect()
         end,
     }
 
+    certMoveBtn = Kit.Btn {
+        text = "入库", variant = "secondary", flexGrow = 1, flexBasis = 0, height = 38, paddingHorizontal = 2, fontSize = 11, visible = false,
+        onClick = function()
+            if not S or not S.inspectPiece or S.inspectPiece.master then return end
+            local p = S.inspectPiece
+            if Store.IsInVault(p) then
+                local wantSlot = S.pickTargetSlot
+                local ok, slotOrErr = Store.MoveToCabinet(p.id, wantSlot)
+                if not ok then
+                    Kit.ShowToast(tostring(slotOrErr), true)
+                    return
+                end
+                Audio.Play("pop")
+                Kit.ShowToast(string.format("已上架至第%d位", slotOrErr))
+                if wantSlot then
+                    S.pickTargetSlot = nil
+                    closeInspect()
+                    switchModeTab(1)
+                else
+                    rebuildCabinetSlots()
+                    openInspect(p)
+                end
+            else
+                local ok, err = Store.MoveToVault(p.id)
+                if not ok then
+                    Kit.ShowToast(tostring(err), true)
+                    return
+                end
+                Audio.Play("pop")
+                Kit.ShowToast("已收进库存")
+                rebuildCabinetSlots()
+                openInspect(p)
+            end
+        end,
+    }
+
     certLabBtn = Kit.Btn {
-        text = "鉴伪", variant = "secondary", flexGrow = 1, flexBasis = 0, height = 38, paddingHorizontal = 2, fontSize = 11.5,
+        text = "鉴伪", variant = "secondary", flexGrow = 1, flexBasis = 0, height = 38, paddingHorizontal = 2, fontSize = 11,
         onClick = function()
             if not S or not S.inspectPiece then return end
             local p = S.inspectPiece
+            local rTab = S.tab or 1
+            local rFromWs = (S.fromWorkshop == true)
             closeInspect()
-            App.Goto("lab", { piece = p, fromCabinet = true })
+            App.Goto("lab", { piece = p, fromCabinet = true, returnTab = rTab, returnFromWorkshop = rFromWs })
         end,
     }
 
     certViewBtn = Kit.Btn {
-        text = "详档", variant = "secondary", flexGrow = 1, flexBasis = 0, height = 38, paddingHorizontal = 2, fontSize = 11.5,
+        text = "详档", variant = "secondary", flexGrow = 1, flexBasis = 0, height = 38, paddingHorizontal = 2, fontSize = 11,
         onClick = function()
             if not S or not S.inspectPiece then return end
             local p = S.inspectPiece
             PieceDetailModal.Open(p, {
-                contextTag = "展柜藏品",
+                contextTag = Store.IsInVault(p) and "库存藏品" or "展柜藏品",
                 onCertify = not p.master and function(piece)
                     closeInspect()
                     App.Goto("market_hub", { view = "cert_agency", pieceId = piece.id })
@@ -579,12 +770,13 @@ function M.Build()
         Audio.Play("reveal")
         Audio.Play("coin")
         if mountMask then mountMask:SetVisible(false) end
+        rebuildCabinetSlots()
         openInspect(p)
         Kit.ShowToast("镶嵌完成：" .. (p.name or ""))
     end
 
     certMountBtn = Kit.Btn {
-        text = "镶嵌戒托", variant = "jade", flexGrow = 1, flexBasis = 0, height = 40, paddingHorizontal = 2, fontSize = 11.5, visible = false,
+        text = "镶戒托", variant = "jade", flexGrow = 1, flexBasis = 0, height = 40, paddingHorizontal = 2, fontSize = 11.5, visible = false,
         onClick = openMountModal,
     }
 
@@ -666,12 +858,6 @@ function M.Build()
 
     qaMountHooks = { openInspect = openInspect, openMountModal = openMountModal, setMountOpt = setMountOpt, confirmMount = confirmMount }
 
-    putBackBtn:SetStyle({ flexGrow = 0.9, height = 38 })
-    certShowcaseBtn:SetStyle({ flexGrow = 0.9, height = 38 })
-    certSellBtn:SetStyle({ height = 40 })
-    certVipBtn:SetStyle({ height = 40 })
-    certDeliverBtn:SetStyle({ height = 40 })
-
     inspectPanel = Kit.SkinPanel {
         skin = "paper",
         position = "absolute", left = 12, right = 12, bottom = 18,
@@ -682,28 +868,49 @@ function M.Build()
             certSubLbl,
             UI.Panel { width = "100%", flexDirection = "row", paddingVertical = 2, children = factCols },
             certQuoteLbl,
-            UI.Panel { width = "100%", flexDirection = "row", gap = 5, marginTop = 2, children = { certDeliverBtn, certVipBtn, certMountBtn, certSellBtn } },
-            UI.Panel { width = "100%", flexDirection = "row", gap = 5, children = { putBackBtn, certViewBtn, certLabBtn, certShowcaseBtn } },
+            UI.Panel { width = "100%", flexDirection = "row", gap = 4, marginTop = 2, children = { certDeliverBtn, certCarveBtn, certMountBtn, certVipBtn, certSellBtn } },
+            UI.Panel { width = "100%", flexDirection = "row", gap = 4, children = { putBackBtn, certMoveBtn, certViewBtn, certLabBtn, certShowcaseBtn } },
         },
     }
+
+    local function drawPieceCellBadge(vg, p, cx, cy, cellW, isShowcase)
+        if not p then return end
+        local tag, fillCol, borderCol
+        if Store.CanCarvePiece(p) then
+            tag = "可雕"
+            fillCol = nvgRGBA(34, 128, 86, 238)
+            borderCol = nvgRGBA(182, 238, 206, 210)
+        elseif Store.CanMountPiece(p) then
+            tag = "可镶"
+            fillCol = nvgRGBA(196, 148, 54, 238)
+            borderCol = nvgRGBA(248, 224, 166, 220)
+        end
+        if not tag then return end
+        local tw, th = 30, 16
+        local tx = isShowcase and (cx + cellW - 56) or (cx + cellW - tw - 4)
+        local ty = cy + 4
+        Draw.RoundRect(vg, tx, ty, tw, th, 4, fillCol, borderCol, 0.9)
+        Draw.Text(vg, tx + tw * 0.5, ty + th * 0.5, tag, 9.5, C.paper, "c", "m", "sans", "normal")
+    end
 
     local canvas = Kit.Canvas {
         onDraw = function(vg, _, _, w, h)
             if not S then return end
             if S.inspectPiece then
-                Draw.Text(vg, w * 0.5, 66, "拖动转看成色 · ±95°细赏", 12, C.text2, "c", "m", "serif")
+                local locHint = Store.IsInVault(S.inspectPiece) and "库存 · 未上架 · 拖动细赏" or string.format("展柜 · 第%d位 · 拖动细赏", S.inspectPiece.slot or 1)
+                Draw.Text(vg, w * 0.5, 66, locHint, 12, C.text2, "c", "m", "serif", "normal")
                 return
             end
 
-            if S.tab == 2 then
+            if S.tab == 3 then
                 local list = Store.state.chronicle or {}
-                Draw.TextFit(vg, w * 0.5, 102, string.format("神料战绩档案 · 共记 %d 件奇珍", #list), w - 28, 12.5, C.gold, "c", "m", "serif", "bold")
+                Draw.TextFit(vg, w * 0.5, 102, string.format("神料战绩档案 · 共记 %d 件奇珍", #list), w - 28, 12.5, C.gold, "c", "m", "serif", "normal")
                 if #list == 0 then
                     local cw = min(w - 36, 340)
                     local cx = floor((w - cw) * 0.5)
                     local cy = floor(h * 0.36)
                     Draw.NineSlice(vg, "Textures/UI/card_jade_item.png", cx, cy, cw, 112, { dstX = 12, dstY = 12, srcX = 24, srcY = 24 }, 0.98)
-                    Draw.TextFit(vg, w * 0.5, cy + 44, "尚无神料战绩记录", cw - 32, 15, C.gold, "c", "m", "serif", "bold")
+                    Draw.TextFit(vg, w * 0.5, cy + 44, "尚无神料战绩记录", cw - 32, 15, C.gold, "c", "m", "serif", "normal")
                     Draw.TextFit(vg, w * 0.5, cy + 74, "切出高价神料或大涨后自动记入", cw - 32, 12, C.text2, "c", "m", "serif")
                     return
                 end
@@ -731,25 +938,91 @@ function M.Build()
                     if rec.phenomName and not titleStr:find(rec.phenomName, 1, true) then
                         titleStr = titleStr .. " · " .. rec.phenomName
                     end
-                    Draw.TextFit(vg, midX, cy + cardH * 0.30, titleStr, midW, 13.5, C.gold, "l", "m", "serif", "bold")
+                    Draw.TextFit(vg, midX, cy + cardH * 0.30, titleStr, midW, 13.5, C.gold, "l", "m", "serif", "normal")
                     local origStr = string.format("%s · %s", rec.origin or "老坑", rec.soldVia or "成交")
                     Draw.TextFit(vg, midX, cy + cardH * 0.54, origStr, midW, 11, C.paper, "l", "m", "serif")
                     local costStr = (rec.cost or 0) > 0 and string.format("成本 %s金 · 第%d天", Kit.FmtMoney(rec.cost), floor(rec.day or 1)) or string.format("亲挖直出 · 第%d天", floor(rec.day or 1))
                     Draw.TextFit(vg, midX, cy + cardH * 0.76, costStr, midW, 10.5, C.text2, "l", "m", "serif")
 
                     local rx = 12 + cardW - 12
-                    Draw.TextFit(vg, rx, cy + cardH * 0.36, Kit.FmtMoney(rec.price or 0, "金"), rightW, 14, C.paper, "r", "m", "sans", "bold")
+                    Draw.TextFit(vg, rx, cy + cardH * 0.36, Kit.FmtMoney(rec.price or 0, "金"), rightW, 14, C.paper, "r", "m", "sans", "normal")
                     local multBadge = (rec.cost or 0) > 0 and string.format("%.1f倍", rec.multiple or 1) or "孤品奇珍"
-                    Draw.TextFit(vg, rx, cy + cardH * 0.68, multBadge, rightW, 11.5, C.jade, "r", "m", "serif", "bold")
+                    Draw.TextFit(vg, rx, cy + cardH * 0.68, multBadge, rightW, 11.5, C.jade, "r", "m", "serif", "normal")
                 end
+                return
+            end
+
+            if S.tab == 2 then
+                local filtered = vaultFilteredList()
+                local vaultN = Store.VaultCount()
+                local hdrTxt = S.pickTargetSlot
+                    and string.format("选件上架至第%d展位 · 共%d件", S.pickTargetSlot, #filtered)
+                    or string.format("成品与半成品库存 · 共%d件", vaultN)
+                Draw.Text(vg, w * 0.5, 98, hdrTxt, 12, C.text2, "c", "m", "serif", "normal", 0.4)
+
+                if #filtered == 0 then
+                    S.slotRects = {}
+                    local cw = min(w - 36, 340)
+                    local cx = floor((w - cw) * 0.5)
+                    local cy = floor(h * 0.38)
+                    Draw.NineSlice(vg, "Textures/UI/card_jade_item.png", cx, cy, cw, 112, { dstX = 12, dstY = 12, srcX = 24, srcY = 24 }, 0.98)
+                    Draw.TextFit(vg, w * 0.5, cy + 44, S.vaultFilter == "craftable" and "暂无可雕刻或镶嵌件" or "库存暂空", cw - 32, 15, C.gold, "c", "m", "serif", "normal")
+                    Draw.TextFit(vg, w * 0.5, cy + 74, "成件与半成品将自动暂存至此", cw - 32, 12, C.text2, "c", "m", "serif")
+                    return
+                end
+
+                local topY = 150
+                local botPad = 24
+                local availH = max(260, h - topY - botPad)
+                local availW = min(w - 18, 412)
+                local cellW = floor(availW / 3)
+                local cellH = min(floor(cellW * 1.16), floor(availH / 3))
+                cellW = min(cellW, floor(cellH * 0.96))
+                local gridW = cellW * 3
+                local gridH = cellH * 3
+                local x0 = floor((w - gridW) * 0.5)
+                local y0 = topY + floor((availH - gridH) * 0.5)
+
+                Draw.RoundRect(vg, x0 - 4, y0 - 4, gridW + 8, gridH + 8, 8, nvgRGBA(14, 24, 21, 255), nvgRGBA(182, 156, 102, 135), 1.2)
+                local slotRects = {}
+                local vaultMap = S.vaultMap or {}
+                for idx0 = 0, 8 do
+                    local col = idx0 % 3
+                    local row = floor(idx0 / 3)
+                    local cx = x0 + col * cellW
+                    local cy = y0 + row * cellH
+                    Draw.NineSlice(vg, "Textures/UI/card_jade_item.png", cx + 1, cy + 1, cellW - 2, cellH - 2, { dstX = 12, dstY = 12, srcX = 24, srcY = 24 }, 0.96)
+                    local p = vaultMap[idx0]
+                    slotRects[idx0 + 1] = { x = cx, y = cy, w = cellW, h = cellH, piece = p }
+                    if p then
+                        PieceIcon2D.Draw(vg, p, cx + cellW * 0.5, cy + cellH * 0.45, cellW * 0.72, cellH * 0.62)
+                        if CertData.IsAuthentic(p) then
+                            Draw.ImageBox(vg, "Textures/UI/cert_seal_gold.png", cx + 13, cy + 13, 16, 16, 0, 0.96)
+                        elseif type(p.cert) == "table" and p.cert.authentic == false then
+                            Draw.ImageBox(vg, "Textures/UI/cert_seal_red.png", cx + 13, cy + 13, 14, 14, 0, 0.92)
+                        end
+                        drawPieceCellBadge(vg, p, cx, cy, cellW, false)
+                        local g = Judge.GRADES[p.grade or 2] or Judge.GRADES[2]
+                        local badge = p.unique and "孤" or g.seal
+                        local bCol = p.unique and { 248, 218, 144, 255 } or ((p.grade or 0) >= 3 and { 234, 198, 128, 255 } or { 218, 188, 136, 255 })
+                        local txt = badge .. " " .. (p.name or "藏品")
+                        local ly = cy + cellH - 12
+                        Draw.RoundRect(vg, cx + 4, ly - 8, cellW - 8, 16, 4, nvgRGBA(10, 18, 15, 190))
+                        Draw.TextFit(vg, cx + cellW * 0.5, ly, txt, cellW - 12, 10, bCol, "c", "m", "serif", "normal")
+                    else
+                        Draw.Text(vg, cx + cellW * 0.5, cy + cellH - 12, "空", 9.5, C.text3, "c", "m", "serif")
+                    end
+                end
+                S.slotRects = slotRects
                 return
             end
 
             local rank = Economy.GetRank(Store.state.fame)
             local cap = Config.CabinetCapacity(Store.state)
-            local curN = #(Store.state.pieces or {})
+            local curN = Store.CabinetCount()
+            local vaultN = Store.VaultCount()
             local hasShelfNav = shelfBar and shelfBar.props and shelfBar.props.visible
-            Draw.Text(vg, w * 0.5, 98, string.format("第 %d 天 · %s · 展位 %d/%d", Store.state.day or 1, rank.name, curN, cap), 12, C.text2, "c", "m", "serif", "bold", 0.5)
+            Draw.Text(vg, w * 0.5, 98, string.format("第%d天 · %s · 展位 %d/%d · 库%d", Store.state.day or 1, rank.name, curN, cap, vaultN), 12, C.text2, "c", "m", "serif", "normal", 0.4)
 
             local topY = hasShelfNav and 150 or 116
             local botPad = 24
@@ -769,11 +1042,13 @@ function M.Build()
             local boothImg = Draw.GetImage(vg, "Textures/Cabinet/booth_bg.png")
             local slotRects = {}
             local slotMap = S.slotMap or {}
+            local firstSlot = ((S.shelfPage or 1) - 1) * 9 + 1
             for idx0 = 0, 8 do
                 local col = idx0 % 3
                 local row = floor(idx0 / 3)
                 local cx = x0 + col * cellW
                 local cy = y0 + row * cellH
+                local slotNum = firstSlot + idx0
 
                 if boothImg and boothImg > 0 and nvgImagePattern then
                     nvgBeginPath(vg)
@@ -785,7 +1060,7 @@ function M.Build()
                 end
 
                 local p = slotMap[idx0]
-                slotRects[idx0 + 1] = { x = cx, y = cy, w = cellW, h = cellH, piece = p }
+                slotRects[idx0 + 1] = { x = cx, y = cy, w = cellW, h = cellH, piece = p, slotNum = slotNum }
 
                 if p then
                     PieceIcon2D.Draw(vg, p, cx + cellW * 0.5, cy + cellH * 0.45, cellW * 0.72, cellH * 0.62)
@@ -794,20 +1069,23 @@ function M.Build()
                     elseif type(p.cert) == "table" and p.cert.authentic == false then
                         Draw.ImageBox(vg, "Textures/UI/cert_seal_red.png", cx + 13, cy + 13, 14, 14, 0, 0.92)
                     end
-                    if Store.state.showcasePieceId and p.id == Store.state.showcasePieceId then
+                    local isShow = (Store.state.showcasePieceId ~= nil and p.id == Store.state.showcasePieceId)
+                    if isShow then
                         local bx, by = cx + cellW - 22, cy + 4
                         Draw.RoundRect(vg, bx, by, 18, 16, 4, { 214, 166, 68, 240 })
-                        Draw.Text(vg, bx + 9, by + 8, "镇", 10, { 32, 18, 6, 255 }, "c", "m", "serif", "bold")
+                        Draw.Text(vg, bx + 9, by + 8, "镇", 10, { 32, 18, 6, 255 }, "c", "m", "serif", "normal")
                     end
+                    drawPieceCellBadge(vg, p, cx, cy, cellW, isShow)
                     local g = Judge.GRADES[p.grade or 2] or Judge.GRADES[2]
                     local badge = p.unique and "孤" or g.seal
-                    local bCol = p.unique and { 248, 218, 144, 255 } or (p.grade >= 3 and { 234, 198, 128, 255 } or { 218, 188, 136, 255 })
+                    local bCol = p.unique and { 248, 218, 144, 255 } or ((p.grade or 0) >= 3 and { 234, 198, 128, 255 } or { 218, 188, 136, 255 })
                     local txt = badge .. " " .. (p.name or "藏品")
                     local ly = cy + cellH - 12
                     Draw.RoundRect(vg, cx + 4, ly - 8, cellW - 8, 16, 4, nvgRGBA(16, 8, 6, 175))
-                    Draw.TextFit(vg, cx + cellW * 0.5, ly, txt, cellW - 12, 10, bCol, "c", "m", "serif", "bold")
+                    Draw.TextFit(vg, cx + cellW * 0.5, ly, txt, cellW - 12, 10, bCol, "c", "m", "serif", "normal")
                 else
-                    Draw.Text(vg, cx + cellW * 0.5, cy + cellH - 12, "空", 9.5, C.text3, "c", "m", "serif")
+                    local emptyTxt = (vaultN > 0 and slotNum <= cap) and "空 · 点上架" or "空"
+                    Draw.Text(vg, cx + cellW * 0.5, cy + cellH - 12, emptyTxt, 9.5, (vaultN > 0 and slotNum <= cap) and C.text2 or C.text3, "c", "m", "serif")
                 end
             end
             S.slotRects = slotRects
@@ -840,12 +1118,23 @@ function M.Build()
             if not tp then return end
             if sqrt((x - tp.x) ^ 2 + (y - tp.y) ^ 2) > 16 then return end
 
-            if S.tab == 2 then return end
+            if S.tab == 3 then return end
             for _, sr in ipairs(S.slotRects or {}) do
-                if sr.piece and x >= sr.x and x <= sr.x + sr.w and y >= sr.y and y <= sr.y + sr.h then
-                    Audio.Play("click", 0.7)
-                    openInspect(sr.piece)
-                    return
+                if x >= sr.x and x <= sr.x + sr.w and y >= sr.y and y <= sr.y + sr.h then
+                    if sr.piece then
+                        Audio.Play("click", 0.7)
+                        openInspect(sr.piece)
+                        return
+                    elseif S.tab == 1 and sr.slotNum and sr.slotNum <= Config.CabinetCapacity(Store.state) and Store.VaultCount() > 0 then
+                        S.pickTargetSlot = sr.slotNum
+                        S.vaultFilter = "all"
+                        S.vaultPage = 1
+                        Audio.Play("click", 0.65)
+                        switchModeTab(2)
+                        rebuildCabinetSlots()
+                        Kit.ShowToast(string.format("选件上架至第%d位", S.pickTargetSlot))
+                        return
+                    end
                 end
             end
         end,
@@ -860,6 +1149,7 @@ function M.Build()
             topbar,
             modeBar,
             shelfBar,
+            vaultBar,
             chrBar,
             inspectPanel,
             mountMask,
@@ -875,7 +1165,23 @@ function M.Enter(data)
     data = data or {}
     Economy.EnsureDaily()
     local root = Gfx.scene:CreateChild("CabinetStage")
-    S = { root = root, slotMap = {}, slotRects = {}, shelfPage = 1, chrPage = 1, tab = 1 }
+    local wantCraft = (data.filter == "craftable" and Store.VaultCount("craftable") > 0)
+    S = {
+        root = root,
+        slotMap = {},
+        vaultMap = {},
+        slotRects = {},
+        shelfPage = 1,
+        vaultPage = 1,
+        vaultFilter = wantCraft and "craftable" or "all",
+        chrPage = 1,
+        tab = 1,
+        fromWorkshop = (data.fromWorkshop == true),
+        pickTargetSlot = nil,
+    }
+    if topbar and topbar.backBtn then
+        topbar.backBtn:SetText(S.fromWorkshop and "工坊" or "大厅")
+    end
 
     setHome2DBackground()
     switchModeTab(tonumber(data.tab) or 1)
@@ -885,8 +1191,11 @@ function M.Enter(data)
     if inspectPanel then inspectPanel:SetVisible(false) end
     if deliverCfmMask then deliverCfmMask:SetVisible(false) end
     deliverCfmOkCb = nil
-    if data.qaBoot and data.qaInspectIdx and Store.state.pieces[data.qaInspectIdx] then
-        openInspect(Store.state.pieces[data.qaInspectIdx])
+    if data.qaBoot and data.qaInspectIdx then
+        local cabPs = Store.CabinetPieces()
+        if cabPs[data.qaInspectIdx] then
+            openInspect(cabPs[data.qaInspectIdx])
+        end
     end
 end
 
@@ -906,6 +1215,7 @@ function M.Exit()
     if mountMask then mountMask:SetVisible(false) end
     if deliverCfmMask then deliverCfmMask:SetVisible(false) end
     deliverCfmOkCb = nil
+    if vaultBar then vaultBar:SetVisible(false) end
     if chrBar then chrBar:SetVisible(false) end
     if S then
         if S.inspectHandle then S.inspectHandle:Destroy() end
@@ -918,11 +1228,24 @@ function M._GetQa()
     local h = qaMountHooks or {}
     return {
         S = S,
+        topbar = topbar,
         openInspect = h.openInspect,
         openMountModal = h.openMountModal,
         setMountOpt = h.setMountOpt,
         confirmMount = h.confirmMount,
+        switchModeTab = switchModeTab,
+        rebuildCabinetSlots = rebuildCabinetSlots,
+        vaultFilteredList = vaultFilteredList,
+        setVaultFilter = setVaultFilter,
+        vaultTabBtn = vaultTabBtn,
+        vaultAllBtn = vaultAllBtn,
+        vaultCraftBtn = vaultCraftBtn,
         certMountBtn = certMountBtn,
+        certCarveBtn = certCarveBtn,
+        certMoveBtn = certMoveBtn,
+        certVipBtn = certVipBtn,
+        certSellBtn = certSellBtn,
+        certShowcaseBtn = certShowcaseBtn,
         mountMask = mountMask,
         deliverCfmMask = deliverCfmMask,
         certDeliverBtn = certDeliverBtn,

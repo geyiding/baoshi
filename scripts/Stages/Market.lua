@@ -27,6 +27,8 @@ local CLIENT_PROFILES = {
     ["沈氏婚庆"] = { id = "noble_madam", role = "大宅贵妇", portrait = "Textures/Clients/noble_madam.png" },
     ["茶馆古玩客"] = { id = "tea_scholar", role = "古玩雅士", portrait = "Textures/Clients/tea_scholar.png" },
     ["城东藏家"] = { id = "eastern_collector", role = "名流藏家", portrait = "Textures/Clients/eastern_collector.png" },
+    ["周家二小姐"] = { id = "noble_miss", role = "名门千金", portrait = "Textures/Clients/embroidery_lady.png" },
+    ["外滩洋行"] = { id = "foreign_firm", role = "洋行买办", portrait = "Textures/Clients/eastern_collector.png" },
 }
 
 ---@type table|nil
@@ -117,7 +119,7 @@ local function openPiecePicker(candidates, onPick, ordForPayout)
         end
     end
     if #candidates == 0 then
-        Kit.ShowToast("展柜暂无可交付藏品", true)
+        Kit.ShowToast("暂无可交付藏品", true)
         return
     end
     pickMask:SetVisible(true)
@@ -221,6 +223,213 @@ local function urgencyLabel(ord)
     return (cfg and cfg.label) or "常规"
 end
 
+local UTF8_BREAK_AFTER = {
+    ["，"] = true, ["。"] = true, ["！"] = true, ["？"] = true, ["、"] = true,
+    ["；"] = true, ["："] = true, [","] = true, ["."] = true, ["!"] = true,
+    ["?"] = true, [" "] = true,
+}
+
+local UTF8_NO_START = {
+    ["，"] = true, ["。"] = true, ["！"] = true, ["？"] = true, ["、"] = true,
+    ["；"] = true, ["："] = true, ["」"] = true, ["』"] = true, ["）"] = true,
+    ["》"] = true, [","] = true, ["."] = true, ["!"] = true, ["?"] = true,
+}
+
+local function wrapLines(vg, text, maxW, size, family, weight, maxLines)
+    maxLines = maxLines or 2
+    if not text or text == "" then return {} end
+    local chars = {}
+    for _, cp in utf8.codes(text) do
+        chars[#chars + 1] = utf8.char(cp)
+    end
+    local n = #chars
+    if n == 0 then return {} end
+    local lines, idx = {}, 1
+    while idx <= n do
+        if #lines + 1 >= maxLines then
+            lines[#lines + 1] = table.concat(chars, "", idx, n)
+            break
+        end
+        local j, cur = idx, ""
+        while j <= n do
+            local nxt = cur .. chars[j]
+            if cur ~= "" and Draw.MeasureWidth(vg, nxt, size, family, weight) > maxW then
+                break
+            end
+            cur = nxt
+            j = j + 1
+        end
+        if j > n then
+            lines[#lines + 1] = cur
+            break
+        end
+        local cut = j - 1
+        local minLook = idx + floor((j - idx) * 0.35)
+        for p = j - 1, minLook, -1 do
+            if UTF8_BREAK_AFTER[chars[p]] then
+                cut = p
+                break
+            end
+        end
+        if cut < n and UTF8_NO_START[chars[cut + 1]] and cut > idx then
+            cut = cut - 1
+        end
+        lines[#lines + 1] = table.concat(chars, "", idx, cut)
+        idx = cut + 1
+    end
+    return lines
+end
+
+local ORDER_CARD_SLICE = { dstX = 12, dstY = 12, srcX = 18, srcY = 18 }
+
+local TabBtnCls = UI.Button:Extend("ParlorUnderlineTab")
+function TabBtnCls:Init(props)
+    props = props or {}
+    self._active = props._active == true
+    self._dot = props._dot == true
+    props._active = nil
+    props._dot = nil
+    UI.Button.Init(self, props)
+end
+
+function TabBtnCls:SetActive(active, _, showDot)
+    self._active = (active == true)
+    self._dot = (showDot == true)
+    self.props.textColor = self._active and { 248, 238, 214, 255 } or { 190, 178, 156, 208 }
+end
+
+function TabBtnCls:RenderFullBackground(nvg, _)
+    local x, y, w, h = self:GetAbsoluteRect()
+    if w <= 0 or h <= 0 then return end
+    if self._active then
+        nvgBeginPath(nvg)
+        nvgRect(nvg, x + 8, y + h - 2, max(12, w - 16), 2)
+        nvgFillColor(nvg, nvgRGBA(223, 193, 134, 245))
+        nvgFill(nvg)
+    end
+    if self._dot then
+        nvgBeginPath(nvg)
+        nvgCircle(nvg, x + w - 9, y + 8, 3)
+        nvgFillColor(nvg, nvgRGBA(223, 193, 134, 240))
+        nvgFill(nvg)
+    end
+end
+
+local function makeUnderlineTab(props)
+    local userClick = props.onClick
+    return TabBtnCls:new {
+        id = props.id,
+        text = props.text or "",
+        width = props.width,
+        height = props.height or 34,
+        flexGrow = props.flexGrow,
+        flexBasis = props.flexBasis,
+        flexShrink = props.flexShrink,
+        paddingHorizontal = props.paddingHorizontal or 2,
+        fontSize = props.fontSize or 12,
+        fontFamily = Theme.Family(props.text or "", "serif"),
+        fontWeight = "normal",
+        whiteSpace = "nowrap",
+        pressedScale = 0.98,
+        borderWidth = 0,
+        textColor = { 190, 178, 156, 208 },
+        onClick = function(self, ev)
+            Audio.Play("click", 0.65)
+            if userClick then userClick(self, ev) end
+        end,
+    }
+end
+
+local function drawQuietQuote(vg, opts)
+    local x, y, w = opts.x, opts.y, opts.w
+    if nvgRadialGradient then
+        local bg = nvgRadialGradient(vg, x + w * 0.48, y + 48, 12, max(w * 0.72, 118), nvgRGBA(14, 10, 8, 168), nvgRGBA(14, 10, 8, 0))
+        nvgBeginPath(vg)
+        nvgCircle(vg, x + w * 0.48, y + 48, max(w * 0.72, 118))
+        nvgFillPaint(vg, bg)
+        nvgFill(vg)
+    end
+
+    local nameY = y + 12
+    local trait = opts.traitName or ""
+    local tagW = (trait ~= "") and max(48, floor(Draw.MeasureWidth(vg, trait, 9.5, "serif", "normal") + 12)) or 0
+    local tagGap = (tagW > 0) and 8 or 0
+    local maxNameW = w - tagW - tagGap
+    Draw.TextFit(vg, x, nameY, opts.name or "", maxNameW, 15.5, { 248, 238, 214, 255 }, "l", "m", "serif", "normal", 0, 255, 11.5)
+    if tagW > 0 then
+        local drawnW = min(maxNameW, Draw.MeasureWidth(vg, opts.name or "", 15.5, "serif", "normal"))
+        local tx = floor(x + drawnW + tagGap)
+        local ty = floor(nameY - 9.5)
+        nvgBeginPath(vg)
+        nvgRect(vg, tx, ty, tagW, 19)
+        nvgFillColor(vg, nvgRGBA(24, 18, 14, 150))
+        nvgFill(vg)
+        nvgStrokeColor(vg, nvgRGBA(198, 174, 128, 135))
+        nvgStrokeWidth(vg, 0.8)
+        nvgStroke(vg)
+        Draw.TextFit(vg, tx + tagW * 0.5, nameY, trait, tagW - 6, 9.5, { 222, 204, 170, 242 }, "c", "m", "serif", "normal")
+    end
+
+    local lines = opts.lines or {}
+    local nL = max(1, #lines)
+    local qSz = (nL >= 2) and 12.5 or 13
+    local lineStep = 22
+    local firstY = y + 40
+    local barTop = firstY - 8
+    local barH = (nL >= 2) and (lineStep + 16) or 18
+    nvgBeginPath(vg)
+    nvgRect(vg, x, barTop, 2, barH)
+    nvgFillColor(vg, nvgRGBA(220, 188, 128, 225))
+    nvgFill(vg)
+    for i = 1, nL do
+        Draw.TextFit(vg, x + 11, firstY + (i - 1) * lineStep, lines[i] or "", w - 12, qSz, { 246, 238, 224, 248 }, "l", "m", "serif", "normal", 0, 255, 10.0)
+    end
+
+    local subY = firstY + nL * lineStep + 6
+    local pMax = opts.patienceMax or 0
+    local pipBlockW = (pMax > 0) and (pMax * 11 + 6) or 0
+    if opts.subText and opts.subText ~= "" then
+        Draw.TextFit(vg, x + 11, subY, opts.subText, w - 14 - pipBlockW, 11.5, opts.subColor or { 230, 198, 138, 245 }, "l", "m", "sans", "normal")
+    end
+    if pMax > 0 then
+        local curP = opts.patienceCur or 0
+        local pipSz, pipGap = 7, 4
+        local startX = x + w - 2 - pMax * pipSz - (pMax - 1) * pipGap
+        for pi = 1, pMax do
+            local px0 = startX + (pi - 1) * (pipSz + pipGap)
+            nvgBeginPath(vg)
+            nvgRect(vg, px0, floor(subY - pipSz * 0.5), pipSz, pipSz)
+            nvgFillColor(vg, (pi <= curP) and nvgRGBA(220, 186, 122, 240) or nvgRGBA(220, 186, 122, 52))
+            nvgFill(vg)
+            nvgStrokeColor(vg, nvgRGBA(220, 186, 122, 125))
+            nvgStrokeWidth(vg, 0.7)
+            nvgStroke(vg)
+        end
+    end
+end
+
+local function drawOrderStamp(vg, cx, cy, sz, topTxt, botTxt, col, angle)
+    nvgSave(vg)
+    nvgTranslate(vg, cx, cy)
+    if angle and angle ~= 0 then nvgRotate(vg, angle) end
+    local hs = sz * 0.5
+    nvgBeginPath(vg)
+    nvgRect(vg, -hs, -hs, sz, sz)
+    nvgFillColor(vg, nvgRGBA(col[1], col[2], col[3], 14))
+    nvgFill(vg)
+    nvgStrokeColor(vg, nvgRGBA(col[1], col[2], col[3], 218))
+    nvgStrokeWidth(vg, 1.3)
+    nvgStroke(vg)
+    nvgBeginPath(vg)
+    nvgRect(vg, -hs + 2.4, -hs + 2.4, sz - 4.8, sz - 4.8)
+    nvgStrokeColor(vg, nvgRGBA(col[1], col[2], col[3], 92))
+    nvgStrokeWidth(vg, 0.6)
+    nvgStroke(vg)
+    Draw.TextFit(vg, 0, -6.5, topTxt or "", sz - 6, 9, col, "c", "m", "serif", "normal")
+    Draw.TextFit(vg, 0, 7.5, botTxt or "", sz - 6, 8.5, col, "c", "m", "sans", "normal")
+    nvgRestore(vg)
+end
+
 local function refreshActiveOrdersModal()
     local orders = Store.state.orders or {}
     local n = #orders
@@ -234,9 +443,10 @@ local function refreshActiveOrdersModal()
                 local remStr = rem <= 0 and "今日截止" or string.format("剩%d天", rem)
                 local matches = Economy.FindMatchingPieces(ord)
                 local urg = urgencyLabel(ord)
+                local spec = Economy.OrderSpecSummary(ord)
                 row.ordIdx = i
-                row.title:SetText(string.format("[%s] %s", urg, ord.title or "委托"))
-                row.sub:SetText(string.format("赏%s · %s · 违约%s", Kit.FmtMoney(ord.reward or 0), remStr, Kit.FmtMoney(ord.penalty or 0)))
+                row.title:SetText(string.format("[%s] %s", urg, spec.itemName or ord.title or "委托"))
+                row.sub:SetText(string.format("赏%s · %s · %s", Kit.FmtMoney(ord.reward or 0), remStr, spec.shortLine or spec.specLine or ""))
                 if #matches > 0 then
                     row.btn:SetText(string.format("交付(%d)", #matches))
                     row.btn:SetVisualState("gold", { 24, 28, 24, 255 }, 1.0)
@@ -259,7 +469,7 @@ local function refreshGuestDocks()
     if activeOrdBtn then
         activeOrdBtn:SetText(string.format("已接(%d)", actN))
         local canDeliv = Economy.HasDeliverableOrder()
-        activeOrdBtn:SetActive(canDeliv, "gold", false)
+        activeOrdBtn:SetActive(false, nil, canDeliv)
     end
     if activeOrdersMask and activeOrdersMask:IsVisible() then
         refreshActiveOrdersModal()
@@ -281,25 +491,26 @@ local function refreshGuestDocks()
         if buyerDock then buyerDock:SetVisible(false) end
         if sellerDock then sellerDock:SetVisible(false) end
         local ord = g.order
-        dockOrdIdxLbl:SetText(string.format("来客 %d/%d · %s", curPos, total, ord.title))
-        local urgTxt = string.format("%s%d天", urgencyLabel(ord), ord.span or 5)
         local matches = Economy.FindMatchingPieces(ord)
-        local tailTxt = #matches > 0 and string.format("可交%d件", #matches) or string.format("违约扣%s金", Kit.FmtMoney(ord.penalty or 0))
-        dockSubLbl:SetText(string.format("赏%s金 · %s · %s", Kit.FmtMoney(ord.reward or 0), urgTxt, tailTxt))
-
+        if dockSubLbl then dockSubLbl:SetVisible(false) end
         if #matches > 0 then
+            dockOrdIdxLbl:SetText(string.format("来客 %d/%d · 现有 %d 件可交", curPos, total, #matches))
+            dockOrdIdxLbl:SetStyle({ fontColor = { 216, 198, 164, 240 } })
             dockPrimaryBtn:SetText(string.format("交付(%d)", #matches))
+            dockPrimaryBtn:SetVisualState("gold", { 28, 22, 16, 255 }, 1.0)
             dockPrimaryBtn:SetVisible(true)
             if dockAcceptBtn then
                 dockAcceptBtn:SetText("先接单")
-                dockAcceptBtn:SetVisualState("jade", { 246, 252, 244, 255 }, 1.0)
+                dockAcceptBtn:SetVisualState("ink", { 228, 222, 208, 255 }, 1.0)
             end
             if dockDeclineBtn then dockDeclineBtn:SetVisible(true) end
         else
+            dockOrdIdxLbl:SetText(string.format("来客 %d/%d · 请核对桌面委托单", curPos, total))
+            dockOrdIdxLbl:SetStyle({ fontColor = { 204, 188, 158, 225 } })
             dockPrimaryBtn:SetVisible(false)
             if dockAcceptBtn then
                 dockAcceptBtn:SetText("接下委托")
-                dockAcceptBtn:SetVisualState("gold", { 24, 28, 24, 255 }, 1.0)
+                dockAcceptBtn:SetVisualState("gold", { 28, 22, 16, 255 }, 1.0)
             end
             if dockDeclineBtn then dockDeclineBtn:SetVisible(true) end
         end
@@ -547,7 +758,7 @@ local function runVipAction(action)
         Kit.RefreshChrome()
         Kit.ShowToast(string.format("落槌成交 +%s金 +%d声望", Kit.FmtMoney(p), floor(f)))
         st.vip = nil
-        App.Goto("cabinet", { tab = 2 })
+        App.Goto("cabinet", { tab = 3 })
         return
     end
     refreshAll()
@@ -619,13 +830,13 @@ function M.Build()
         onBack = function() App.Goto("home", {}) end,
     }
 
-    local dayBtn = Kit.Btn {
+    local dayBtn = makeUnderlineTab {
         text = "明日",
-        variant = "secondary",
-        width = 56,
+        flexGrow = 0.60,
+        flexBasis = 0,
         height = 34,
         fontSize = 12,
-        paddingHorizontal = 4,
+        paddingHorizontal = 2,
         onClick = function()
             local d, delivered, expired, returns, totalFine = Economy.AdvanceDay()
             Audio.Play("click")
@@ -644,12 +855,12 @@ function M.Build()
     }
 
     -- 客人委托桌面底座（单向顺序接待，不可任意跳过）
-    dockOrdIdxLbl = UI.Label { text = "来客 1/3", fontSize = 12.5, fontFamily = "serif", fontWeight = "bold", fontColor = C.gold, whiteSpace = "nowrap", flexShrink = 1 }
-    dockSubLbl = UI.Label { text = "赏金", fontSize = 12, fontColor = C.paper, whiteSpace = "nowrap" }
+    dockOrdIdxLbl = UI.Label { text = "来客 1/3", fontSize = 11.5, fontFamily = "serif", fontWeight = "normal", fontColor = { 204, 188, 158, 232 }, whiteSpace = "nowrap", flexShrink = 1 }
+    dockSubLbl = UI.Label { text = "", fontSize = 12, fontColor = C.paper, whiteSpace = "nowrap", visible = false }
     dockPrimaryBtn = Kit.Btn {
         text = "交付",
         variant = "gold",
-        flexGrow = 1.15,
+        flexGrow = 1.08,
         flexBasis = 0,
         height = 44,
         fontSize = 13,
@@ -659,7 +870,7 @@ function M.Build()
     dockAcceptBtn = Kit.Btn {
         text = "接下委托",
         variant = "gold",
-        flexGrow = 1.25,
+        flexGrow = 1,
         flexBasis = 0,
         height = 44,
         fontSize = 13,
@@ -669,7 +880,7 @@ function M.Build()
     dockDeclineBtn = Kit.Btn {
         text = "婉拒",
         variant = "secondary",
-        flexGrow = 0.82,
+        flexGrow = 1,
         flexBasis = 0,
         height = 44,
         fontSize = 12.5,
@@ -678,23 +889,22 @@ function M.Build()
     }
 
     orderDock = UI.Panel {
-        width = "100%", height = 138, padding = 14, gap = 6,
+        width = "100%", height = 80, paddingHorizontal = 6, paddingVertical = 4, gap = 10,
         justifyContent = "center",
         children = {
             UI.Panel {
                 width = "100%", flexDirection = "row", justifyContent = "center", alignItems = "center",
                 children = { dockOrdIdxLbl },
             },
-            dockSubLbl,
             UI.Panel {
-                width = "100%", flexDirection = "row", gap = 6,
-                children = { dockPrimaryBtn, dockAcceptBtn, dockDeclineBtn },
+                width = "100%", flexDirection = "row", gap = 10,
+                children = { dockDeclineBtn, dockAcceptBtn, dockPrimaryBtn },
             },
         },
     }
 
     -- 现货看货议价桌面底座
-    dockBuyIdxLbl = UI.Label { text = "来客 1/2", fontSize = 12.5, fontFamily = "serif", fontWeight = "bold", fontColor = C.gold, whiteSpace = "nowrap", flexShrink = 1 }
+    dockBuyIdxLbl = UI.Label { text = "来客 1/2", fontSize = 12.5, fontFamily = "serif", fontWeight = "normal", fontColor = C.gold, whiteSpace = "nowrap", flexShrink = 1 }
     dockBuySubLbl = UI.Label { text = "出价", fontSize = 12, fontColor = C.paper, whiteSpace = "nowrap" }
     buyDismissBtn = Kit.Btn {
         text = "请回", variant = "secondary", width = 52, height = 30, paddingHorizontal = 4, fontSize = 11.5,
@@ -761,7 +971,7 @@ function M.Build()
     }
 
     buyerDock = UI.Panel {
-        width = "100%", height = 138, padding = 14, gap = 6,
+        width = "100%", height = 122, paddingHorizontal = 8, paddingVertical = 6, gap = 6,
         justifyContent = "center", visible = false,
         children = {
             UI.Panel {
@@ -780,7 +990,7 @@ function M.Build()
     }
 
     -- 卖货客桌面底座（鉴伪 / 直收 / 请回）
-    dockSellIdxLbl = UI.Label { text = "来客 1/2", fontSize = 12.5, fontFamily = "serif", fontWeight = "bold", fontColor = C.gold, whiteSpace = "nowrap", flexShrink = 1 }
+    dockSellIdxLbl = UI.Label { text = "来客 1/2", fontSize = 12.5, fontFamily = "serif", fontWeight = "normal", fontColor = C.gold, whiteSpace = "nowrap", flexShrink = 1 }
     dockSellSubLbl = UI.Label { text = "开价", fontSize = 12, fontColor = C.paper, whiteSpace = "nowrap" }
     sellLabBtn = Kit.Btn {
         text = "拿去鉴定", variant = "gold", flexGrow = 1.15, flexBasis = 0, height = 44, paddingHorizontal = 4, fontSize = 12.5,
@@ -795,13 +1005,13 @@ function M.Build()
         onClick = function()
             local g = Economy.GetCurrentParlorGuest()
             if not g or g.guestType ~= "seller" then return end
-            local ok, res = Economy.BuyFromSeller(g.seller.id)
+            local ok, res, _, inVault = Economy.BuyFromSeller(g.seller.id)
             if not ok then
                 Kit.ShowToast(tostring(res), true)
                 return
             end
             Audio.Play("coin")
-            Kit.ShowToast("收货入柜：" .. (res.name or ""))
+            Kit.ShowToast(inVault and ("展柜满，已入库存：" .. (res.name or "")) or ("收货入柜：" .. (res.name or "")))
             refreshAll()
         end,
     }
@@ -823,7 +1033,7 @@ function M.Build()
         end,
     }
     sellerDock = UI.Panel {
-        width = "100%", height = 138, padding = 14, gap = 6,
+        width = "100%", height = 112, paddingHorizontal = 8, paddingVertical = 6, gap = 6,
         justifyContent = "center", visible = false,
         children = {
             UI.Panel {
@@ -1054,8 +1264,8 @@ function M.Build()
     local ordCards = {}
     for i = 1, 4 do
         local row = { ordIdx = nil }
-        local t = UI.Label { text = "委托", fontSize = 11.5, fontFamily = "serif", fontWeight = "bold", fontColor = C.gold, whiteSpace = "nowrap", maxLines = 1 }
-        local sub = UI.Label { text = "赏金", fontSize = 10, fontColor = C.text2, whiteSpace = "nowrap", maxLines = 1 }
+        local t = UI.Label { text = "委托", fontSize = 11.5, fontFamily = "serif", fontWeight = "normal", fontColor = C.gold, whiteSpace = "nowrap", maxLines = 1 }
+        local sub = UI.Label { text = "规格", fontSize = 10, fontColor = C.text2, whiteSpace = "nowrap", maxLines = 1 }
         local b = Kit.Btn {
             text = "去工坊",
             variant = "jade",
@@ -1209,27 +1419,86 @@ function M.Build()
     local parlorCanvas = Kit.Canvas {
         onDraw = function(vg, _, _, w, h)
             st.deskHit = nil
+            st.lastSlip = nil
+            st.lastQuote = nil
             local ox, oy, dw, dh = Draw.ImageCover(vg, "Textures/Scenes/parlor_desk_bg.png", 0, 0, w, h, 0.5)
 
-            local topGrad = nvgLinearGradient(vg, 0, 0, 0, 128, nvgRGBA(8, 6, 5, 210), nvgRGBA(8, 6, 5, 0))
-            nvgBeginPath(vg)
-            nvgRect(vg, 0, 0, w, 128)
-            nvgFillPaint(vg, topGrad)
-            nvgFill(vg)
-
             local rank = Economy.GetRank(Store.state.fame)
-            local hdr = string.format("前厅接待 · 第 %d 天 · %s", Store.state.day or 1, rank.name)
-            Draw.TextFit(vg, w * 0.5, st.vip and 74 or 100, hdr, w - 32, st.vip and 13 or 11.5, C.gold, "c", "m", "serif", "bold", 0.5)
+            if not st.vip and not st.aucBid then
+                nvgBeginPath(vg)
+                nvgRect(vg, 0, 0, w, 52)
+                nvgFillColor(vg, nvgRGBA(14, 10, 8, 220))
+                nvgFill(vg)
+                nvgBeginPath(vg)
+                nvgRect(vg, 0, 52, w, 38)
+                nvgFillColor(vg, nvgRGBA(14, 10, 8, 168))
+                nvgFill(vg)
+                nvgBeginPath(vg)
+                nvgMoveTo(vg, 0, 52); nvgLineTo(vg, w, 52)
+                nvgMoveTo(vg, 0, 90); nvgLineTo(vg, w, 90)
+                nvgStrokeColor(vg, nvgRGBA(223, 193, 134, 62))
+                nvgStrokeWidth(vg, 0.8)
+                nvgStroke(vg)
+                local fadeG = nvgLinearGradient(vg, 0, 90, 0, 148, nvgRGBA(14, 10, 8, 128), nvgRGBA(14, 10, 8, 0))
+                nvgBeginPath(vg)
+                nvgRect(vg, 0, 90, w, 58)
+                nvgFillPaint(vg, fadeG)
+                nvgFill(vg)
+                local hdr = string.format("第 %d 天 · %s", Store.state.day or 1, rank.name)
+                Draw.TextFit(vg, w * 0.5, 105, hdr, w - 32, 10.5, { 204, 188, 160, 210 }, "c", "m", "serif", "normal", 0.5)
+            else
+                local topGrad = nvgLinearGradient(vg, 0, 0, 0, 128, nvgRGBA(8, 6, 5, 210), nvgRGBA(8, 6, 5, 0))
+                nvgBeginPath(vg)
+                nvgRect(vg, 0, 0, w, 128)
+                nvgFillPaint(vg, topGrad)
+                nvgFill(vg)
+                local hdr = string.format("前厅接待 · 第 %d 天 · %s", Store.state.day or 1, rank.name)
+                Draw.TextFit(vg, w * 0.5, 74, hdr, w - 32, 13, C.gold, "c", "m", "serif", "normal", 0.5)
+            end
 
             -- 柜台木沿顶线 & 红绒桌台面中心
             local deskRearY = oy + dh * 0.600
             local deskY = min(oy + dh * 0.658, h - 190)
 
-            -- 下方操作底座方案二墨玉镶金框（替换旧版红木框）
+            -- 下方操作区：来客接待去重框改用沉木暗绒渐变底；拍场/夜市保持墨玉镶金底坞
+            local isGuestView = (st.tab == 1 and not st.vip and not st.aucBid)
+            local curGuest = isGuestView and Economy.GetCurrentParlorGuest() or nil
             local dockH = 138
+            if isGuestView then
+                if curGuest and curGuest.guestType == "commission" then
+                    dockH = 80
+                elseif curGuest and curGuest.guestType == "seller" then
+                    dockH = 112
+                elseif curGuest and curGuest.guestType == "buyer" then
+                    dockH = 122
+                else
+                    dockH = 0
+                end
+            end
             local dockY = h - 14 - dockH
-            Draw.RoundRect(vg, 14, dockY + 3, w - 28, dockH - 2, 10, nvgRGBA(0, 0, 0, 115))
-            Draw.NineSlice(vg, "Textures/UI/panel_jade_modal.png", 12, dockY, w - 24, dockH, { dstX = 20, dstY = 18, srcX = 46, srcY = 46 }, 0.98)
+            if isGuestView then
+                local vigTop = max(0, (curGuest and curGuest.guestType == "commission") and (dockY - 260) or (dockY - 56))
+                local vigG = nvgLinearGradient(vg, 0, vigTop, 0, h, nvgRGBA(14, 10, 8, 0), nvgRGBA(14, 10, 8, 228))
+                nvgBeginPath(vg)
+                nvgRect(vg, 0, vigTop, w, h - vigTop)
+                nvgFillPaint(vg, vigG)
+                nvgFill(vg)
+                if curGuest then
+                    nvgBeginPath(vg)
+                    nvgRect(vg, 0, dockY - 2, w, h - dockY + 2)
+                    nvgFillColor(vg, nvgRGBA(14, 10, 8, 218))
+                    nvgFill(vg)
+                    nvgBeginPath(vg)
+                    nvgMoveTo(vg, 0, dockY - 2)
+                    nvgLineTo(vg, w, dockY - 2)
+                    nvgStrokeColor(vg, nvgRGBA(223, 193, 134, 48))
+                    nvgStrokeWidth(vg, 0.8)
+                    nvgStroke(vg)
+                end
+            else
+                Draw.RoundRect(vg, 14, dockY + 3, w - 28, dockH - 2, 10, nvgRGBA(0, 0, 0, 115))
+                Draw.NineSlice(vg, "Textures/UI/panel_jade_modal.png", 12, dockY, w - 24, dockH, { dstX = 20, dstY = 18, srcX = 46, srcY = 46 }, 0.98)
+            end
 
             if st.vip or st.aucBid then
                 local bidSess = st.vip or st.aucBid
@@ -1312,57 +1581,52 @@ function M.Build()
                         pHandle, iw, ih = Draw.GetImage(vg, prof.portrait)
                     end
                     local hasPortrait = (pHandle and pHandle > 0 and iw > 16 and ih > 16)
-                    local pH = min(dh * 0.35, w * 0.54, max(168, deskRearY - 122))
-                    if hasPortrait then
-                        local pW = pH * iw / ih
-                        local px = floor(max(pW * 0.48 + 4, min(w * 0.28, ox + dw * 0.26)))
-                        nvgSave(vg)
-                        if nvgIntersectScissor then
-                            nvgIntersectScissor(vg, 0, 0, w, deskRearY)
-                        end
-                        Draw.ImageBox(vg, prof.portrait, px, deskRearY - pH * 0.5 + 7, pW, pH, 0, 1.0)
-                        nvgRestore(vg)
-                    end
-
-                    -- 右上宣纸对话卡
+                    local isComm = (g.guestType == "commission")
                     local isBuyer = (g.guestType == "buyer")
                     local isSeller = (g.guestType == "seller")
-                    local bw = hasPortrait and max(170, w - floor(w * 0.47) - 12) or min(312, w - 36)
-                    local bh = (isBuyer or isSeller) and 98 or 86
-                    local bx = hasPortrait and (w - bw - 12) or floor((w - bw) * 0.5)
-                    local by = floor(max(122, deskRearY - pH * 0.94))
+                    local slipW = min(w - 36, 354)
+                    local slipH = (h >= 780) and 228 or 212
+                    local slipX = floor((w - slipW) * 0.5)
+                    local slipY = floor(dockY - 14 - slipH)
+                    local anchorY = isComm and (slipY + 2) or deskRearY
 
+                    local pH = isComm and min(228, max(196, floor((slipY - 122) * 0.80))) or min(222, max(180, floor(deskRearY - 140)))
                     if hasPortrait then
-                        local pinX = floor(bx - 16)
-                        local pinY = floor(by + bh * 0.52)
+                        local pW = pH * iw / ih
+                        local px = floor(max(pW * 0.44 + 2, w * 0.255))
+                        if nvgRadialGradient then
+                            local ag = nvgRadialGradient(vg, px, anchorY - pH * 0.52, 12, pH * 0.62, nvgRGBA(226, 184, 118, 42), nvgRGBA(226, 184, 118, 0))
+                            nvgBeginPath(vg)
+                            nvgCircle(vg, px, anchorY - pH * 0.52, pH * 0.62)
+                            nvgFillPaint(vg, ag)
+                            nvgFill(vg)
+                        end
                         nvgSave(vg)
-                        if nvgLineCap and NVG_ROUND then nvgLineCap(vg, NVG_ROUND) end
-                        nvgBeginPath(vg)
-                        nvgMoveTo(vg, bx + 4, pinY)
-                        nvgLineTo(vg, pinX, pinY)
-                        nvgStrokeColor(vg, nvgRGBA(10, 14, 12, 185))
-                        nvgStrokeWidth(vg, 2.6)
-                        nvgStroke(vg)
-                        nvgBeginPath(vg)
-                        nvgMoveTo(vg, bx + 4, pinY)
-                        nvgLineTo(vg, pinX, pinY)
-                        nvgStrokeColor(vg, nvgRGBA(226, 200, 144, 232))
-                        nvgStrokeWidth(vg, 1.3)
-                        nvgStroke(vg)
+                        if nvgIntersectScissor then
+                            nvgIntersectScissor(vg, 0, 0, w, anchorY)
+                        end
+                        Draw.ImageBox(vg, prof.portrait, px, anchorY - pH * 0.5 + 4, pW, pH, 0, 1.0)
                         nvgRestore(vg)
-                        Draw.ImageBox(vg, "Textures/UI/pin_jade_gold.png", pinX, pinY, 16, 16, 0, 1.0)
                     end
 
-                    Draw.RoundRect(vg, bx + 3, by + 4, bw - 6, bh - 4, 8, nvgRGBA(0, 0, 0, 115))
-                    Draw.NineSlice(vg, "Textures/UI/card_paper_ivory.png", bx, by, bw, bh, { dstX = 12, dstY = 12, srcX = 24, srcY = 24 }, 1.0)
+                    -- 右侧暗景静谧话术区（去大白框、去菱形浮针，全来客态统一）
+                    local qx = hasPortrait and 188 or 28
+                    local qw = hasPortrait and max(168, w - qx - 16) or (w - 56)
+                    local qy = isComm and floor(max(128, slipY - pH * 0.68)) or floor(max(126, deskRearY - pH * 0.78))
+
                     if isSeller then
                         ---@type table
                         local sl = g.seller
-                        Draw.RoundRect(vg, bx + bw - 62, by + 13, 50, 18, 4, nvgRGBA(168, 36, 46, 225))
-                        Draw.TextFit(vg, bx + bw - 37, by + 22, "卖货客", 46, 9.5, { 255, 248, 236, 255 }, "c", "m", "serif", "bold")
-                        Draw.TextFit(vg, bx + 14, by + 22, clientName, bw - 82, 12, { 126, 46, 36, 255 }, "l", "m", "serif", "bold")
-                        Draw.TextFit(vg, bx + 14, by + 48, sl.quote or "祖传老货出手，看看成色？", bw - 26, 12, { 40, 26, 18, 255 }, "l", "m", "serif", "bold")
-                        Draw.TextFit(vg, bx + 14, by + 75, "开价 " .. Kit.FmtMoney(sl.ask or 0, true), bw - 28, 12.5, { 156, 34, 42, 255 }, "l", "m", "serif", "bold")
+                        ---@type table
+                        local tr = Economy.GetGuestTrait(sl)
+                        local lines = wrapLines(vg, Economy.SellerSpeakLine(sl), qw - 14, 12.5, "serif", "normal", 2)
+                        st.lastQuote = { x = qx, y = qy, w = qw, lines = lines }
+                        drawQuietQuote(vg, {
+                            x = qx, y = qy, w = qw,
+                            name = clientName, traitName = tr.name, lines = lines,
+                            subText = "开价 " .. Kit.FmtMoney(sl.ask or 0, true),
+                            subColor = { 232, 198, 136, 248 },
+                        })
 
                         local sw = nvgRadialGradient and nvgRadialGradient(vg, w * 0.5, deskY + 26, 6, 44, nvgRGBA(0, 0, 0, 130), nvgRGBA(0, 0, 0, 0))
                         if sw then
@@ -1379,45 +1643,170 @@ function M.Build()
                             nvgFill(vg)
                         end
                         PieceIcon2D.Draw(vg, g.piece, w * 0.5, deskY - 6, 86, 86)
-                        Draw.TextFit(vg, w * 0.5, deskY + 42, "点按详览", 72, 10, C.gold, "c", "m", "serif", "bold", 0, 215)
+                        Draw.TextFit(vg, w * 0.5, deskY + 42, "点按详览", 72, 10, C.gold, "c", "m", "serif", "normal", 0, 215)
                         st.deskHit = { x = w * 0.5, y = deskY - 4, r = 56, guest = g }
-                    elseif not isBuyer then
+                    elseif isComm then
                         ---@type table
                         local ord = g.order
+                        ---@type table
+                        local tr = Economy.GetGuestTrait(ord)
+                        local lines = wrapLines(vg, Economy.OrderSpeakLine(ord), qw - 14, 12.5, "serif", "normal", 2)
+                        st.lastQuote = { x = qx, y = qy, w = qw, lines = lines }
+                        drawQuietQuote(vg, {
+                            x = qx, y = qy, w = qw,
+                            name = clientName, traitName = tr.name, lines = lines,
+                        })
+
+                        -- 方案 A 素宣雅帖：单张洁净宣纸 + 2×2 古金细线规格表 + 朱砂小印 + 清晰赏金区
+                        local spec = Economy.OrderSpecSummary(ord)
+                        local matches = Economy.FindMatchingPieces(ord)
+                        if nvgBoxGradient then
+                            local sg = nvgBoxGradient(vg, slipX + 2, slipY + 6, slipW - 4, slipH - 2, 4, 22, nvgRGBA(0, 0, 0, 125), nvgRGBA(0, 0, 0, 0))
+                            nvgBeginPath(vg)
+                            nvgRect(vg, slipX - 18, slipY - 12, slipW + 36, slipH + 34)
+                            nvgFillPaint(vg, sg)
+                            nvgFill(vg)
+                        else
+                            Draw.RoundRect(vg, slipX + 3, slipY + 4, slipW - 6, slipH - 2, 6, nvgRGBA(0, 0, 0, 95))
+                        end
+                        Draw.NineSlice(vg, "Textures/UI/card_order_ivory.png", slipX, slipY, slipW, slipH, ORDER_CARD_SLICE, 1.0)
+
+                        local innerX = slipX + 20
+                        local innerW = slipW - 40
+                        local hdrY = slipY + 35
                         local urg = ord.urgency or "normal"
-                        local dueTag = string.format("%s·%d天", urgencyLabel(ord), ord.span or 5)
-                        local tagR = (urg == "rush") and 176 or ((urg == "urgent") and 186 or 118)
-                        local tagG = (urg == "rush") and 34 or ((urg == "urgent") and 104 or 86)
-                        local tagB = (urg == "rush") and 42 or ((urg == "urgent") and 28 or 46)
-                        Draw.RoundRect(vg, bx + bw - 68, by + 13, 56, 18, 4, nvgRGBA(tagR, tagG, tagB, urg == "normal" and 24 or 38), nvgRGBA(tagR, tagG, tagB, 190), 0.9)
-                        Draw.TextFit(vg, bx + bw - 40, by + 22, dueTag, 52, 9.5, { tagR, tagG, tagB, 255 }, "c", "m", "serif", "bold")
-                        Draw.TextFit(vg, bx + 14, by + 23, clientName, bw - 86, 12, { 156, 34, 42, 255 }, "l", "m", "serif", "bold")
-                        Draw.TextFit(vg, bx + 14, by + 46, "求制：" .. ord.title, bw - 28, 13.5, { 40, 26, 18, 255 }, "l", "m", "serif", "bold")
-                        Draw.TextFit(vg, bx + 14, by + 67, string.format("赏 %s金 · 违约扣 %s金", Kit.FmtMoney(ord.reward or 0), Kit.FmtMoney(ord.penalty or 0)), bw - 28, 11, { 118, 86, 46, 255 }, "l", "m", "serif", "bold")
+                        local stampCol = (urg == "rush") and { 168, 46, 42 } or ((urg == "urgent") and { 162, 88, 34 } or { 126, 106, 78 })
+                        local stampAng = (urg == "rush") and 0.08 or ((urg == "urgent") and 0.055 or 0)
+                        local stampCx, stampCy, stampSz = slipX + slipW - 38, hdrY, 36
+                        drawOrderStamp(vg, stampCx, stampCy, stampSz, urgencyLabel(ord), string.format("·%d天", ord.span or 5), stampCol, stampAng)
+
+                        local nameX = innerX
+                        if ord.custom then
+                            nvgBeginPath(vg)
+                            nvgRect(vg, innerX, hdrY - 10, 34, 20)
+                            nvgFillColor(vg, nvgRGBA(218, 198, 160, 28))
+                            nvgFill(vg)
+                            nvgStrokeColor(vg, nvgRGBA(172, 148, 108, 175))
+                            nvgStrokeWidth(vg, 0.85)
+                            nvgStroke(vg)
+                            Draw.Text(vg, innerX + 17, hdrY, "定制", 9.5, { 104, 86, 58, 255 }, "c", "m", "sans", "normal")
+                            nameX = innerX + 42
+                        end
+                        local maxNameW = (stampCx - stampSz * 0.5 - 10) - nameX
+                        Draw.TextFit(vg, nameX, hdrY, spec.itemName, maxNameW, 16.5, { 28, 22, 18, 255 }, "l", "m", "serif", "normal", 0.4)
+
+                        local tblTop = slipY + 60
+                        local tblBot = slipY + slipH - 44
+                        local tblH = tblBot - tblTop
+                        nvgBeginPath(vg)
+                        nvgMoveTo(vg, innerX, tblTop); nvgLineTo(vg, innerX + innerW, tblTop)
+                        nvgMoveTo(vg, innerX, tblBot); nvgLineTo(vg, innerX + innerW, tblBot)
+                        nvgStrokeColor(vg, nvgRGBA(186, 162, 118, 130))
+                        nvgStrokeWidth(vg, 0.85)
+                        nvgStroke(vg)
+
+                        local cells = {}
+                        for _, sp in ipairs(spec.specs or {}) do
+                            cells[#cells + 1] = sp
+                        end
+                        if #cells == 3 then
+                            cells[#cells + 1] = { "工期", string.format("%d天内", ord.span or 5) }
+                        end
+                        if #cells >= 4 then
+                            local rowH = tblH * 0.5
+                            local colW = innerW * 0.5
+                            nvgBeginPath(vg)
+                            nvgMoveTo(vg, innerX, tblTop + rowH); nvgLineTo(vg, innerX + innerW, tblTop + rowH)
+                            nvgMoveTo(vg, innerX + colW, tblTop); nvgLineTo(vg, innerX + colW, tblBot)
+                            nvgStrokeColor(vg, nvgRGBA(186, 162, 118, 110))
+                            nvgStrokeWidth(vg, 0.8)
+                            nvgStroke(vg)
+                            for ci = 1, 4 do
+                                local r = (ci <= 2) and 0 or 1
+                                local c = (ci - 1) % 2
+                                local cx0 = innerX + (c + 0.5) * colW
+                                local cy0 = tblTop + (r + 0.5) * rowH
+                                Draw.Text(vg, cx0, cy0 - 10, cells[ci][1], 10, { 122, 108, 86, 255 }, "c", "m", "sans", "normal")
+                                Draw.TextFit(vg, cx0, cy0 + 11, cells[ci][2], colW - 18, 13.5, { 28, 22, 18, 255 }, "c", "m", "serif", "normal")
+                            end
+                        else
+                            local nC = max(1, #cells)
+                            local colW = innerW / nC
+                            if nC > 1 then
+                                nvgBeginPath(vg)
+                                for ci = 1, nC - 1 do
+                                    nvgMoveTo(vg, innerX + ci * colW, tblTop)
+                                    nvgLineTo(vg, innerX + ci * colW, tblBot)
+                                end
+                                nvgStrokeColor(vg, nvgRGBA(186, 162, 118, 110))
+                                nvgStrokeWidth(vg, 0.8)
+                                nvgStroke(vg)
+                            end
+                            local cy0 = tblTop + tblH * 0.5
+                            for ci = 1, #cells do
+                                local cx0 = innerX + (ci - 0.5) * colW
+                                Draw.Text(vg, cx0, cy0 - 10, cells[ci][1], 10, { 122, 108, 86, 255 }, "c", "m", "sans", "normal")
+                                Draw.TextFit(vg, cx0, cy0 + 11, cells[ci][2], colW - 16, 13.5, { 28, 22, 18, 255 }, "c", "m", "serif", "normal")
+                            end
+                        end
+
+                        local footY = slipY + slipH - 22
+                        Draw.Text(vg, innerX, footY, "赏金", 10.5, { 122, 108, 86, 255 }, "l", "m", "sans", "normal")
+                        local lblW = Draw.MeasureWidth(vg, "赏金", 10.5, "sans", "normal")
+                        local lblRight = innerX + lblW
+
+                        local hasMatch = (#matches > 0)
+                        local rightStr = hasMatch and "现货可交" or string.format("违约 -%s金", Kit.FmtMoney(ord.penalty or 0))
+                        local rightSz = hasMatch and 11 or 10.5
+                        local rightCol = hasMatch and { 42, 92, 68, 255 } or { 136, 86, 70, 255 }
+                        local rightW = Draw.MeasureWidth(vg, rightStr, rightSz, "sans", "normal")
+                        local rightLeft = innerX + innerW - rightW
+                        Draw.Text(vg, innerX + innerW, footY, rightStr, rightSz, rightCol, "r", "m", "sans", "normal")
+
+                        local rewStr = Kit.FmtMoney(ord.reward or 0, "金")
+                        local fameStr = ((ord.fame or 0) > 0) and string.format("+%d声望", floor(ord.fame)) or ""
+                        local rewSz, fameSz = 15.5, 10.5
+                        local pairGap = (fameStr ~= "") and 8 or 0
+                        local midMin = lblRight + 14
+                        local midMax = rightLeft - 14
+                        local midAvail = max(48, midMax - midMin)
+                        local rw = Draw.MeasureWidth(vg, rewStr, rewSz, "sans", "normal")
+                        local fw = (fameStr ~= "") and Draw.MeasureWidth(vg, fameStr, fameSz, "sans", "normal") or 0
+                        if rw + pairGap + fw > midAvail then
+                            local sc = midAvail / max(1, rw + pairGap + fw)
+                            rewSz = max(12.0, floor(rewSz * sc * 10) * 0.1)
+                            fameSz = max(9.5, floor(fameSz * sc * 10) * 0.1)
+                            pairGap = (fameStr ~= "") and 5 or 0
+                            rw = Draw.MeasureWidth(vg, rewStr, rewSz, "sans", "normal")
+                            fw = (fameStr ~= "") and Draw.MeasureWidth(vg, fameStr, fameSz, "sans", "normal") or 0
+                        end
+                        local totMid = rw + pairGap + fw
+                        local rewX = floor(midMin + max(0, (midAvail - totMid) * 0.5))
+                        Draw.Text(vg, rewX, footY, rewStr, rewSz, { 168, 72, 42, 255 }, "l", "m", "sans", "normal")
+                        if fameStr ~= "" then
+                            Draw.Text(vg, rewX + rw + pairGap, footY + 0.5, fameStr, fameSz, { 58, 48, 38, 255 }, "l", "m", "sans", "normal")
+                        end
+                        st.lastSlip = {
+                            x = slipX, y = slipY, w = slipW, h = slipH,
+                            dockY = dockY, deskRearY = deskRearY, cellCount = #cells,
+                            lblRight = lblRight, rewX = rewX, midRight = rewX + totMid, rightLeft = rightLeft,
+                        }
                         st.deskHit = nil
                     else
                         ---@type table
                         local b = g.buyer
                         ---@type table
                         local tr = Economy.BUYER_TRAITS[b.trait] or Economy.BUYER_TRAITS.easygoing
-                        local tc = tr.col
-                        local badgeW = 54
-                        Draw.RoundRect(vg, bx + bw - badgeW - 12, by + 13, badgeW, 18, 4, nvgRGBA(tc[1], tc[2], tc[3], 235))
-                        Draw.TextFit(vg, bx + bw - badgeW * 0.5 - 12, by + 22, tr.name, badgeW - 6, 9.5, { 255, 250, 240, 255 }, "c", "m", "serif", "bold")
-                        Draw.TextFit(vg, bx + 14, by + 22, clientName, bw - badgeW - 32, 12, { 126, 46, 36, 255 }, "l", "m", "serif", "bold")
-                        Draw.TextFit(vg, bx + 14, by + 48, b.moodLine or tr.lines.intro, bw - 26, 12.0, { 40, 26, 18, 255 }, "l", "m", "serif", "bold", 0, 255, 8.5)
-                        Draw.TextFit(vg, bx + 14, by + 75, "出价 " .. Kit.FmtMoney(b.offer or 0, true), bw - 82, 12.5, { 156, 34, 42, 255 }, "l", "m", "serif", "bold")
-
-                        -- 耐心条（右上角点格）
-                        local maxP = max(1, b.maxPatience or 3)
-                        local curP = max(0, min(maxP, b.patience or 0))
-                        local pipW, pipGap = 9, 3
-                        local startPx = bx + bw - 14 - maxP * pipW - (maxP - 1) * pipGap
-                        for pi = 1, maxP do
-                            local px0 = startPx + (pi - 1) * (pipW + pipGap)
-                            local filled = pi <= curP
-                            Draw.RoundRect(vg, px0, by + 71, pipW, 8, 2, filled and nvgRGBA(52, 158, 118, 235) or nvgRGBA(168, 150, 125, 80), nvgRGBA(118, 86, 46, 120), 0.8)
-                        end
+                        local lines = wrapLines(vg, b.moodLine or tr.lines.intro, qw - 14, 12.5, "serif", "normal", 2)
+                        st.lastQuote = { x = qx, y = qy, w = qw, lines = lines }
+                        drawQuietQuote(vg, {
+                            x = qx, y = qy, w = qw,
+                            name = clientName, traitName = tr.name, lines = lines,
+                            subText = "出价 " .. Kit.FmtMoney(b.offer or 0, true),
+                            subColor = { 232, 198, 136, 248 },
+                            patienceCur = max(0, min(b.maxPatience or 3, b.patience or 0)),
+                            patienceMax = max(1, b.maxPatience or 3),
+                        })
 
                         -- 桌面中央真实陈列该客人看中的展柜成品（可点详览）
                         local sw = nvgRadialGradient and nvgRadialGradient(vg, w * 0.5, deskY + 26, 6, 44, nvgRGBA(0, 0, 0, 130), nvgRGBA(0, 0, 0, 0))
@@ -1435,7 +1824,7 @@ function M.Build()
                             nvgFill(vg)
                         end
                         PieceIcon2D.Draw(vg, g.piece, w * 0.5, deskY - 6, 86, 86)
-                        Draw.TextFit(vg, w * 0.5, deskY + 42, "点按详览", 72, 10, C.gold, "c", "m", "serif", "bold", 0, 215)
+                        Draw.TextFit(vg, w * 0.5, deskY + 42, "点按详览", 72, 10, C.gold, "c", "m", "serif", "normal", 0, 215)
                         st.deskHit = { x = w * 0.5, y = deskY - 4, r = 56, guest = g }
                     end
                 else
@@ -1549,39 +1938,51 @@ function M.Build()
         end,
     }
 
-    tabGuestBtn = Kit.Btn {
-        text = "前厅来客", variant = "secondary", flexGrow = 1.05, flexBasis = 0, height = 34, paddingHorizontal = 2, fontSize = 11.5,
+    tabGuestBtn = makeUnderlineTab {
+        text = "前厅来客",
+        flexGrow = 1.08,
+        flexBasis = 0,
+        height = 34,
+        paddingHorizontal = 2,
+        fontSize = 12,
         onClick = function()
             if st.vip or st.aucBid then return end
             st.tab = 1
             st.aucBid = nil
-            Audio.Play("click", 0.65)
             refreshAll()
         end,
     }
-    tabAucBtn = Kit.Btn {
-        text = "夜市拍卖", variant = "secondary", flexGrow = 1.0, flexBasis = 0, height = 34, paddingHorizontal = 2, fontSize = 11.5,
+    tabAucBtn = makeUnderlineTab {
+        text = "夜市拍卖",
+        flexGrow = 1.08,
+        flexBasis = 0,
+        height = 34,
+        paddingHorizontal = 2,
+        fontSize = 12,
         onClick = function()
             if st.vip or st.aucBid then return end
             st.tab = 2
             st.pickingPitch = false
             st.pitchOpts = nil
-            Audio.Play("click", 0.65)
             refreshAll()
         end,
     }
-    activeOrdBtn = Kit.Btn {
-        text = "已接(0)", variant = "secondary", width = 76, height = 34, paddingHorizontal = 4, fontSize = 11.5,
+    activeOrdBtn = makeUnderlineTab {
+        text = "已接(0)",
+        flexGrow = 0.88,
+        flexBasis = 0,
+        height = 34,
+        paddingHorizontal = 2,
+        fontSize = 12,
         onClick = function()
-            Audio.Play("click", 0.65)
             refreshActiveOrdersModal()
             if activeOrdersMask then activeOrdersMask:SetVisible(true) end
         end,
     }
 
     tabRow = UI.Panel {
-        position = "absolute", left = 12, right = 12, top = 54,
-        flexDirection = "row", alignItems = "center", gap = 5,
+        position = "absolute", left = 10, right = 10, top = 54, height = 34,
+        flexDirection = "row", alignItems = "center", gap = 2,
         pointerEvents = "box-none",
         children = { tabGuestBtn, tabAucBtn, activeOrdBtn, dayBtn },
     }

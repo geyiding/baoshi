@@ -3,6 +3,7 @@
 local Gfx = require("Core/Gfx")
 local JadeData = require("Data/JadeData")
 local JadeField = require("Core/JadeField")
+local JadeMat = require("Jade/JadeMat")
 local CarveData = require("Data/CarveData")
 local Poly = require("Gem/Poly")
 

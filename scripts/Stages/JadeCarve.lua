@@ -32,7 +32,7 @@ local ROT_STEPS = { 0, 15, 30, -30, -15 }
 ---@type table|nil
 local S = nil
 ---@type table|nil
-local page, designRow, designActRow, carveRow, polishRow
+local page, topbar, designRow, designActRow, carveRow, polishRow
 ---@type table|nil
 local rotBtn, mirrorBtn, flipBtn, roughOutBtn, roughBtn, fineBtn, heatBtn, doneBtn, revealBtn
 ---@type table<string, table>
@@ -63,6 +63,7 @@ local function judgeCarving(ev, carveQ, polish)
         polish = polish,
         shape = 0.5 + 0.5 * carveQ,
         product = "carving",
+        treat = S.sourcePiece and S.sourcePiece.treat or nil,
     })
     local mul = def.mult * CarveData.QiaoseMul(ev.q)
     out.value = floor(out.value * mul / 10 + 0.5) * 10
@@ -264,10 +265,20 @@ local function goReveal()
         unique = outcome.unique,
         name = name,
     }
+    if S.sourcePiece then
+        rec.treat = S.sourcePiece.treat
+        rec.bought = S.sourcePiece.bought
+        rec.costPaid = S.sourcePiece.costPaid
+    end
     Store.state.stats.jadeCut = (Store.state.stats.jadeCut or 0) + 1
     Store.state.stats.carved = (Store.state.stats.carved or 0) + 1
     if outcome.unique then Store.state.stats.unique = (Store.state.stats.unique or 0) + 1 end
     Store.MarkDirty()
+    if S.sourcePieceId then
+        Store.ReplacePiece(S.sourcePieceId, rec)
+        App.Goto("reveal", { piece = rec, outcome = outcome, pieces = { rec }, outcomes = { outcome }, alreadyStored = true })
+        return
+    end
     local pieces = {}
     for _, p in ipairs(S.prePieces or {}) do pieces[#pieces + 1] = p end
     pieces[#pieces + 1] = rec
@@ -404,9 +415,15 @@ end
 -- 构建 UI（一次）
 -- ---------------------------------------------------------------------------
 function M.Build()
-    local topbar = Kit.Topbar {
+    topbar = Kit.Topbar {
         backText = "工坊",
-        onBack = function() App.Goto("workshop", {}) end,
+        onBack = function()
+            if S and S.returnStage then
+                App.Goto(S.returnStage, { tab = S.returnTab, fromWorkshop = S.returnFromWorkshop })
+            else
+                App.Goto("workshop", {})
+            end
+        end,
     }
 
     local dRow = {}
@@ -729,9 +746,23 @@ end
 -- ---------------------------------------------------------------------------
 function M.Enter(data)
     data = data or {}
-    local rough = data.rough or JadeData.MakeJadeRough(421, { zhong = 0.74, hue = "green", colorAmt = 0.6 })
-    local matM = data.M or Poly.MatScale(0.48, 0.48, 0.48)
-    local planEval = data.eval or {}
+    local rough, matM, planEval
+    if data.sourcePiece then
+        local sp = data.sourcePiece
+        rough, matM = Store.BuildRoughFromPiece(sp)
+        planEval = {
+            cracked = sp.cracked,
+            crackCount = sp.crackCount,
+            majorCracks = sp.majorCracks,
+            minorCracks = sp.minorCracks,
+            dirt = sp.dirt,
+            moss = sp.moss,
+        }
+    else
+        rough = data.rough or JadeData.MakeJadeRough(421, { zhong = 0.74, hue = "green", colorAmt = 0.6 })
+        matM = data.M or Poly.MatScale(0.48, 0.48, 0.48)
+        planEval = data.eval or {}
+    end
 
     local root = Gfx.scene:CreateChild("JadeCarveStage")
     Bench.Setup(root, { bg = { 0.028, 0.035, 0.039 }, cam = { 0, 5.5, -2.9 }, look = { 0, 0, -0.16 }, fov = 36, floor = "wood", floorY = -0.42, keyPos = { -2.6, 6.8, -3.4 } })
@@ -755,6 +786,13 @@ function M.Enter(data)
         pendingShape = data.pendingShape,
         prePieces = data.prePieces or {},
         preOutcomes = data.preOutcomes or {},
+        sourcePiece = data.sourcePiece,
+        sourcePieceId = data.sourcePiece and data.sourcePiece.id or nil,
+        returnStage = data.returnStage,
+        returnTab = data.returnTab,
+        returnFromWorkshop = data.returnFromWorkshop == true,
+        dirt = planEval.dirt or 0,
+        moss = planEval.moss or 0,
         design = data.design or "leaf",
         place = CarveData.DefaultPlace(),
         flip = false,
@@ -767,6 +805,13 @@ function M.Enter(data)
         flushT = 0.0,
         evalT = 0.0,
     }
+    if topbar and topbar.backBtn then
+        if S.returnStage == "cabinet" then
+            topbar.backBtn:SetText(S.returnTab == 2 and "库存" or "展柜")
+        else
+            topbar.backBtn:SetText("工坊")
+        end
+    end
     samplers()
     -- 默认挑俏色最好的题材
     if not data.design then
@@ -848,6 +893,16 @@ function M.Exit()
         if S.root then S.root:Remove() end
     end
     S = nil
+end
+
+function M._GetQa()
+    return {
+        S = S,
+        topbar = topbar,
+        goReveal = goReveal,
+        startCarve = startCarve,
+        startPolish = startPolish,
+    }
 end
 
 return M

@@ -376,7 +376,7 @@ enterStallView = function()
     end
     Gfx.Set3DActive(false)
     if topbar and topbar.backBtn then
-        topbar.backBtn:SetText("坊市")
+        topbar.backBtn:SetText("玉市")
     end
     refreshUI()
 end
@@ -429,7 +429,7 @@ refreshUI = function()
         if mkt then
             topbar.backBtn:SetText("市场")
         elseif stall then
-            topbar.backBtn:SetText("坊市")
+            topbar.backBtn:SetText("玉市")
         else
             topbar.backBtn:SetText("回摊位")
         end
@@ -750,13 +750,13 @@ end
 
 function M.Build()
     topbar = Kit.Topbar {
-        backText = "坊市",
+        backText = "玉市",
         onBack = function()
             if not S then App.Goto("market_hub", {}); return end
             if isMarketMode() then
                 App.Goto("market_hub", { view = "rough_market" })
             elseif isStallView() then
-                App.Goto("market_hub", {})
+                App.Goto("market_hub", { view = "district_jade" })
             else
                 Audio.Play("click", 0.65)
                 enterStallView()

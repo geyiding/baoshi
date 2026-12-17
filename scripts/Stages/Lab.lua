@@ -281,7 +281,7 @@ function M.Build()
     local topbar = Kit.Topbar {
         backText = "返回",
         onBack = function()
-            if S and S.fromCabinet then App.Goto("cabinet", {}) else App.Goto("market", {}) end
+            if S and S.fromCabinet then App.Goto("cabinet", { tab = S.returnTab or 1, fromWorkshop = S.returnFromWorkshop }) else App.Goto("market", {}) end
         end,
     }
 
@@ -365,14 +365,14 @@ function M.Build()
         paddingHorizontal = 4,
         onClick = function()
             if not S or not S.seller then return end
-            local ok, res = Economy.BuyFromSeller(S.seller.id)
+            local ok, res, _, inVault = Economy.BuyFromSeller(S.seller.id)
             if not ok then
                 Kit.ShowToast(tostring(res), true)
                 return
             end
             Audio.Play("coin")
             Kit.RefreshChrome()
-            Kit.ShowToast("已收下入柜：" .. (S.piece.name or ""))
+            Kit.ShowToast(inVault and ("展柜满，已入库存：" .. (S.piece.name or "")) or ("已收下入柜：" .. (S.piece.name or "")))
             App.Goto("market", {})
         end,
     }
@@ -573,6 +573,8 @@ function M.Enter(data)
         piece = piece,
         seller = seller,
         fromCabinet = data.fromCabinet == true or (seller == nil),
+        returnTab = data.returnTab,
+        returnFromWorkshop = data.returnFromWorkshop == true,
         tool = data.qaTool or "idle",
         t = 0,
         specProg = data.qaSpecDone and 1.0 or 0.0,

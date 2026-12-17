@@ -555,9 +555,9 @@ function M.Build()
         flexGrow = 1,
         onClick = function()
             if not S or not S.pieceRecord then return end
-            Store.AddPiece(S.pieceRecord)
-            Kit.ShowToast("已收入展柜")
-            App.Goto("cabinet", {})
+            local _, inVault = Store.AddPiece(S.pieceRecord)
+            Kit.ShowToast(inVault and "展柜满，已入库存" or "已收入展柜")
+            App.Goto("cabinet", { tab = inVault and 2 or 1 })
         end,
     }
 

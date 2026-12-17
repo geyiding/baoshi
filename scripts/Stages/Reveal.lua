@@ -20,7 +20,7 @@ local min, max, floor = math.min, math.max, math.floor
 ---@type table|nil
 local S = nil
 ---@type table|nil
-local page, sellBtn, collectBtn, vipBtn, nameBtn, lightBtn, actionRow, prevPieceBtn, nextPieceBtn, navRow
+local page, topbar, sellBtn, collectBtn, vipBtn, nameBtn, lightBtn, toolTopBar, actionRow, prevPieceBtn, nextPieceBtn, navRow
 ---@type table|nil
 local nameMask, nameInput
 
@@ -58,6 +58,27 @@ local function splitQuote(txt, maxChars)
     return lines
 end
 
+local function refreshCollectLabel()
+    if not S or not collectBtn then return end
+    local vCnt = 0
+    for _, p in ipairs(S.pieces or {}) do
+        if Store.IsInVault(p) then vCnt = vCnt + 1 end
+    end
+    if vCnt == 0 then
+        collectBtn:SetText("查看展柜")
+        return
+    end
+    local cap = Config.CabinetCapacity(Store.state)
+    local free = max(0, cap - Store.CabinetCount())
+    if free <= 0 then
+        collectBtn:SetText("去库存")
+    elseif vCnt > 1 then
+        collectBtn:SetText("全部上架")
+    else
+        collectBtn:SetText("上架展柜")
+    end
+end
+
 local function refreshPieceButtons()
     if not S or not S.piece then return end
     local p = S.piece
@@ -66,11 +87,11 @@ local function refreshPieceButtons()
     if vipBtn then vipBtn:SetVisible(isTop) end
     if nameBtn then
         nameBtn:SetVisible(isTop)
-        nameBtn:SetStyle({ top = multi and 100 or 56 })
     end
-    if lightBtn then
-        lightBtn:SetStyle({ top = multi and 100 or 56 })
+    if toolTopBar then
+        toolTopBar:SetStyle({ top = multi and 100 or 56 })
     end
+    refreshCollectLabel()
 end
 
 local function showPieceIndex(idx)
@@ -88,9 +109,21 @@ local function showPieceIndex(idx)
 end
 
 function M.Build()
-    local topbar = Kit.Topbar {
+    topbar = Kit.Topbar {
         backText = "大厅",
-        onBack = function() App.Goto("home", {}) end,
+        onBack = function()
+            if S and S.isReal and not S.resolved then
+                local anyVault = false
+                for _, p in ipairs(S.pieces or {}) do
+                    if Store.IsInVault(p) then
+                        anyVault = true
+                        break
+                    end
+                end
+                Kit.ShowToast(anyVault and "已自动存入库存" or "已放回展柜")
+            end
+            App.Goto("home", {})
+        end,
     }
 
     prevPieceBtn = Kit.Btn {
@@ -128,7 +161,7 @@ function M.Build()
     }
 
     collectBtn = Kit.Btn {
-        text = "收入展柜",
+        text = "上架展柜",
         variant = "gold",
         flexGrow = 1,
         flexBasis = 0,
@@ -136,27 +169,34 @@ function M.Build()
         paddingHorizontal = 4,
         fontSize = 13,
         onClick = function()
-            if not S or not S.pieces or #S.pieces == 0 then return end
-            local cap = Config.CabinetCapacity(Store.state)
-            local free = cap - #(Store.state.pieces or {})
-            if free <= 0 then
-                Kit.ShowToast("展柜已满，先升级或售出", true)
+            if not S or not S.pieces or #S.pieces == 0 or S.resolved then return end
+            local vList = {}
+            for _, p in ipairs(S.pieces) do
+                if Store.IsInVault(p) then vList[#vList + 1] = p end
+            end
+            if #vList == 0 then
+                S.resolved = true
+                App.Goto("cabinet", { tab = 1 })
                 return
             end
-            local added = 0
-            for _, p in ipairs(S.pieces) do
-                if #(Store.state.pieces or {}) < cap then
-                    Store.AddPiece(p)
-                    added = added + 1
-                end
+            local moved = 0
+            for _, p in ipairs(vList) do
+                local ok = Store.MoveToCabinet(p.id)
+                if ok then moved = moved + 1 end
             end
+            local left = #vList - moved
+            S.resolved = true
             Audio.Play("pop")
-            if added < #S.pieces then
-                Kit.ShowToast(string.format("展柜仅剩 %d 格，已收入 %d 件", free, added), true)
+            if moved == 0 then
+                Kit.ShowToast("展柜已满，已自动存入库存")
+                App.Goto("cabinet", { tab = 2 })
+            elseif left > 0 then
+                Kit.ShowToast(string.format("已上架%d件，余%d件存库存", moved, left))
+                App.Goto("cabinet", { tab = 1 })
             else
-                Kit.ShowToast(#S.pieces > 1 and string.format("%d 件均已收入展柜", added) or "已收入展柜")
+                Kit.ShowToast(moved > 1 and string.format("%d件均已上架展柜", moved) or "已上架展柜")
+                App.Goto("cabinet", { tab = 1 })
             end
-            App.Goto("cabinet", { idx = 1 })
         end,
     }
 
@@ -170,7 +210,11 @@ function M.Build()
         fontSize = 13,
         visible = false,
         onClick = function()
-            if not S or not S.piece then return end
+            if not S or not S.piece or S.resolved then return end
+            S.resolved = true
+            if #(S.pieces or {}) > 1 then
+                Kit.ShowToast(string.format("其余%d件已存库存", #S.pieces - 1))
+            end
             App.Goto("market", { vipPiece = S.piece })
         end,
     }
@@ -184,9 +228,11 @@ function M.Build()
         paddingHorizontal = 4,
         fontSize = 13,
         onClick = function()
-            if not S or not S.pieces or #S.pieces == 0 then return end
+            if not S or not S.pieces or #S.pieces == 0 or S.resolved then return end
+            S.resolved = true
             local price = floor(S.totalPrice or 0)
             for _, p in ipairs(S.pieces) do
+                Store.RemovePiece(p.id)
                 Economy.RecordPieceSold(p, floor(p.price or 0), "直接售出")
             end
             Economy.AddMoney(price, "鉴宝直售")
@@ -203,9 +249,6 @@ function M.Build()
     nameBtn = Kit.Btn {
         text = "题名入谱",
         variant = "gold",
-        position = "absolute",
-        right = 18,
-        top = 56,
         width = 84,
         height = 32,
         paddingHorizontal = 4,
@@ -221,9 +264,6 @@ function M.Build()
     lightBtn = Kit.Btn {
         text = "暖光",
         variant = "secondary",
-        position = "absolute",
-        left = 18,
-        top = 56,
         width = 64,
         height = 32,
         paddingHorizontal = 4,
@@ -234,6 +274,18 @@ function M.Build()
             Audio.Play("click", 0.65)
             applyLightMode()
         end,
+    }
+
+    toolTopBar = UI.Panel {
+        position = "absolute",
+        left = 16,
+        right = 16,
+        top = 56,
+        flexDirection = "row",
+        justifyContent = "space-between",
+        alignItems = "center",
+        pointerEvents = "box-none",
+        children = { lightBtn, nameBtn },
     }
 
     local function applyCustomName(txt)
@@ -356,7 +408,7 @@ function M.Build()
             end
 
             local cap = Config.CabinetCapacity(Store.state)
-            local curN = #(Store.state.pieces or {})
+            local curN = Store.CabinetCount()
             local footLine
             if cert.originName then
                 local cost = floor(cert.costPaid or 0)
@@ -367,7 +419,7 @@ function M.Build()
                     footLine = string.format("%s · 亲挖直出 · 展柜 %d/%d", cert.originName, curN, cap)
                 end
             else
-                footLine = string.format("展柜 %d / %d · 可拖动鉴赏", curN, cap)
+                footLine = string.format("已自动存库 · 展柜 %d/%d · 拖动鉴赏", curN, cap)
             end
             Draw.TextFit(vg, cx + 18, cy + ch - 20, footLine, cw - 36, 11, { 120, 100, 82, 255 }, "l", "m", "serif")
 
@@ -400,7 +452,7 @@ function M.Build()
         height = "100%",
         visible = false,
         pointerEvents = "box-none",
-        children = { canvas, topbar, navRow, lightBtn, nameBtn, actionRow, nameMask },
+        children = { canvas, topbar, navRow, toolTopBar, actionRow, nameMask },
     }
     M.page = page
     return page
@@ -410,6 +462,7 @@ function M.Enter(data)
     data = data or {}
     local pieces = data.pieces
     local outcomes = data.outcomes or {}
+    local isReal = (data.piece ~= nil) or (type(pieces) == "table" and #pieces > 0)
     if not pieces or #pieces == 0 then
         local single = data.piece
         if not single then
@@ -436,6 +489,14 @@ function M.Enter(data)
         end
         pieces = { single }
         outcomes = { data.outcome }
+    end
+
+    if isReal then
+        for _, p in ipairs(pieces) do
+            if not (p.id and Store.FindPiece(p.id)) then
+                Store.AddPiece(p, { toVault = true })
+            end
+        end
     end
 
     local root = Gfx.scene:CreateChild("RevealStage")
@@ -476,6 +537,8 @@ function M.Enter(data)
         t = 0.0,
         stamped = false,
         buttonsShown = false,
+        resolved = false,
+        isReal = isReal,
         lightIdx = 1,
     }
 
@@ -484,7 +547,6 @@ function M.Enter(data)
     local multi = #pieces > 1
     if navRow then navRow:SetVisible(multi) end
     if nameMask then nameMask:SetVisible(false) end
-    collectBtn:SetText(multi and "全部入柜" or "收入展柜")
     sellBtn:SetText(multi and "全部售出" or "直接售出")
     refreshPieceButtons()
     actionRow:SetVisible(false)
@@ -530,6 +592,19 @@ function M.Exit()
         if S.root then S.root:Remove() end
     end
     S = nil
+end
+
+function M._GetQa()
+    return {
+        S = S,
+        topbar = topbar,
+        collectBtn = collectBtn,
+        vipBtn = vipBtn,
+        sellBtn = sellBtn,
+        lightBtn = lightBtn,
+        nameBtn = nameBtn,
+        toolTopBar = toolTopBar,
+    }
 end
 
 return M
