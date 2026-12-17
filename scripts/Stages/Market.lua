@@ -627,7 +627,7 @@ local function submitConsignWithReserve(tierIdx)
             refreshAll()
             Kit.ShowToast(string.format("流拍退柜（最高%s < %s）扣%s金", Kit.FmtMoney(res.topBid or 0), Kit.FmtMoney(res.reservePrice or 0), Kit.FmtMoney(res.fee or 0)), true)
         else
-            Audio.Play("stamp")
+            Audio.Play("gavel")
             Audio.Play("coin")
             refreshAll()
             Kit.ShowToast(string.format("成交%s金 佣%s 实得+%s金", Kit.FmtMoney(res.finalPrice or 0), Kit.FmtMoney(res.commission or 0), Kit.FmtMoney(res.netIncome or 0)))
@@ -647,7 +647,7 @@ local function runAucBidAction(action)
     if outcome == "rival_bid" then
         Audio.Play("meet")
     elseif outcome == "won" then
-        Audio.Play("stamp")
+        Audio.Play("gavel")
         Audio.Play("coin")
         local lot = info and info.lot
         local kindTxt = (lot and lot.lotType == "piece") and "已收入展柜" or "已入工坊仓库"
@@ -751,7 +751,7 @@ local function runVipAction(action)
     elseif outcome == "pushed" then
         Audio.Play("meet")
     elseif outcome == "sold" then
-        Audio.Play("stamp")
+        Audio.Play("gavel")
         Audio.Play("coin")
         local p = info and info.price or 0
         local f = info and info.fame or 0

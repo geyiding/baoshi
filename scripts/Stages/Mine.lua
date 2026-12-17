@@ -4,7 +4,6 @@ local Theme = require("Gui/Theme")
 local Draw = require("Gui/Draw")
 local Kit = require("Gui/Kit")
 local Store = require("Core/Store")
-local Economy = require("Core/Economy")
 local Config = require("Config")
 local Audio = require("Core/Audio")
 local Gfx = require("Core/Gfx")
@@ -17,6 +16,7 @@ local MineData = require("Data/MineData")
 local MetalData = require("Data/MetalData")
 local MineFx = require("Stages/MineFx")
 local MinePreload = require("Stages/MinePreload")
+local LootReveal = require("Gui/LootReveal")
 local App = require("App")
 
 local M = {}
@@ -28,18 +28,39 @@ local min, max, floor, sin, cos, abs, sqrt, PI =
 ---@type table|nil
 local S = nil
 ---@type table|nil
-local page, doneBtn, bagBtn
+local page, doneBtn, bagBtn, revealCanvas
+local revealVis = false
+
+local EXTRA_FIND_SPRITES = {
+    gold_spacer    = { path = "Textures/Cabinet/multi_beads.png" },
+    baroque_pearl  = { path = "Textures/Cabinet/cut_oval.png",    tint = { 248, 240, 226, 255 } },
+    filigree_crown = { path = "Textures/Cabinet/pendant_frame.png", tint = { 252, 214, 128, 255 } },
+    meteor_clasp   = { path = "Textures/Cabinet/gem_brooch.png",  tint = { 196, 218, 246, 255 } },
+    amber_fossil   = { path = "Textures/Rough/tianhuang_2x2.png", tint = { 252, 186, 86, 255 } },
+    water_crystal  = { path = "Textures/Compare/aquamarine.png" },
+}
+
+local function syncRevealVisible()
+    local act = (S ~= nil and S.reveal ~= nil and S.reveal:IsActive()) and true or false
+    if S then S.revealVisible = act end
+    if revealCanvas and act ~= revealVis then
+        revealVis = act
+        revealCanvas:SetVisible(act)
+    end
+end
+
+local function openReveal(info, onClose)
+    if not S or not S.reveal then return end
+    S.reveal:Play(info, function(closedInfo)
+        if onClose then onClose(closedInfo) end
+        syncRevealVisible()
+    end)
+    syncRevealVisible()
+end
 
 local BEDROCK_Z = 3.72
 local function bedrockProtect(_, _, pz)
     return pz >= BEDROCK_Z
-end
-
-local function emitGemSparks(pos, n, rgb, opts)
-    if not S or not S.gemSparks then return end
-    rgb = rgb or { 1.0, 0.82, 0.42 }
-    S.gemSparks.color = Color(min(1, rgb[1]), min(1, rgb[2]), min(1, rgb[3]), 1.0)
-    S.gemSparks:Emit(pos, n, opts)
 end
 
 local function computeExposure(pos, rad)
@@ -124,42 +145,6 @@ local function triggerFullBagBanner(item)
     end
 end
 
--- 顺序入囊队列（含弧线飞入特效；满囊时直接送仓或顶部横幅提示，不再跳转背包）
-local function enqueueRoughs(list, idx, onAllDone, srcPos)
-    idx = idx or 1
-    if not S or idx > #list then
-        if onAllDone then onAllDone() end
-        return
-    end
-    local rough = list[idx]
-    local cols, rows = Config.BackpackGrid(Store.state)
-    Store.state.haul = Store.state.haul or {}
-    Pack.EnsurePacked(Store.state.haul, cols, rows)
-
-    if Pack.TryAdd(Store.state.haul, cols, rows, rough, Config.HasAbility(Store.state, "backpack")) then
-        Audio.Play("pop")
-        if srcPos and S.overlay then
-            local rgb = MineData.RoughGlowRgb(rough)
-            S.overlay:SpawnBagFly(srcPos, rough, rgb, (idx - 1) * 0.14)
-        end
-        S.recentItem = rough
-        S.recentItemT = 0.85
-        S.hauledThisTrip = (S.hauledThisTrip or 0) + 1
-        S.floorCollected = (S.floorCollected or 0) + 1
-        Store.MarkDirty()
-        refreshMineButtons()
-        enqueueRoughs(list, idx + 1, onAllDone, srcPos)
-        return
-    end
-
-    if Store.AddWarehouseRough(rough) then
-        Kit.ShowToast("矿囊已满，余料直入仓")
-    else
-        triggerFullBagBanner(rough)
-    end
-    enqueueRoughs(list, idx + 1, onAllDone, srcPos)
-end
-
 local function disposeMineItem(item)
     if not item then return end
     if item.node then
@@ -185,104 +170,96 @@ local function collectNodule(nd)
 
     local function finishTake()
         nd.taken = true
+        local savedPos = nd.pos
         disposeMineItem(nd)
-        Audio.Play("pop")
-        local rgb = nd.meta and nd.meta.glowRgb or { 1.0, 0.80, 0.44 }
-        emitGemSparks(nd.pos, 16, rgb, { speed = 2.8, up = 0.6, life = 0.8 })
-        if S.lightFx then S.lightFx:MiniGlint(nd.pos, rgb, 0.75) end
-        if S.overlay then
-            S.overlay:SpawnBagFly(nd.pos, nd.rough, rgb, 0)
-            S.overlay:SpawnFloat(nd.pos, "+" .. Pack.DisplayLabel(nd.rough), C.gold, 0.92)
+        Pack.InitRoughShape(nd.rough)
+        local meta = nd.meta or MineData.ClassifyRough(nd.rough)
+        local rgb = meta.glowRgb or MineData.RoughGlowRgb(nd.rough) or { 1.0, 0.80, 0.44 }
+        local cells = Pack.CellCount(nd.rough.shapeId)
+        local isTop = (nd.rough.phenom ~= nil) or (nd.rough.rare ~= nil) or (meta.tier >= 2 and (
+            (nd.rough.kind == "jade" and (tonumber(nd.rough.zhong) or 0) >= 0.86)
+            or nd.rough.species == "diamond"
+            or nd.rough.species == "demantoid"
+            or nd.rough.shapeId == "s2x3"
+        ))
+        local rTier, stars
+        if isTop then
+            rTier, stars = 4, 5
+        elseif meta.tier >= 2 then
+            rTier, stars = 3, 4
+        elseif meta.tier == 1 then
+            rTier, stars = 2, 3
+        else
+            rTier, stars = 1, (cells >= 4 and 2 or 1)
         end
+
+        if rTier >= 4 then
+            Audio.Play("reveal", 0.95)
+            Audio.Play("stamp", 0.72)
+            Audio.Play("sparkle", 0.90)
+        elseif rTier == 3 then
+            Audio.Play("reveal", 0.90)
+            Audio.Play("sparkle", 0.80)
+        elseif rTier == 2 then
+            Audio.Play("reveal", 0.76)
+            Audio.Play("sparkle", 0.65)
+        else
+            Audio.Play("pop", 0.92)
+            Audio.Play("sparkle", 0.50)
+        end
+
+        if savedPos then S.lampTarget = savedPos end
         S.recentItem = nd.rough
         S.recentItemT = 0.85
         S.hauledThisTrip = (S.hauledThisTrip or 0) + 1
         S.floorCollected = (S.floorCollected or 0) + 1
         Store.MarkDirty()
         refreshMineButtons()
+
+        openReveal({
+            tier = rTier,
+            stars = stars,
+            image = nd.rough.sprite,
+            name = Pack.DisplayLabel(nd.rough),
+            note = Pack.ClueLine(nd.rough),
+            rgb = rgb,
+        }, function()
+            if S and S.overlay and savedPos then
+                S.overlay:SpawnBagFly(savedPos, nd.rough, rgb, 0)
+            end
+            refreshMineButtons()
+        end)
     end
 
     if Pack.TryAdd(Store.state.haul, cols, rows, nd.rough, Config.HasAbility(Store.state, "backpack")) then
         finishTake()
+        if not S.hintWarn then S.hintMain = "" end
         return
     end
 
     triggerFullBagBanner(nd.rough)
 end
 
-local function refreshExposures(silent)
-    if not S then return end
-    local seepThresh = (S.lampCfg and S.lampCfg.seepExp) or 0.06
-    for _, nd in ipairs(S.nodules) do
-        if nd.taken then
-            disposeMineItem(nd)
-        else
-            nd.exp = computeExposure(nd.pos, nd.r)
-            if not nd.found and nd.exp >= 0.25 then
-                nd.found = true
-                local meta = nd.meta or { tier = 0, glowRgb = { 0.90, 0.79, 0.58 } }
-                if not silent then
-                    if meta.tier >= 2 then
-                        Audio.Play("reveal")
-                        Audio.Play("stamp", 0.65)
-                        S.hitstop = 0.12
-                        S.zoomKick = 0.42
-                        emitGemSparks(nd.pos, 24, meta.glowRgb, { speed = 3.2, up = 0.85, life = 0.9 })
-                        if S.lightFx then S.lightFx:Burst(nd.pos, meta.glowRgb, true) end
-                        S.overlay:TriggerBanner(meta.seal, meta.title, meta.sub, meta.glowRgb, true)
-                    elseif meta.tier == 1 then
-                        Audio.Play("reveal", 0.85)
-                        emitGemSparks(nd.pos, 14, meta.glowRgb, { speed = 2.6, up = 0.6, life = 0.7 })
-                        if S.lightFx then S.lightFx:Burst(nd.pos, meta.glowRgb, false) end
-                    else
-                        Audio.Play("sparkle")
-                        if S.lightFx then S.lightFx:MiniGlint(nd.pos, meta.glowRgb, 0.72) end
-                    end
-                end
-            end
-            local vis = (nd.starterPeek or nd.exp >= 0.15 or nd.found) and true or false
-            if nd.node then nd.node:SetDeepEnabled(vis) end
-            if nd.halo then nd.halo:SetEnabled(vis and nd.found and true or false) end
-            if nd.seep then nd.seep:SetEnabled((not nd.found) and (nd.exp >= seepThresh) or false) end
-        end
+local function pocketById(id)
+    if not S or not S.pockets then return nil end
+    for _, pk in ipairs(S.pockets) do
+        if pk.id == id then return pk end
     end
-
-    for _, sp in ipairs(S.specials) do
-        if sp.taken then
-            disposeMineItem(sp)
-        else
-            sp.exp = computeExposure(sp.pos, sp.r)
-            if not sp.found and sp.exp >= 0.25 then
-                sp.found = true
-                if not silent then
-                    if sp.kind == "geode" then
-                        Audio.Play("reveal")
-                        if S.lightFx then S.lightFx:Burst(sp.pos, sp.glowRgb, true) end
-                    elseif sp.kind == "crack" then
-                        S.crackFound = true
-                        Audio.Play("sparkle")
-                        if S.lightFx then S.lightFx:MiniGlint(sp.pos, sp.glowRgb, 0.85) end
-                        S.overlay:SpawnFloat(sp.pos, "暗道已露", C.jade, 0.95)
-                        S.overlay.divePulse = 1.0
-                    else
-                        Audio.Play("sparkle")
-                        if S.lightFx then S.lightFx:MiniGlint(sp.pos, sp.glowRgb, 0.75) end
-                    end
-                elseif sp.kind == "crack" then
-                    S.crackFound = true
-                end
-            end
-            local vis = (sp.exp >= 0.15 or sp.found) and true or false
-            if sp.node then sp.node:SetDeepEnabled(vis) end
-            if sp.halo then sp.halo:SetEnabled(vis and sp.found and true or false) end
-            if sp.seep then sp.seep:SetEnabled((not sp.found) and (sp.exp >= seepThresh) or false) end
-        end
-    end
+    return nil
 end
 
-local buildFloor
-
-local function descendNextFloor(_)
+local function pocketFrontSolidSteps(pk)
+    if not S or not S.field or not pk then return 0 end
+    local px, py, pz = pk.pos.x, pk.pos.y, pk.pos.z - pk.rz * 0.75
+    local solid = 0
+    for _ = 1, 30 do
+        if pz <= -1.45 then break end
+        if S.field:Sample(px, py, pz) > 0.04 then
+            solid = solid + 1
+        end
+        pz = pz - 0.14
+    end
+    return solid
 end
 
 local function updateDepthFromWorld(wx, wy, reachZ)
@@ -302,24 +279,137 @@ local function updateDepthFromWorld(wx, wy, reachZ)
         Kit.ShowToast("掘入中层石英脉")
     end
     local targetZ = min(2.35, max(0, reachZ - 0.55))
-    if targetZ > (S.camTargetZ or 0) then
-        S.camTargetZ = targetZ
-    else
-        S.camTargetZ = targetZ
+    S.camTargetZ = targetZ
+end
+
+local function breachPocket(pk, silent)
+    if not S or not pk or pk.breached then return end
+    pk.breached = true
+    if S.field then
+        S.field:CarvePoly(pk.pos.x, pk.pos.y, pk.pos.z - pk.rz * 0.72, 0, 0, -1, pk.r * 0.86, 1.85, (S.carveSeed % 89), bedrockProtect, 5, false)
+        S.carveSeed = S.carveSeed + 1
+        S.field:RebuildDirty(24)
     end
+    if pk.liningNode then pk.liningNode:SetDeepEnabled(true) end
+    if pk.shellGlow then pk.shellGlow:SetEnabled(false) end
+
+    S.geodesOpened = (S.geodesOpened or 0) + 1
+    if Store.state.stats then
+        Store.state.stats.geodes = (Store.state.stats.geodes or 0) + 1
+    end
+    for _, it in ipairs(pk.items or {}) do
+        if not it.taken then
+            it.found = true
+            it.exp = 1.0
+            if it.node then it.node:SetDeepEnabled(true) end
+        end
+    end
+
+    if not silent then
+        Audio.Play("geode_breach", 0.95)
+        S.lampTarget = pk.pos
+        S.hitstop = 0.08
+        S.zoomKick = 0.28
+        S.shake = 0.22
+        if S.debris then S.debris:Burst(pk.pos, 18, { speed = 3.2, up = 2.2 }) end
+        if S.dust then S.dust:Emit(pk.pos, 16, { speed = 1.0, up = 0.25, life = 1.6 }) end
+        if S.sparks then S.sparks:Emit(pk.pos, 8, { speed = 2.6, up = 0.6, life = 0.32 }) end
+        if S.overlay then
+            S.overlay:TriggerBanner("洞", "发现空心晶洞", string.format("内藏矿料×%d", #(pk.items or {})), nil, false)
+        end
+    end
+    updateDepthFromWorld(pk.pos.x, pk.pos.y, pk.pos.z)
+    Store.MarkDirty()
+end
+
+local function refreshExposures(silent)
+    if not S then return end
+    for _, pk in ipairs(S.pockets or {}) do
+        if not pk.breached then
+            local steps = pocketFrontSolidSteps(pk)
+            if steps == 0 then
+                breachPocket(pk, silent)
+            end
+        end
+    end
+
+    for _, nd in ipairs(S.nodules) do
+        if nd.taken then
+            disposeMineItem(nd)
+        elseif nd.pocketId then
+            local pk = pocketById(nd.pocketId)
+            if pk and pk.breached then
+                nd.exp = 1.0
+                nd.found = true
+                if nd.node then nd.node:SetDeepEnabled(true) end
+            else
+                nd.exp = 0.0
+                nd.found = false
+                if nd.node then nd.node:SetDeepEnabled(false) end
+            end
+        else
+            nd.exp = computeExposure(nd.pos, nd.r)
+            if not nd.found and nd.exp >= 0.25 then
+                nd.found = true
+                local meta = nd.meta or { tier = 0 }
+                if not silent then
+                    if meta.tier >= 1 then
+                        Audio.Play("tink", 0.72)
+                    else
+                        Audio.Play("sparkle", 0.55)
+                    end
+                end
+            end
+            local vis = (nd.starterPeek or nd.exp >= 0.15 or nd.found) and true or false
+            if nd.node then nd.node:SetDeepEnabled(vis) end
+        end
+    end
+
+    for _, sp in ipairs(S.specials) do
+        if sp.taken then
+            disposeMineItem(sp)
+        elseif sp.pocketId then
+            local pk = pocketById(sp.pocketId)
+            if pk and pk.breached then
+                sp.exp = 1.0
+                sp.found = true
+                if sp.node then sp.node:SetDeepEnabled(true) end
+            else
+                sp.exp = 0.0
+                sp.found = false
+                if sp.node then sp.node:SetDeepEnabled(false) end
+            end
+        else
+            sp.exp = computeExposure(sp.pos, sp.r)
+            if not sp.found and sp.exp >= 0.25 then
+                sp.found = true
+                if not silent then
+                    if sp.kind == "crack" then
+                        S.crackFound = true
+                        Audio.Play("sparkle", 0.55)
+                        S.overlay:SpawnFloat(sp.pos, "暗道已露", C.jade, 0.95)
+                        S.overlay.divePulse = 1.0
+                    else
+                        Audio.Play("tink", 0.70)
+                    end
+                elseif sp.kind == "crack" then
+                    S.crackFound = true
+                end
+            end
+            local vis = (sp.exp >= 0.15 or sp.found) and true or false
+            if sp.node then sp.node:SetDeepEnabled(vis) end
+        end
+    end
+end
+
+local buildFloor
+
+local function descendNextFloor(_)
 end
 
 local function collectSpecial(sp)
     if not S or sp.taken then return end
-    if sp.kind == "geode" then
-        local cols, rows = Config.BackpackGrid(Store.state)
-        local haul = Store.state.haul or {}
-        Pack.EnsurePacked(haul, cols, rows)
-        if Pack.UsedCells(haul) >= cols * rows and Store.WarehouseFree() <= 0 then
-            triggerFullBagBanner()
-            return
-        end
-    elseif sp.kind == "gold" or sp.kind == "silver" then
+    if sp.kind == "gold" or sp.kind == "silver" then
         local ore = sp.oreItem or MetalData.MakeOreChunk(
             (os.time() * 31 + S.floor * 197 + math.random(1, 997)) % 999983,
             sp.kind,
@@ -332,19 +422,17 @@ local function collectSpecial(sp)
             triggerFullBagBanner(ore)
             return
         end
+        local savedPos = sp.pos
         sp.taken = true
         disposeMineItem(sp)
+        Pack.InitRoughShape(ore)
+        local isBig = (ore.shapeId == "s2x2") or ((tonumber(ore.purity) or 0) >= 0.75)
+        local rTier = isBig and 3 or 2
+        local stars = isBig and 3 or 2
+        local rgb = (sp.kind == "gold") and { 255, 206, 78 } or { 196, 222, 250 }
         Audio.Play("coin", sp.kind == "gold" and 0.95 or 0.92)
-        emitGemSparks(sp.pos, 20, sp.glowRgb, { speed = 2.9, up = 0.8, life = 0.8 })
-        if S.lightFx then
-            local lc = (sp.kind == "gold") and { 1.0, 0.82, 0.32 } or { 0.82, 0.90, 1.0 }
-            S.lightFx:Burst(sp.pos, lc, false)
-        end
-        local col = (sp.kind == "gold") and C.gold or { 216, 232, 248, 255 }
-        if S.overlay then
-            S.overlay:SpawnBagFly(sp.pos, ore, sp.glowRgb, 0)
-            S.overlay:SpawnFloat(sp.pos, "+" .. Pack.DisplayLabel(ore), col, 1.0)
-        end
+        Audio.Play("sparkle", 0.75)
+        if savedPos then S.lampTarget = savedPos end
         S.recentItem = ore
         S.recentItemT = 0.85
         S.hauledThisTrip = (S.hauledThisTrip or 0) + 1
@@ -354,70 +442,31 @@ local function collectSpecial(sp)
         else
             S.silverOreEarned = (S.silverOreEarned or 0) + 1
         end
+        if not S.hintWarn then S.hintMain = "" end
         Store.MarkDirty()
         refreshMineButtons()
+
+        openReveal({
+            tier = rTier,
+            stars = stars,
+            ribbon = (sp.kind == "gold") and "获得金矿" or "获得银矿",
+            image = ore.sprite,
+            name = Pack.DisplayLabel(ore),
+            note = Pack.ClueLine(ore),
+            rgb = rgb,
+        }, function()
+            if S and S.overlay and savedPos then
+                S.overlay:SpawnBagFly(savedPos, ore, sp.glowRgb, 0)
+            end
+            refreshMineButtons()
+        end)
         return
     end
+    local savedPos = sp.pos
     sp.taken = true
     disposeMineItem(sp)
 
-    if sp.kind == "supply" then
-        local cap = S.maxStamina + 8
-        S.stamina = min(cap, S.stamina + 8)
-        Audio.Play("sparkle", 0.95)
-        emitGemSparks(sp.pos, 16, sp.glowRgb, { speed = 2.5, up = 0.7, life = 0.7 })
-        if S.lightFx then S.lightFx:Burst(sp.pos, { 0.32, 0.90, 0.68 }, false) end
-        S.overlay:SpawnFloat(sp.pos, "+8 体力", C.jade, 1.0)
-        S.hintMain = ""
-        S.hintWarn = false
-    elseif sp.kind == "blast" then
-        Audio.Play("crumble", 0.95)
-        Audio.Play("crack", 0.85)
-        S.shake = 0.28
-        S.zoomKick = 0.36
-        S.field:Carve(sp.pos.x, sp.pos.y, sp.pos.z + 0.35, 1.80, 1.65, (S.carveSeed % 89), bedrockProtect)
-        S.carveSeed = S.carveSeed + 1
-        S.field:RebuildDirty(24)
-        updateDepthFromWorld(sp.pos.x, sp.pos.y, sp.pos.z + 1.15)
-        S.debris:Burst(sp.pos, 24, { speed = 3.6, up = 2.8, dir = Vector3(0, 0, -1) })
-        S.dust:Emit(sp.pos, 18, { speed = 1.6, up = 0.4, life = 1.8 })
-        emitGemSparks(sp.pos, 24, sp.glowRgb, { speed = 3.6, up = 0.9, life = 0.85 })
-        if S.lightFx then S.lightFx:Burst(sp.pos, { 1.0, 0.42, 0.16 }, true) end
-        S.overlay:SpawnFloat(sp.pos, "震岩爆破!", { 255, 152, 96, 255 }, 1.05)
-        refreshExposures(false)
-    elseif sp.kind == "geode" then
-        Audio.Play("crack", 0.95)
-        Audio.Play("reveal", 0.95)
-        Audio.Play("coin", 0.85)
-        S.hitstop = 0.14
-        S.zoomKick = 0.50
-        S.shake = 0.24
-        S.geodesOpened = (S.geodesOpened or 0) + 1
-        if Store.state.stats then
-            Store.state.stats.geodes = (Store.state.stats.geodes or 0) + 1
-        end
-        S.field:Carve(sp.pos.x, sp.pos.y, sp.pos.z - 0.1, 1.15, 1.15, (S.carveSeed % 89), bedrockProtect)
-        S.carveSeed = S.carveSeed + 1
-        S.field:RebuildDirty(14)
-        emitGemSparks(sp.pos, 32, sp.glowRgb, { speed = 3.8, up = 0.95, life = 0.95 })
-        if S.lightFx then S.lightFx:Burst(sp.pos, sp.glowRgb, true) end
-
-        local depthTier = (sp.pos.z >= 2.2) and 3 or 2
-        local bonusGold = floor((S.stratum.goldMin + S.stratum.goldMax) * (depthTier >= 3 and 0.95 or 0.75))
-        Economy.AddMoney(bonusGold, "晶洞爆金")
-        S.goldEarned = (S.goldEarned or 0) + bonusGold
-        Store.MarkDirty()
-        Kit.RefreshChrome()
-
-        local rb = Config.MineRareBonus(Store.state)
-        local gSeed = (os.time() * 43 + S.floor * 311 + S.geodesOpened * 197 + math.random(1, 999)) % 99999
-        local r1 = MineData.MakeFloorRough(gSeed + 11, depthTier, rb, { minTier = 1, districtId = S.districtId })
-        local r2 = MineData.MakeFloorRough(gSeed + 79, depthTier, rb, { minTier = (depthTier >= 3 and 2 or 1), districtId = S.districtId })
-        S.overlay:TriggerBanner("爆", "晶洞爆宝", string.format("珍料×2 · +%s金", Kit.FmtMoney(bonusGold)), sp.glowRgb, true)
-        S.overlay:SpawnFloat(sp.pos, "+" .. Kit.FmtMoney(bonusGold, true), C.gold, 1.1)
-        refreshExposures(true)
-        enqueueRoughs({ r1, r2 }, 1, nil, sp.pos)
-    elseif sp.kind == "artifact" and sp.findDef then
+    if sp.kind == "artifact" and sp.findDef then
         local def = sp.findDef
         if def.cat == "curio" then
             Store.AddCurio(def.id, 1)
@@ -426,13 +475,26 @@ local function collectSpecial(sp)
         end
         S.artifactsFound = (S.artifactsFound or 0) + 1
         Store.Flush()
+        local isCurio = (def.cat == "curio")
         Audio.Play("reveal", 0.95)
-        Audio.Play("sparkle", 0.95)
-        emitGemSparks(sp.pos, 26, sp.glowRgb, { speed = 3.2, up = 0.8, life = 0.85 })
-        if S.lightFx then S.lightFx:Burst(sp.pos, sp.glowRgb, true) end
-        S.overlay:SpawnFloat(sp.pos, "+" .. def.name, C.gold, 1.05)
-        S.overlay:TriggerBanner("奇", def.name, def.effectShort or "", sp.glowRgb, false)
+        Audio.Play("sparkle", 0.90)
+        if isCurio then Audio.Play("stamp", 0.75) end
+        if savedPos then S.lampTarget = savedPos end
+        local spInfo = EXTRA_FIND_SPRITES[def.id]
+        openReveal({
+            tier = isCurio and 4 or 3,
+            stars = isCurio and 5 or 4,
+            ribbon = isCurio and "镇店奇物" or "获得辅料",
+            image = spInfo and spInfo.path or nil,
+            tint = spInfo and spInfo.tint or nil,
+            name = def.name,
+            note = def.effectShort or "",
+            rgb = def.glow or sp.glowRgb or { 255, 206, 86 },
+        }, function()
+            refreshMineButtons()
+        end)
     end
+    if not S.hintWarn then S.hintMain = "" end
     refreshMineButtons()
 end
 
@@ -462,64 +524,134 @@ end
 
 ---@param wPos Vector3
 ---@param wNorm Vector3
-local function strikeAt(wPos, wNorm)
-    if S.collapsing or S.overlay:IsTransitioning() then return end
+local function spotHardness(wPos, wNorm)
+    if not S or not S.field then return 2, 0 end
+    local matId = S.field:MaterialAt(wPos.x, wPos.y, wPos.z, wNorm.x, wNorm.y, wNorm.z)
+    local depth = wPos.z - MinePreload.SurfZ(wPos.x, wPos.y)
+    if matId == 1 or matId == 4 or matId == 6 then
+        return 3, matId
+    elseif matId == 5 then
+        return 2, matId
+    elseif depth < 0.34 then
+        return 1, matId
+    end
+    return 2, matId
+end
+
+---@param wPos Vector3
+---@param wNorm Vector3
+---@param forceCrit boolean|nil
+local function strikeAt(wPos, wNorm, forceCrit)
+    if S.collapsing or S.overlay:IsTransitioning() then return nil end
     if S.stamina <= 0 then
         S.hintMain = "镐力已尽"
         S.hintWarn = true
-        return
+        return nil
     end
     if wPos.z >= BEDROCK_Z - 0.06 then
         Audio.Play("tink")
-        emitGemSparks(wPos, 10, { 0.72, 0.76, 0.84 }, { speed = 2.4, up = 0.4, life = 0.45, dir = wNorm })
+        if S.sparks then
+            S.sparks:Emit(wPos + wNorm * 0.06, 6, { speed = 2.4, up = 0.35, life = 0.28, dir = wNorm })
+        end
         if S.overlay and (S.t - (S.lastBedrockFloatT or -9)) >= 0.65 then
             S.lastBedrockFloatT = S.t
             S.overlay:SpawnFloat(wPos, "触及基岩", C.text2, 0.92)
         end
-        return
+        return nil
     end
 
     S.stamina = S.stamina - 1
     S.floorHits = S.floorHits + 1
 
-    local isCrit = math.random() < 0.18
-    local radius = isCrit and 1.08 or (0.74 + math.random() * 0.12)
-    local strength = isCrit and 1.75 or 1.35
-    local c = wPos - wNorm * 0.22 + Vector3(0, 0, 0.18)
-    local removed = S.field:Carve(c.x, c.y, c.z, radius, strength, (S.carveSeed % 89), bedrockProtect)
-    S.carveSeed = S.carveSeed + 1
-    S.field:RebuildDirty(18)
-    updateDepthFromWorld(wPos.x, wPos.y, c.z + radius * 0.45)
+    local isCrit = (forceCrit ~= nil) and forceCrit or (math.random() < 0.18)
+    local hardness, matId = spotHardness(wPos, wNorm)
+    local power = isCrit and 2.0 or 1.0
+    local deltaDmg = power / hardness
+    local core = wPos - wNorm * 0.14 + Vector3(0, 0, 0.08)
+    local prevDmg = S.field:SampleDamage(core.x, core.y, core.z, 0.42)
+    local didBreak = (prevDmg + deltaDmg) >= 0.96
 
     S.lampTarget = wPos
-    Audio.Play(isCrit and "crack" or "pick")
-    S.shake = isCrit and 0.22 or 0.12
-    if isCrit then
-        S.zoomKick = 0.22
-        if S.lightFx then S.lightFx:Flash(wPos, { 1.0, 0.78, 0.40 }, 4.5, 3.6, 0.25) end
-    end
-    S.debris:Burst(wPos + wNorm * 0.1, (isCrit and 12 or 6) + min(8, floor(removed * 0.6)), { speed = isCrit and 3.3 or 2.6, up = 2.4, dir = wNorm })
-    S.dust:Emit(wPos + wNorm * 0.15, isCrit and 16 or 10, { speed = 0.9, up = 0.25, life = 1.6, dir = wNorm })
+    if not didBreak then
+        S.field:DamagePoly(core.x, core.y, core.z, wNorm.x, wNorm.y, wNorm.z, 0.74, deltaDmg, (S.carveSeed % 89))
+        S.field:CarvePoly(core.x, core.y, core.z, wNorm.x, wNorm.y, wNorm.z, 0.18, 0.28, (S.carveSeed % 89) + 17, bedrockProtect, 3, true)
+        S.carveSeed = S.carveSeed + 1
+        S.field:RebuildDirty(18)
 
-    local nearRgb = nil
+        Audio.Play("rock_thud_hard", 0.92)
+        if matId == 1 or matId == 4 or matId == 5 then
+            Audio.Play("tink", 0.72)
+        end
+        S.shake = isCrit and 0.14 or 0.08
+        S.debris:Burst(wPos + wNorm * 0.1, isCrit and 8 or 5, { speed = 2.4, up = 2.0, dir = wNorm })
+        S.dust:Emit(wPos + wNorm * 0.15, 6, { speed = 0.7, up = 0.2, life = 1.2, dir = wNorm })
+        if isCrit and S.overlay then
+            S.overlay:SpawnFloat(wPos, "脆裂!", C.gold, 0.90)
+        end
+    else
+        local radius = isCrit and 0.90 or (0.64 + math.random() * 0.10)
+        local strength = isCrit and 1.65 or 1.32
+        local c = wPos - wNorm * 0.18 + Vector3(0, 0, 0.14)
+        local removed = S.field:CarvePoly(c.x, c.y, c.z, wNorm.x, wNorm.y, wNorm.z, radius, strength, (S.carveSeed % 89), bedrockProtect, 4 + (S.carveSeed % 2), false)
+        S.carveSeed = S.carveSeed + 1
+        S.field:RebuildDirty(24)
+        updateDepthFromWorld(wPos.x, wPos.y, c.z + radius * 0.42)
+
+        Audio.Play((isCrit or matId == 1 or matId == 4) and "crack" or "pick")
+        S.shake = isCrit and 0.22 or 0.13
+        if isCrit then
+            S.zoomKick = 0.20
+            if S.sparks then
+                S.sparks:Emit(wPos + wNorm * 0.06, 6, { speed = 2.6, up = 0.4, life = 0.28, dir = wNorm })
+            end
+        end
+        S.debris:Burst(wPos + wNorm * 0.1, (isCrit and 13 or 7) + min(8, floor(removed * 0.6)), { speed = isCrit and 3.4 or 2.7, up = 2.5, dir = wNorm })
+        S.dust:Emit(wPos + wNorm * 0.15, isCrit and 15 or 9, { speed = 0.9, up = 0.25, life = 1.5, dir = wNorm })
+    end
+
+    for _, pk in ipairs(S.pockets or {}) do
+        if not pk.breached then
+            local dist = (wPos - pk.pos):Length()
+            if didBreak and dist <= pk.r + 0.62 and pocketFrontSolidSteps(pk) <= 1 then
+                breachPocket(pk, false)
+            elseif dist <= pk.r + 0.92 then
+                Audio.Play("rock_hollow_echo", 0.92)
+                if not pk.echoed then
+                    pk.echoed = true
+                    if S.overlay then
+                        S.overlay:SpawnFloat(wPos, "内似空洞!", { 196, 232, 255, 255 }, 0.96)
+                    end
+                end
+            end
+        end
+    end
+
+    local hitMetalOrGem = false
     for _, nd in ipairs(S.nodules) do
-        if not nd.taken and (wPos - nd.pos):Length() < nd.r + 0.52 then
-            nearRgb = nd.meta and nd.meta.glowRgb or { 1.0, 0.78, 0.44 }
+        local pk = nd.pocketId and pocketById(nd.pocketId) or nil
+        if not nd.taken and ((not pk) or pk.breached) and (wPos - nd.pos):Length() < nd.r + 0.52 then
+            hitMetalOrGem = true
             break
         end
     end
-    if not nearRgb then
+    if not hitMetalOrGem then
         for _, sp in ipairs(S.specials) do
-            if not sp.taken and (wPos - sp.pos):Length() < sp.r + 0.52 then
-                nearRgb = sp.glowRgb
+            local pk = sp.pocketId and pocketById(sp.pocketId) or nil
+            if not sp.taken and ((not pk) or pk.breached) and (wPos - sp.pos):Length() < sp.r + 0.52 then
+                hitMetalOrGem = true
                 break
             end
         end
     end
-    if nearRgb then
+    if hitMetalOrGem then
         Audio.Play("tink")
-        emitGemSparks(wPos, 14, nearRgb, { speed = 3.4, up = 0.4, life = 0.48, dir = wNorm })
-        if S.lightFx then S.lightFx:MiniGlint(wPos, nearRgb, 0.58) end
+        if S.sparks then
+            S.sparks:Emit(wPos + wNorm * 0.06, 5, { speed = 2.5, up = 0.35, life = 0.26, dir = wNorm })
+        end
+    elseif matId == 1 or matId == 4 then
+        if S.sparks then
+            S.sparks:Emit(wPos + wNorm * 0.06, 4, { speed = 2.1, up = 0.30, life = 0.22, dir = wNorm })
+        end
     end
 
     refreshExposures(false)
@@ -536,7 +668,7 @@ local function strikeAt(wPos, wNorm)
             S.dust:Emit(Vector3(0, 0.5, -0.5), 24, { speed = 1.4, up = 0.2, life = 2.0 })
             S.overlay:TriggerBanner("撤", "岩层塌方 · 安全脱身", "所获珍料已送入仓库", { 0.94, 0.46, 0.36 }, true)
             refreshMineButtons()
-            return
+            return { broke = didBreak, hardness = hardness, matId = matId, prevDmg = prevDmg }
         end
     end
 
@@ -551,6 +683,7 @@ local function strikeAt(wPos, wNorm)
         S.hintWarn = false
     end
     refreshMineButtons()
+    return { broke = didBreak, hardness = hardness, matId = matId, prevDmg = prevDmg }
 end
 
 buildFloor = function(floorNum)
@@ -572,22 +705,25 @@ buildFloor = function(floorNum)
     S.field = job and job.field
     S.nodules = (job and job.nodules) or {}
     S.specials = (job and job.specials) or {}
+    S.veins = (job and job.veins) or {}
+    S.pockets = (job and job.pockets) or {}
+    S.outcrops = (job and job.outcrops) or {}
 
     local st = S.stratum
     local lamp = S.lampCfg or Config.MineHeadlamp(Store.state)
     Gfx.SetBgColor(st.bgColor[1], st.bgColor[2], st.bgColor[3])
     if Gfx.zone then
-        local amb = 0.125 * lamp.ambientMul
-        Gfx.zone.ambientColor = Color(amb, amb * 0.96, amb * 0.98)
+        local amb = 0.115 * lamp.ambientMul
+        Gfx.zone.ambientColor = Color(amb, amb * 0.99, amb * 0.98)
     end
-    if Gfx.keyLight then Gfx.keyLight.brightness = lamp.keyI end
+    if Gfx.keyLight then Gfx.keyLight.brightness = lamp.keyI * 0.55 end
     if Gfx.rimLight then
-        Gfx.rimLight.brightness = lamp.rimI
+        Gfx.rimLight.brightness = lamp.rimI * 0.35
         Gfx.rimLight.color = Color(st.rimColor[1], st.rimColor[2], st.rimColor[3])
     end
     if S.headLight then
         S.headLight.color = Color(st.lampColor[1], st.lampColor[2], st.lampColor[3])
-        S.headLight.brightness = lamp.brightness
+        S.headLight.brightness = lamp.brightness * 1.05
         S.headLight.fov = lamp.fov
         S.headLight.range = lamp.range
     end
@@ -597,7 +733,7 @@ buildFloor = function(floorNum)
     if Config.HasAbility(Store.state, "license") and (Store.state.minerGuideDay or 0) ~= (Store.state.day or 1) then
         local bestNd, bestTier = nil, -1
         for _, nd in ipairs(S.nodules or {}) do
-            if not nd.taken then
+            if not nd.taken and not nd.inPocket then
                 local t = (nd.meta and nd.meta.tier or 0) + (nd.rough and nd.rough.rare and 2 or 0) + (nd.rough and nd.rough.phenom and 2 or 0)
                 if t > bestTier then
                     bestTier = t
@@ -612,7 +748,7 @@ buildFloor = function(floorNum)
             Kit.ShowToast("老矿工指路 · 已标出本层名贵矿点")
         end
     end
-    S.hintMain = ""
+    S.hintMain = "顺着岩面矿脉敲击"
     S.hintWarn = false
     refreshMineButtons()
 end
@@ -776,12 +912,19 @@ function M.Build()
                 end
             end
         end,
-        onDown = function(x, y)
+        onDown = function(x, y, w, h)
             if not S then return end
+            if S.reveal and S.reveal:IsActive() then return end
             S.downP = { x = x, y = y }
+            if S.field and w and h then
+                local ray = Kit.ScreenToRay(x, y, w, h)
+                local hit = ray and S.field:Raycast(ray, 25) or nil
+                if hit and hit.worldPos then S.lampTarget = hit.worldPos end
+            end
         end,
         onUp = function(x, y, w, h)
             if not S or not S.downP or S.collapsing or S.overlay:IsTransitioning() then return end
+            if S.reveal and S.reveal:IsActive() then S.downP = nil; return end
             local dist = sqrt((x - S.downP.x) ^ 2 + (y - S.downP.y) ^ 2)
             S.downP = nil
             if dist > 18 then return end
@@ -855,6 +998,30 @@ function M.Build()
         end,
     }
 
+    revealCanvas = Kit.Canvas {
+        id = "mineRevealCanvas",
+        zIndex = 120,
+        visible = false,
+        onDraw = function(vg, x, y, w, h)
+            if S and S.reveal and S.reveal:IsActive() then
+                S.reveal:Draw(vg, x, y, w, h)
+            end
+        end,
+        onDown = function()
+            if S then S.revealDown = true end
+        end,
+        onUp = function()
+            if S and S.revealDown then
+                S.revealDown = false
+                if S.reveal and S.reveal:IsActive() then
+                    S.reveal:Tap()
+                    syncRevealVisible()
+                end
+            end
+        end,
+    }
+    revealVis = false
+
     page = UI.Panel {
         id = "minePage",
         width = "100%",
@@ -873,6 +1040,7 @@ function M.Build()
                 gap = 8,
                 children = { bagBtn, doneBtn },
             },
+            revealCanvas,
         },
     }
     M.page = page
@@ -938,13 +1106,15 @@ function M.Enter(_)
         shake = 0,
         hitstop = 0,
         zoomKick = 0,
-        glintTimer = 1.2,
         t = 0,
         lampTarget = Vector3(0, 0, -0.5),
         lampNow = Vector3(0, 0.3, -0.5),
         hintMain = "",
         hintWarn = false,
         overlay = MineFx.NewOverlay(),
+        reveal = LootReveal.New(),
+        revealVisible = false,
+        revealDown = false,
         headNode = rig and rig.headNode,
         headLight = rig and rig.headLight,
         lantern = rig and rig.lantern,
@@ -956,10 +1126,10 @@ function M.Enter(_)
         lightFx = rig and rig.lightFx,
     }
 
-    Gfx.SetBloom(0.45, 1.20, 4.0)
+    Gfx.SetBloom(0.06, 1.95, 2.2)
     if Gfx.zone then
-        local amb = 0.125 * lampCfg.ambientMul
-        Gfx.zone.ambientColor = Color(amb, amb * 0.96, amb * 0.98)
+        local amb = 0.115 * lampCfg.ambientMul
+        Gfx.zone.ambientColor = Color(amb, amb * 0.99, amb * 0.98)
         Gfx.zone.fogStart = 12
         Gfx.zone.fogEnd = 28
     end
@@ -968,25 +1138,26 @@ function M.Enter(_)
         Gfx.cameraNode:LookAt(Vector3(0, -0.1, 0))
         Gfx.camera.fov = 48.0
     end
-    if Gfx.keyLight then Gfx.keyLight.brightness = lampCfg.keyI end
+    if Gfx.keyLight then Gfx.keyLight.brightness = lampCfg.keyI * 0.55 end
     if Gfx.rimNode and Gfx.rimLight then
         Gfx.rimNode.position = Vector3(-3.0, -2.0, -5.0)
         Gfx.rimNode:LookAt(Vector3(0, 0, 0))
-        Gfx.rimLight.brightness = lampCfg.rimI
+        Gfx.rimLight.brightness = lampCfg.rimI * 0.35
     end
 
     if S.headNode then
-        S.headNode.position = Vector3(2.2, 3.0, -8.5)
+        S.headNode.position = Vector3(1.8, 2.6, -8.5)
         S.headNode:LookAt(S.lampNow)
     end
     if S.headLight then
-        S.headLight.color = Color(1.0, 0.94, 0.84)
-        S.headLight.brightness = lampCfg.brightness
+        S.headLight.color = Color(1.0, 0.95, 0.88)
+        S.headLight.brightness = lampCfg.brightness * 1.05
         S.headLight.range = lampCfg.range
         S.headLight.fov = lampCfg.fov
     end
 
     buildFloor(1)
+    syncRevealVisible()
     Audio.Loop("cave", 0.25)
     Kit.SetToastY(194)
     Kit.RefreshChrome()
@@ -997,6 +1168,10 @@ function M.Update(dt)
     if Backpack.IsOpen() then
         if S.overlay then S.overlay:Update(dt) end
         return
+    end
+    if S.reveal and S.reveal:IsActive() then
+        S.reveal:Update(dt)
+        syncRevealVisible()
     end
     if S.hitstop > 0 then
         S.hitstop = max(0, S.hitstop - dt)
@@ -1024,48 +1199,8 @@ function M.Update(dt)
     end
 
     if S.lantern then
-        S.lantern.brightness = 4.0 + sin(S.t * 11) * 0.32 + (math.random() - 0.5) * 0.35
+        S.lantern.brightness = 2.2 + sin(S.t * 11) * 0.18 + (math.random() - 0.5) * 0.20
     end
-
-    S.glintTimer = (S.glintTimer or 1.5) - dt
-    if S.glintTimer <= 0 then
-        S.glintTimer = 1.2 + math.random() * 1.2
-        local cands = {}
-        for _, nd in ipairs(S.nodules) do
-            if not nd.taken and nd.found and nd.meta and nd.meta.tier >= 1 then
-                cands[#cands + 1] = { pos = nd.pos, rgb = nd.meta.glowRgb }
-            end
-        end
-        for _, sp in ipairs(S.specials) do
-            if not sp.taken and sp.found and (sp.kind == "gold" or sp.kind == "silver" or sp.kind == "geode") then
-                cands[#cands + 1] = { pos = sp.pos, rgb = sp.glowRgb }
-            end
-        end
-        if #cands > 0 and S.lightFx then
-            local pick = cands[math.random(1, #cands)]
-            S.lightFx:MiniGlint(pick.pos, pick.rgb, 0.62)
-        end
-    end
-
-    local function updateGlow(list)
-        for _, it in ipairs(list) do
-            if not it.taken then
-                local rgb = it.haloRgb or it.glowRgb or { 0.90, 0.79, 0.58 }
-                if it.found and it.haloMat then
-                    local pulse = 0.055 + 0.04 * sin(S.t * 3.8 + it.pos.x)
-                    it.haloMat:SetShaderParameter("MatDiffColor", Variant(Color(rgb[1], rgb[2], rgb[3], pulse)))
-                    it.haloMat:SetShaderParameter("MatEmissiveColor", Variant(Color(rgb[1] * pulse * 0.45, rgb[2] * pulse * 0.45, rgb[3] * pulse * 0.45)))
-                elseif not it.found and it.seep and it.seep:IsEnabled() and it.seepMat then
-                    local sp = 0.05 + 0.045 * sin(S.t * 4.5 + it.pos.y)
-                    local boost = 0.50 + min(1.0, (it.exp or 0) * 3.0) * 0.55
-                    it.seepMat:SetShaderParameter("MatDiffColor", Variant(Color(rgb[1], rgb[2], rgb[3], sp * boost)))
-                    it.seepMat:SetShaderParameter("MatEmissiveColor", Variant(Color(rgb[1] * sp * 0.70, rgb[2] * sp * 0.70, rgb[3] * sp * 0.70)))
-                end
-            end
-        end
-    end
-    updateGlow(S.nodules)
-    updateGlow(S.specials)
 
     if S.motes then
         if math.random() < dt * 3.0 then
@@ -1080,17 +1215,17 @@ function M.Update(dt)
     local lampLv = (S.lampCfg and S.lampCfg.lv) or 0
     if Gfx.zone and S.lampCfg then
         local depthDim = 1.0 - depthFrac * (0.28 - lampLv * 0.07)
-        local amb = 0.125 * S.lampCfg.ambientMul * depthDim
-        Gfx.zone.ambientColor = Color(amb, amb * 0.96, amb * 0.98)
+        local amb = 0.115 * S.lampCfg.ambientMul * depthDim
+        Gfx.zone.ambientColor = Color(amb, amb * 0.99, amb * 0.98)
     end
     local zCam = -9.2 + (S.camFocusZ or 0) * 0.92 + S.zoomKick * 0.52
     if S.headNode then
-        S.headNode.position = Vector3(2.2, 3.0, zCam + 0.7)
+        S.headNode.position = Vector3(1.8, 2.6, zCam + 0.65)
         S.lampNow = S.lampNow:Lerp(S.lampTarget, 1 - math.exp(-dt * 4))
         S.headNode:LookAt(S.lampNow)
     end
     if S.headLight and S.lampCfg then
-        S.headLight.brightness = S.lampCfg.brightness * (1.0 + depthFrac * 0.34)
+        S.headLight.brightness = S.lampCfg.brightness * (1.05 + depthFrac * 0.28)
     end
     if S.shake > 0 then
         S.shake = max(0, S.shake - dt)
@@ -1100,7 +1235,7 @@ function M.Update(dt)
         Gfx.cameraNode.position = Vector3(sin(S.t * 0.35) * 0.04, 0.1 + sin(S.t * 0.22) * 0.03, zCam)
     end
     Gfx.cameraNode:LookAt(Vector3(0, -0.1, (S.camFocusZ or 0) * 0.45))
-    if math.random() < dt * 0.22 then Audio.Play("drip", 0.35) end
+    if math.random() < dt * 0.10 then Audio.Play("drip", 0.35) end
     if S.debris then S.debris:Update(dt) end
     if S.dust then S.dust:Update(dt) end
     if S.sparks then S.sparks:Update(dt) end
@@ -1119,6 +1254,7 @@ function M.Exit()
     end
     Gfx.SetBloom(0.42, 1.25, 3.8)
     if S then
+        if S.reveal then S.reveal:Clear() end
         if S.rig then
             S.rig.Reset()
             if S.rig.root then S.rig.root:SetDeepEnabled(false) end
@@ -1127,6 +1263,7 @@ function M.Exit()
         if S.root then S.root:Remove() end
     end
     S = nil
+    syncRevealVisible()
     MinePreload.EnsureAhead(1)
 end
 
@@ -1134,8 +1271,9 @@ function M.GetState()
     return S
 end
 
-function M.DebugStrike(wPos, wNorm)
-    if S and wPos then strikeAt(wPos, wNorm or Vector3(0, 0, -1)) end
+function M.DebugStrike(wPos, wNorm, forceCrit)
+    if S and wPos then return strikeAt(wPos, wNorm or Vector3(0, 0, -1), forceCrit) end
+    return nil
 end
 
 function M.DebugCollectSpecial(sp)
@@ -1144,6 +1282,15 @@ end
 
 function M.DebugCollectNodule(nd)
     if S and nd then collectNodule(nd) end
+end
+
+function M.DebugTapReveal()
+    if S and S.reveal then
+        local r = S.reveal:Tap()
+        syncRevealVisible()
+        return r
+    end
+    return nil
 end
 
 function M.DebugDive(free)

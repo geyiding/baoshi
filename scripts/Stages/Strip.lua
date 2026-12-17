@@ -108,7 +108,7 @@ local function setLight(on)
         S.gem:SetGlow(t[1] * 0.55, t[2] * 0.55, t[3] * 0.55)
         S.lightUses = max(0, S.lightUses - 1)
         updateToolButtons()
-        Audio.Play("whoosh")
+        Audio.Play("lantern_on", 0.75)
     else
         S.gem:SetGlow(0, 0, 0)
     end

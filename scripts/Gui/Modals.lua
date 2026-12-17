@@ -5,13 +5,12 @@ local Kit = require("Gui/Kit")
 local Audio = require("Core/Audio")
 local Store = require("Core/Store")
 local UpdateNotes = require("Core/UpdateNotes")
-local App = require("App")
 
 local M = {}
 local C = Theme.C
 
 local settingsMask, notesMask, cloudMask, reset1Mask, reset2Mask
-local soundToggle, localStatLbl, cloudStatLbl, codeInput, codeFeedbackLbl
+local musicToggle, soundToggle, localStatLbl, cloudStatLbl, codeInput, codeFeedbackLbl
 local noteRedDot, notesListPanel
 local onResetDoneCb
 
@@ -142,6 +141,26 @@ function M.Build(opts)
         if cloudMask then cloudMask:SetVisible(true) end
     end
 
+    musicToggle = UI.Toggle {
+        value = Audio.IsMusicEnabled(),
+        label = "游戏音乐",
+        labelTextColor = C.text,
+        labelFontColor = C.text,
+        labelFontSize = 14,
+        trackBg = { 21, 29, 27, 240 },
+        trackBorderColor = C.line2,
+        trackCheckedBgColor = { 46, 146, 98, 245 },
+        trackCheckedBorderColor = C.gold,
+        thumbColor = { 176, 186, 178, 255 },
+        thumbCheckedColor = { 126, 236, 176, 255 },
+        onChange = function(_, v)
+            Audio.SetMusicEnabled(v)
+            Store.prefs.music = v
+            Store.SavePrefs()
+            Audio.Play("click")
+        end,
+    }
+
     soundToggle = UI.Toggle {
         value = Audio.IsEnabled(),
         label = "游戏音效",
@@ -222,7 +241,14 @@ function M.Build(opts)
         onClick = function() settingsMask:SetVisible(false) end,
         children = {
             buildModalBox("设置与存档", {
-                soundToggle,
+                UI.Panel {
+                    width = "100%",
+                    flexDirection = "row",
+                    justifyContent = "space-between",
+                    alignItems = "center",
+                    gap = 10,
+                    children = { musicToggle, soundToggle },
+                },
                 Kit.SkinPanel {
                     skin = "card",
                     width = "100%",
@@ -283,18 +309,6 @@ function M.Build(opts)
                     },
                 },
                 codeFeedbackLbl,
-                Kit.Btn {
-                    text = "品相对照",
-                    variant = "jade",
-                    width = "100%",
-                    height = 42,
-                    onClick = function()
-                        settingsMask:SetVisible(false)
-                        local first = Store.state.pieces and Store.state.pieces[1]
-                        local sp = (first and first.kind == "jade") and "jade" or (first and first.species) or "sapphire"
-                        App.Goto("compare", { species = sp })
-                    end,
-                },
                 UI.Panel {
                     width = "100%",
                     flexDirection = "row",
@@ -524,12 +538,22 @@ end
 
 function M.OpenSettings()
     closeAll()
+    if musicToggle and musicToggle.SetValue then musicToggle:SetValue(Audio.IsMusicEnabled()) end
+    if soundToggle and soundToggle.SetValue then soundToggle:SetValue(Audio.IsEnabled()) end
     refreshSaveLabels()
     if settingsMask then settingsMask:SetVisible(true) end
 end
 
 function M.ShowCloudError()
     if cloudMask then cloudMask:SetVisible(true) end
+end
+
+function M._GetQa()
+    return {
+        settingsMask = settingsMask,
+        musicToggle = musicToggle,
+        soundToggle = soundToggle,
+    }
 end
 
 return M

@@ -18,7 +18,7 @@ local Audio = require("Core/Audio")
 local Store = require("Core/Store")
 
 local STAGE_ORDER = {
-    "home", "cabinet", "workshop", "crafthub", "forge", "mine", "strip", "plan", "facet", "polish", "setting", "multiset",
+    "home", "cabinet", "workshop", "crafthub", "forge", "mine_prep", "mine", "strip", "plan", "facet", "polish", "setting", "multiset",
     "jadecut", "jadeplan", "jadeshape", "jadecarve", "reveal", "compare", "market", "market_hub", "public_auction", "refinery", "codex", "lab",
 }
 local STAGE_MODULES = {
@@ -27,6 +27,7 @@ local STAGE_MODULES = {
     workshop = "Stages/Workshop",
     crafthub = "Stages/CraftHub",
     forge = "Stages/Forge",
+    mine_prep = "Stages/MinePrep",
     mine = "Stages/Mine",
     strip = "Stages/Strip",
     plan = "Stages/Plan",
@@ -135,6 +136,7 @@ function Start()
     Audio.Init(Gfx.scene)
     Store.Load()
     Audio.SetEnabled(Store.prefs.sound ~= false)
+    Audio.SetMusicEnabled(Store.prefs.music ~= false)
     applyViewport()
 
     local pages = {}
@@ -195,14 +197,17 @@ function Start()
     SubscribeToEvent("KeyDown", "HandleKeyDown")
 
     local bootStage, bootData = parseBootStage()
-    _G.GameRuntime = { App = App, Task = Task, Kit = Kit, MinePreload = MinePreload, UI = UI, Store = Store, Backpack = Backpack, Warehouse = Warehouse, OwnedPicker = OwnedPicker, MountHelper = MountHelper, PieceDetailModal = PieceDetailModal, Require = require }
+    App.onEnter = function(name)
+        Audio.OnStageEnter(name)
+    end
+    _G.GameRuntime = { App = App, Audio = Audio, Modals = Modals, Task = Task, Kit = Kit, MinePreload = MinePreload, UI = UI, Store = Store, Backpack = Backpack, Warehouse = Warehouse, OwnedPicker = OwnedPicker, MountHelper = MountHelper, PieceDetailModal = PieceDetailModal, Require = require }
     App.Goto(bootStage, bootData, true)
     print("=== 《宝匠：从矿工到珠宝大师》启动 -> " .. bootStage .. " ===")
 end
 
 function Stop()
     Store.Flush()
-    Audio.StopLoops()
+    Audio.StopAll()
     UI.Shutdown()
 end
 
@@ -227,6 +232,7 @@ function HandleUpdate(_, eventData)
     safeCall("Task", Task.Update, dt)
     safeCall("App", App.Update, dt)
     safeCall("MinePreload", MinePreload.Tick, dt)
+    safeCall("Audio", Audio.Update, dt)
     safeCall("Toast", Kit.UpdateToast, dt)
     safeCall("Store", Store.Tick, dt)
 end

@@ -351,7 +351,7 @@ local function buyCurrentLot()
         Kit.ShowToast(type(res) == "string" and res or "购买失败", true)
         return
     end
-    Audio.Play("stamp")
+    Audio.Play("gavel")
     Audio.Play("coin")
     Kit.RefreshChrome()
     refreshUI()
@@ -816,7 +816,7 @@ function M.Build()
             if (getLampInfo() or 0) <= 0.01 then Kit.ShowToast("手电电量已尽", true); return end
             S.tool = (S.tool == "torch") and "rotate" or "torch"
             if S.tool ~= "torch" then setTorch(false) end
-            Audio.Play("click", 0.7); refreshUI()
+            Audio.Play(S.tool == "torch" and "lantern_on" or "click", 0.7); refreshUI()
         end,
     }
 

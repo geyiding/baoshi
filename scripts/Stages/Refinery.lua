@@ -190,7 +190,7 @@ local function doStartRefine()
     if not S or S.phase ~= "select" then return end
     local sel = selectedOre()
     if not sel then
-        App.Goto("mine", {})
+        App.Goto("mine_prep", { returnStage = "refinery" })
         return
     end
     local fee = MetalData.RefineFee(sel)
@@ -225,7 +225,7 @@ local function doStartRefine()
         S.rig:SetSlag(0.0)
         S.rig:SetHeat(0.35)
     end
-    Audio.Play("whoosh", 0.85)
+    Audio.Play("furnace_pour", 0.85)
     refreshUI()
 
     Task.Run("refinery", function()

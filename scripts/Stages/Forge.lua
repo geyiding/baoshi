@@ -792,7 +792,7 @@ local function finishPourAndQuench()
         Kit.ShowToast("已注满 · 急冷定型中")
     end
     S.moldSub = "quench"
-    Audio.Play("whoosh", 0.85)
+    Audio.Play("quench", 0.85)
     refreshUI()
 
     Task.Run("forge", function()
@@ -839,7 +839,7 @@ local function finishColdForgeToNext()
     if S.hammer then S.hammer:SetVisible(false) end
     if not S.torch then S.torch = ForgeProps.CreateTorch(S.root) end
     S.torch:Burst(Vector3(0, -0.24, -0.06), 0.88)
-    Audio.Play("whoosh", 0.7)
+    Audio.Play("torch_solder", 0.70)
     -- 快速退火软化（不销毁当前冷坯，热辉闪烁一下即入下道）
     Task.Cancel("forge_quick")
     S.phase = "quick"
@@ -890,7 +890,7 @@ local function applyColdForgeHit(nx)
     local hitPos = Vector3(hitX, -0.38 + topY * 0.82, -0.02)
     if S.hammer then S.hammer:Strike(hitPos) end
     if S.sparks then S.sparks:Emit(hitPos, 8, { speed = 2.2, up = 1.4, life = 0.45 }) end
-    Audio.Play("tink", 0.78)
+    Audio.Play("hammer_anvil", 0.78)
     S.shake = 0.036
 
     S.forgeProg = min(1.0, (S.forgeProg or 0) + 0.17)
@@ -908,7 +908,7 @@ local function finishBendToNext()
     local seamPos = (S.product == "bangle") and Vector3(0, 0, -1.0) or Vector3(0, 0.96, 0)
     S.torch:Burst(seamPos, 0.60)
     if S.sparks then S.sparks:Emit(seamPos, 14, { speed = 2.5, up = 1.0, life = 0.48 }) end
-    Audio.Play("whoosh", 0.72)
+    Audio.Play("torch_solder", 0.72)
     Task.Cancel("forge_quick")
     S.phase = "quick"
     S.quick = {
@@ -938,7 +938,7 @@ local function advanceBend(delta)
     if not S or S.phase ~= "bend_ring" or S.bendAdvancing then return end
     S.bendProg = min(1.0, (S.bendProg or 0) + (delta or 0.22))
     if S.piece3D then S.piece3D:Rebuild(S.bendProg, S.shape, false, 0.0) end
-    Audio.Play("tink", 0.55)
+    Audio.Play("hammer_anvil", 0.50)
     refreshUI()
     if S.bendProg >= 1.0 then
         finishBendToNext()
@@ -996,8 +996,7 @@ local function solderPart(key)
             S.sparks:Emit(pWorld, 10, { speed = 2.2, up = 1.0, life = 0.42 })
         end
     end
-    Audio.Play("whoosh", 0.65)
-    Audio.Play("tink", 0.78)
+    Audio.Play("torch_solder", 0.78)
     refreshUI()
 
     Task.Run("forge", function()
@@ -1044,7 +1043,7 @@ local function doSmelt()
     end
     Store.MarkDirty()
     S.smelting = true
-    Audio.Play("whoosh", 0.8)
+    Audio.Play("furnace_pour", 0.82)
     refreshUI()
 
     Task.Run("forge", function()
@@ -1143,7 +1142,7 @@ local function beginCraftOrUnlockMold()
     S.pourHold = 0
     S.moldSub = "pour"
 
-    Audio.Play("prong", 0.85)
+    Audio.Play("furnace_pour", 0.82)
     if S.mode == "mold" then
         runQuickStep("melt_pour", "熔金入坩", "金锭化液 · 准备浇注", 0.90, function(k)
             if S and S.crucible then S.crucible:SetHeat(0.32 + 0.68 * k) end

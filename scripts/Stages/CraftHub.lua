@@ -128,7 +128,7 @@ local function makeUnderlineTab(props)
         borderWidth = 0,
         textColor = { 190, 178, 156, 208 },
         onClick = function(self, ev)
-            Audio.Play("click", 0.7)
+            Audio.Play("nav_tab", 0.68)
             if userClick then userClick(self, ev) end
         end,
     }
@@ -496,7 +496,7 @@ local function goLackTarget(lackKind)
     elseif lackKind == "market_jade" then
         App.Goto("market_hub", { view = "district_jade" })
     elseif lackKind == "mine" then
-        App.Goto("mine", {})
+        App.Goto("mine_prep", { returnStage = "crafthub", returnData = { tab = S and S.tab } })
     elseif lackKind == "refinery" then
         App.Goto("refinery", {})
     elseif lackKind == "market_metal" then

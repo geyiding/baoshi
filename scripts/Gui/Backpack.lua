@@ -124,10 +124,10 @@ local function refreshSelectionUI()
         local canFit = hasPending and (Pack.FindSpot(haul, cols, rows, state.pending, state.pending.rot or 0) ~= nil)
         actBtn:SetDisabled(not canFit)
         cancelBtn:SetText("放弃")
-    elseif state.mode == "mine" then
+    elseif state.mode == "mine" or state.mode == "prep" then
         actBtn:SetDisabled(true)
         actBtn:SetVisible(false)
-        cancelBtn:SetText("继续")
+        cancelBtn:SetText(state.mode == "prep" and "收起" or "继续")
     elseif state.mode == "choose" then
         actBtn:SetVisible(true)
         actBtn:SetText((hasGridSel and state.selTarget.kind == "ore") and "去提纯" or "开石")
@@ -782,6 +782,7 @@ function M.Open(opts)
         state.selTarget = haul[1]
     end
     refreshSelectionUI()
+    Audio.Play("bag_rustle", 0.72)
     overlay:SetVisible(true)
 end
 

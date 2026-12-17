@@ -1,4 +1,4 @@
--- 工作室大厅主页（纯 2D 空间导航）：展柜 / 工坊 / 接待桌 + 底栏「下矿 · 经营 · 图鉴 · 设置」
+-- 工作室大厅主页（纯 2D 空间导航）：展柜 / 工坊 / 接待桌 + 真实图标底部导航栏（下矿 · 市场 · 图鉴 · 设置）
 local UI = require("urhox-libs/UI")
 local Theme = require("Gui/Theme")
 local Draw = require("Gui/Draw")
@@ -7,6 +7,7 @@ local Modals = require("Gui/Modals")
 local Store = require("Core/Store")
 local Economy = require("Core/Economy")
 local Config = require("Config")
+local UpdateNotes = require("Core/UpdateNotes")
 local Audio = require("Core/Audio")
 local Gfx = require("Core/Gfx")
 local App = require("App")
@@ -16,17 +17,31 @@ local C = Theme.C
 
 local floor, min, max, sqrt = math.floor, math.min, math.max, math.sqrt
 
+local DOCK_H = 74
+local DOCK_SLICE = { dstL = 43, dstR = 43, dstT = 22, dstB = 10, srcL = 86, srcR = 86, srcT = 36, srcB = 16 }
+
+local NAV_ITEMS = {
+    { key = "mine",     label = "下矿", icon = "Textures/UI/nav_mine.png",     featured = true },
+    { key = "market",   label = "市场", icon = "Textures/UI/nav_market.png",   dot = "auction" },
+    { key = "codex",    label = "图鉴", icon = "Textures/UI/nav_codex.png" },
+    { key = "settings", label = "设置", icon = "Textures/UI/nav_settings.png", dot = "settings" },
+}
+
 ---@type table|nil
 local S = nil
 ---@type table|nil
-local page, shopTitleLbl, nameMask, nameInput, auctionDot, marketDot
+local page, shopTitleLbl, nameMask, nameInput
 
-local function refreshBadges()
-    if auctionDot then
-        auctionDot:SetVisible(Economy.IsAuctionDay())
-    end
-    if marketDot then
-        marketDot:SetVisible(Economy.HasDeliverableOrder() or Economy.IsAuctionDay() or Economy.IsCatalogDay())
+local function triggerNav(key)
+    Audio.Play("nav_tab", 0.75)
+    if key == "mine" then
+        App.Goto("mine_prep", { returnStage = "home" })
+    elseif key == "market" then
+        App.Goto("market_hub", {})
+    elseif key == "codex" then
+        App.Goto("codex", {})
+    elseif key == "settings" then
+        Modals.OpenSettings()
     end
 end
 
@@ -41,91 +56,6 @@ function M.Build()
         hideSettings = true,
     }
     shopTitleLbl = UI.FindById("homeShopTitle")
-
-    -- 底部导航栏：严格按 下矿 -> 市场 -> 经营 -> 图鉴 -> 设置
-    local mineBtn = Kit.Btn {
-        text = "下矿",
-        variant = "primary",
-        flexGrow = 1,
-        flexBasis = 0,
-        height = 46,
-        paddingHorizontal = 2,
-        fontSize = 12.5,
-        onClick = function() App.Goto("mine", {}) end,
-    }
-
-    auctionDot = UI.Panel {
-        width = 8, height = 8, borderRadius = 4,
-        backgroundColor = C.danger,
-        position = "absolute", right = 4, top = 4,
-        visible = false, pointerEvents = "none",
-    }
-    local auctionBtn = Kit.Btn {
-        text = "市场",
-        variant = "jade",
-        width = "100%",
-        height = 46,
-        paddingHorizontal = 2,
-        fontSize = 12.5,
-        onClick = function() App.Goto("market_hub", {}) end,
-    }
-    local auctionWrap = UI.Panel {
-        flexGrow = 1, flexBasis = 0, position = "relative", overflow = "visible",
-        children = { auctionBtn, auctionDot },
-    }
-
-    marketDot = UI.Panel {
-        width = 8, height = 8, borderRadius = 4,
-        backgroundColor = C.danger,
-        position = "absolute", right = 4, top = 4,
-        visible = false, pointerEvents = "none",
-    }
-    local marketBtn = Kit.Btn {
-        text = "经营",
-        variant = "gold",
-        width = "100%",
-        height = 46,
-        paddingHorizontal = 2,
-        fontSize = 12.5,
-        onClick = function() App.Goto("market", { tab = 1 }) end,
-    }
-    local marketWrap = UI.Panel {
-        flexGrow = 1, flexBasis = 0, position = "relative", overflow = "visible",
-        children = { marketBtn, marketDot },
-    }
-
-    local codexBtn = Kit.Btn {
-        text = "图鉴",
-        variant = "secondary",
-        flexGrow = 1,
-        flexBasis = 0,
-        height = 46,
-        paddingHorizontal = 2,
-        fontSize = 12.5,
-        onClick = function() App.Goto("codex", {}) end,
-    }
-
-    local settingsDot = UI.Panel {
-        width = 8, height = 8, borderRadius = 4,
-        backgroundColor = C.danger,
-        position = "absolute", right = 4, top = 4,
-        visible = false, pointerEvents = "none",
-    }
-    Kit.RegisterRedDot(settingsDot)
-
-    local settingsBtn = Kit.Btn {
-        text = "设置",
-        variant = "secondary",
-        width = "100%",
-        height = 46,
-        paddingHorizontal = 2,
-        fontSize = 12.5,
-        onClick = function() Modals.OpenSettings() end,
-    }
-    local settingsWrap = UI.Panel {
-        flexGrow = 1, flexBasis = 0, position = "relative", overflow = "visible",
-        children = { settingsBtn, settingsDot },
-    }
 
     -- 初次开张起号弹窗
     nameInput = UI.TextField {
@@ -200,7 +130,7 @@ function M.Build()
 
             local pw, ph = 116, 44
 
-            -- 1. 左侧落地展柜：铭牌移至左上暗木梁墙留白，细金折线引向展柜中心
+            -- 1. 左侧落地展柜
             local tx1, ty1 = ox + dw * 0.16, oy + dh * 0.44
             local px1 = clampPlaqueX(ox + dw * 0.25, pw, w)
             local py1 = floor(max(86, oy + dh * 0.20))
@@ -214,7 +144,7 @@ function M.Build()
                 showDot = false,
             })
 
-            -- 2. 右侧绿灯工坊：铭牌移至右上护墙板留白，细金折线引向磨盘工作台
+            -- 2. 右侧绿灯工坊
             local tx2, ty2 = ox + dw * 0.80, oy + dh * 0.555
             local px2 = clampPlaqueX(ox + dw * 0.77, pw, w)
             local py2 = floor(max(92, oy + dh * 0.31))
@@ -229,10 +159,10 @@ function M.Build()
                 dotColor = C.jade,
             })
 
-            -- 3. 前景红绒主桌：铭牌置于红绒桌布下方雕花桌裙暗木区，短金线向上指回红绒桌面
-            local tx3, ty3 = w * 0.50, oy + dh * 0.745
+            -- 3. 前景红绒主桌（保留客户定制与拍卖入口）
+            local tx3, ty3 = w * 0.50, oy + dh * 0.735
             local px3 = clampPlaqueX(w * 0.50, pw, w)
-            local py3 = floor(min(h - 78 - ph, oy + dh * 0.825))
+            local py3 = floor(min(h - DOCK_H - 12 - ph, oy + dh * 0.795))
             local deskSub = Economy.IsAuctionDay() and "夜市开拍中" or (Economy.IsCatalogDay() and "明日夜市图录" or "定制·议价")
             local r3 = Draw.CalloutPlaque(vg, {
                 x = px3, y = py3, w = pw, h = ph,
@@ -248,7 +178,7 @@ function M.Build()
                 { stage = "workshop", x = r2.x, y = r2.y, w = r2.w, h = r2.h },
                 { stage = "workshop", x = min(w * 0.66, ox + dw * 0.66), y = oy + dh * 0.43, w = max(w * 0.34, dw * 0.34), h = dh * 0.25 },
                 { stage = "market",   x = r3.x, y = r3.y, w = r3.w, h = r3.h },
-                { stage = "market",   x = w * 0.16, y = oy + dh * 0.68, w = w * 0.68, h = dh * 0.12 },
+                { stage = "market",   x = w * 0.16, y = oy + dh * 0.66, w = w * 0.68, h = dh * 0.12 },
             }
         end,
         onDown = function(x, y)
@@ -274,6 +204,97 @@ function M.Build()
         end,
     }
 
+    -- 真正的底部图标导航栏：下矿 · 市场 · 图鉴 · 设置（包在 bottom=0 容器内，避免 Kit.Canvas 默认 top=0 贴顶）
+    local dockCanvas = Kit.Canvas {
+        onDraw = function(vg, _, _, w, h)
+            if not S then return end
+            Draw.NineSlice(vg, "Textures/UI/nav_bar_dock.png", 0, 0, w, h, DOCK_SLICE, 1.0)
+
+            local segW = w / #NAV_ITEMS
+            local aucDot = Economy.IsAuctionDay()
+            local noteDot = UpdateNotes.HasUnread(Store.prefs)
+
+            for i, it in ipairs(NAV_ITEMS) do
+                local x0 = (i - 1) * segW
+                local cx = x0 + segW * 0.5
+                local pressed = (S.navPress == i)
+
+                if it.featured or pressed then
+                    local ga = pressed and 96 or 44
+                    if nvgRadialGradient then
+                        local gp = nvgRadialGradient(vg, cx, h * 0.54, 4, segW * 0.54, nvgRGBA(242, 198, 108, ga), nvgRGBA(242, 198, 108, 0))
+                        nvgBeginPath(vg)
+                        nvgRect(vg, x0 + 2, 10, segW - 4, h - 12)
+                        nvgFillPaint(vg, gp)
+                        nvgFill(vg)
+                    end
+                end
+
+                if i < #NAV_ITEMS then
+                    local dx = floor(i * segW) + 0.5
+                    nvgBeginPath(vg)
+                    nvgMoveTo(vg, dx, 18)
+                    nvgLineTo(vg, dx, h - 10)
+                    nvgStrokeColor(vg, nvgRGBA(218, 186, 122, 54))
+                    nvgStrokeWidth(vg, 1.0)
+                    nvgStroke(vg)
+                end
+
+                local icoSz = pressed and 37 or 34
+                Draw.ImageBox(vg, it.icon, cx, 30, icoSz, icoSz, 0, 1.0)
+
+                local showDot = (it.dot == "auction" and aucDot) or (it.dot == "settings" and noteDot)
+                if showDot then
+                    local dx, dy = cx + 17, 15
+                    nvgBeginPath(vg)
+                    nvgCircle(vg, dx, dy, 4.4)
+                    nvgFillColor(vg, Theme.Nvg(C.danger, 255))
+                    nvgFill(vg)
+                    nvgStrokeColor(vg, nvgRGBA(24, 16, 14, 240))
+                    nvgStrokeWidth(vg, 1.3)
+                    nvgStroke(vg)
+                end
+
+                local lblCol = (it.featured or pressed) and C.gold or C.paper
+                Draw.TextFit(vg, cx, 58, it.label, segW - 10, 12, lblCol, "c", "m", "serif", "normal")
+            end
+        end,
+        onDown = function(x, y, w, h)
+            if not S or x < 0 or x > w or y < 0 or y > h then return end
+            local idx = max(1, min(#NAV_ITEMS, floor(x / max(1, w / #NAV_ITEMS)) + 1))
+            S.navPress = idx
+        end,
+        onMove = function(x, y, w, h)
+            if not S or not S.navPress then return end
+            if y < -12 or y > h + 12 or x < 0 or x > w then
+                S.navPress = nil
+            else
+                S.navPress = max(1, min(#NAV_ITEMS, floor(x / max(1, w / #NAV_ITEMS)) + 1))
+            end
+        end,
+        onUp = function(x, y, w, h)
+            if not S then return end
+            local prev = S.navPress
+            S.navPress = nil
+            if not prev or y < -10 or y > h + 10 or x < 0 or x > w then return end
+            local idx = max(1, min(#NAV_ITEMS, floor(x / max(1, w / #NAV_ITEMS)) + 1))
+            local it = NAV_ITEMS[idx]
+            if it then triggerNav(it.key) end
+        end,
+    }
+
+    local dockBar = UI.Panel {
+        id = "homeBottomDock",
+        position = "absolute",
+        left = 0,
+        right = 0,
+        bottom = 0,
+        height = DOCK_H,
+        zIndex = 20,
+        pointerEvents = "box-none",
+        children = { dockCanvas },
+    }
+
     page = UI.Panel {
         id = "homePage",
         width = "100%", height = "100%",
@@ -281,14 +302,7 @@ function M.Build()
         children = {
             canvas,
             topbar,
-            Kit.SkinPanel {
-                skin = "dock",
-                position = "absolute", left = 10, right = 10, bottom = 10,
-                paddingHorizontal = 6, paddingVertical = 8,
-                flexDirection = "row", alignItems = "center", gap = 4,
-                pointerEvents = "box-none",
-                children = { mineBtn, auctionWrap, marketWrap, codexBtn, settingsWrap },
-            },
+            dockBar,
             nameMask,
         },
     }
@@ -301,9 +315,8 @@ function M.Enter(data)
     Economy.EnsureDaily()
     Gfx.Set3DActive(false)
     Gfx.SetBgColor(0.024, 0.016, 0.014)
-    S = { hotspots = {} }
+    S = { hotspots = {}, navPress = nil }
     if shopTitleLbl then shopTitleLbl:SetText(Store.ShopName() .. "珠宝") end
-    refreshBadges()
     Kit.RefreshChrome()
 
     local needName = (not data.qaBoot) and (not Store.state.shopName or Store.state.shopName == "")
@@ -316,6 +329,15 @@ end
 function M.Exit()
     if nameMask then nameMask:SetVisible(false) end
     S = nil
+end
+
+function M._GetQa()
+    return {
+        navItems = NAV_ITEMS,
+        clickNav = triggerNav,
+        dockH = DOCK_H,
+        hotspots = function() return S and S.hotspots or {} end,
+    }
 end
 
 return M

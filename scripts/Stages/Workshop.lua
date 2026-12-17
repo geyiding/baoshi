@@ -224,7 +224,7 @@ function M.Build()
         height = 46,
         fontSize = 12,
         paddingHorizontal = 2,
-        onClick = function() App.Goto("mine", {}) end,
+        onClick = function() App.Goto("mine_prep", { returnStage = "workshop" }) end,
     }
 
     -- 老坑料盘弹窗（每日 3 块毛料）

@@ -26,6 +26,7 @@ local KEY_PIECES = "bj_pieces"
 
 M.prefs = {
     sound = true,
+    music = true,
     seenUpdateNoteId = "",
 }
 
@@ -638,6 +639,7 @@ local function loadPrefs()
     local p = readJsonFile(PREFS_FILE)
     if p then
         if p.sound ~= nil then M.prefs.sound = p.sound and true or false end
+        if p.music ~= nil then M.prefs.music = p.music and true or false end
         if type(p.seenUpdateNoteId) == "string" then M.prefs.seenUpdateNoteId = p.seenUpdateNoteId end
     end
 end

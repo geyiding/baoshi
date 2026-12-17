@@ -26,11 +26,13 @@ local Gfx = require("Core/Gfx")
 ---@field ao number
 ---@field R0 number|nil
 ---@field depthFn function|nil
+---@field flatBlend number
+---@field dmg number[]|nil
 local Field = {}
 Field.__index = Field
 
-local floor, ceil, min, max, sqrt, abs =
-    math.floor, math.ceil, math.min, math.max, math.sqrt, math.abs
+local floor, ceil, min, max, sqrt, abs, sin, cos, PI =
+    math.floor, math.ceil, math.min, math.max, math.sqrt, math.abs, math.sin, math.cos, math.pi
 
 local CHUNK = 8
 
@@ -101,7 +103,88 @@ function Field.new(nx, ny, nz, cell, ox, oy, oz)
         ao = 0.72,
         R0 = nil,
         depthFn = nil,
+        flatBlend = 0.0,
+        dmg = nil,
     }, Field)
+end
+
+function Field:EnableDamage()
+    if self.dmg then return self.dmg end
+    local total = self.nx * self.ny * self.nz
+    local dmg = {}
+    for i = 1, total do dmg[i] = 0.0 end
+    self.dmg = dmg
+    return dmg
+end
+
+function Field:SampleDamage(lx, ly, lz, radius)
+    local dmg = self.dmg
+    if not dmg then return 0.0 end
+    radius = radius or 0.42
+    local cell = self.cell
+    local r = radius / cell
+    local ci = (lx - self.ox) / cell
+    local cj = (ly - self.oy) / cell
+    local ck = (lz - self.oz) / cell
+    local i0 = max(1, floor(ci - r - 1))
+    local i1 = min(self.nx - 2, ceil(ci + r + 1))
+    local j0 = max(1, floor(cj - r - 1))
+    local j1 = min(self.ny - 2, ceil(cj + r + 1))
+    local k0 = max(1, floor(ck - r - 1))
+    local k1 = min(self.nz - 2, ceil(ck + r + 1))
+    local d = self.d
+    local maxDmg = 0.0
+    local inner = radius * 0.65
+    local denom = max(1e-4, radius * 0.35)
+    for k = k0, k1 do
+        local dz = (k - ck) * cell
+        for j = j0, j1 do
+            local dy = (j - cj) * cell
+            for i = i0, i1 do
+                local id = 1 + i + self.nx * (j + self.ny * k)
+                if d[id] > -0.25 then
+                    local dx = (i - ci) * cell
+                    local dist = sqrt(dx * dx + dy * dy + dz * dz)
+                    if dist <= radius then
+                        local w = (dist <= inner) and 1.0 or (0.5 + 0.5 * (radius - dist) / denom)
+                        local v = (dmg[id] or 0.0) * w
+                        if v > maxDmg then maxDmg = v end
+                    end
+                end
+            end
+        end
+    end
+    return maxDmg
+end
+
+function Field:MaterialAt(lx, ly, lz, nx_, ny_, nz_)
+    local cell = self.cell
+    local ix, iy, iz = -(nx_ or 0.0), -(ny_ or 0.0), -(nz_ or -1.0)
+    local il = sqrt(ix * ix + iy * iy + iz * iz)
+    if il > 1e-6 then
+        ix, iy, iz = ix / il, iy / il, iz / il
+    else
+        ix, iy, iz = 0.0, 0.0, 1.0
+    end
+    local function sampleIdx(step)
+        local px = lx + ix * step
+        local py = ly + iy * step
+        local pz = lz + iz * step
+        local i = max(1, min(self.nx - 2, floor((px - self.ox) / cell + 0.5)))
+        local j = max(1, min(self.ny - 2, floor((py - self.oy) / cell + 0.5)))
+        local k = max(1, min(self.nz - 2, floor((pz - self.oz) / cell + 0.5)))
+        return 1 + i + self.nx * (j + self.ny * k)
+    end
+    local steps = { 0.30, 0.65, 1.15, 1.65 }
+    local id = sampleIdx(cell * steps[1])
+    for s = 1, 4 do
+        local cand = sampleIdx(cell * steps[s])
+        id = cand
+        if (self.d[cand] or -1.0) > 0.0 then
+            break
+        end
+    end
+    return self.m[id] or 0
 end
 
 -- 0-based i,j,k -> 1-based array index
@@ -256,6 +339,196 @@ function Field:Carve(lx, ly, lz, radius, strength, seed, protectFn)
     return removed
 end
 
+local function makeCleavagePlanes(nx_, ny_, nz_, radius, seed, count)
+    count = count or 4
+    local ix, iy, iz = -(nx_ or 0.0), -(ny_ or 0.0), -(nz_ or -1.0)
+    local il = sqrt(ix * ix + iy * iy + iz * iz)
+    if il > 1e-6 then
+        ix, iy, iz = ix / il, iy / il, iz / il
+    else
+        ix, iy, iz = 0.0, 0.0, 1.0
+    end
+    local ux, uy, uz = 0.0, 1.0, 0.0
+    if abs(iy) >= 0.9 then ux, uy, uz = 1.0, 0.0, 0.0 end
+    local tx = uy * iz - uz * iy
+    local ty = uz * ix - ux * iz
+    local tz = ux * iy - uy * ix
+    local tl = sqrt(tx * tx + ty * ty + tz * tz)
+    if tl > 1e-6 then
+        tx, ty, tz = tx / tl, ty / tl, tz / tl
+    else
+        tx, ty, tz = 1.0, 0.0, 0.0
+    end
+    local bx = iy * tz - iz * ty
+    local by = iz * tx - ix * tz
+    local bz = ix * ty - iy * tx
+    local bl = sqrt(bx * bx + by * by + bz * bz)
+    if bl > 1e-6 then
+        bx, by, bz = bx / bl, by / bl, bz / bl
+    end
+
+    local function prng(k)
+        return hash3(seed or 0, k * 13 + 7, count, 101)
+    end
+
+    local planes = {}
+    local baseAng = prng(0) * PI * 2.0
+    for c = 1, count do
+        local ang = baseAng + ((c - 1) / count) * PI * 2.0 + (prng(c * 3 + 1) - 0.5) * 0.56
+        local ca, sa = cos(ang), sin(ang)
+        local tilt = -0.22 + 0.44 * prng(c * 3 + 2)
+        local px = ca * tx + sa * bx + tilt * ix
+        local py = ca * ty + sa * by + tilt * iy
+        local pz = ca * tz + sa * bz + tilt * iz
+        local pl = sqrt(px * px + py * py + pz * pz)
+        if pl > 1e-6 then px, py, pz = px / pl, py / pl, pz / pl end
+        planes[#planes + 1] = {
+            px = px, py = py, pz = pz,
+            dist = radius * (0.68 + 0.34 * prng(c * 3 + 3)),
+        }
+    end
+    local bt1 = -0.22 + 0.44 * prng(41)
+    local bt2 = -0.22 + 0.44 * prng(42)
+    local bpx, bpy, bpz = ix + bt1 * tx + bt2 * bx, iy + bt1 * ty + bt2 * by, iz + bt1 * tz + bt2 * bz
+    local bpl = sqrt(bpx * bpx + bpy * bpy + bpz * bpz)
+    if bpl > 1e-6 then bpx, bpy, bpz = bpx / bpl, bpy / bpl, bpz / bpl end
+    planes[#planes + 1] = {
+        px = bpx, py = bpy, pz = bpz,
+        dist = radius * (0.62 + 0.24 * prng(43)),
+    }
+    planes[#planes + 1] = {
+        px = -ix, py = -iy, pz = -iz,
+        dist = radius * 1.35,
+    }
+    return planes
+end
+
+function Field:DamagePoly(lx, ly, lz, nx_, ny_, nz_, radius, deltaDmg, seed)
+    local dmg = self:EnableDamage()
+    local cell = self.cell
+    local r = radius / cell
+    local ci = (lx - self.ox) / cell
+    local cj = (ly - self.oy) / cell
+    local ck = (lz - self.oz) / cell
+    local i0 = max(1, floor(ci - r - 2))
+    local i1 = min(self.nx - 2, ceil(ci + r + 2))
+    local j0 = max(1, floor(cj - r - 2))
+    local j1 = min(self.ny - 2, ceil(cj + r + 2))
+    local k0 = max(1, floor(ck - r - 2))
+    local k1 = min(self.nz - 2, ceil(ck + r + 2))
+    local d = self.d
+    local s31 = (seed or 0) + 31
+    local denom = max(0.08, radius * 0.48)
+    local changed = false
+    for k = k0, k1 do
+        local dz = (k - ck) * cell
+        for j = j0, j1 do
+            local dy = (j - cj) * cell
+            for i = i0, i1 do
+                local id = 1 + i + self.nx * (j + self.ny * k)
+                if d[id] > -0.35 then
+                    local dx = (i - ci) * cell
+                    local dist = sqrt(dx * dx + dy * dy + dz * dz)
+                    dist = dist + 0.18 * radius * Field.VNoise(i * 0.65, j * 0.65, k * 0.65, s31)
+                    if dist < radius then
+                        local fall = min(1.0, (radius - dist) / denom)
+                        local ov = dmg[id] or 0.0
+                        local nv = min(0.92, ov + deltaDmg * fall)
+                        if nv > ov + 1e-4 then
+                            dmg[id] = nv
+                            changed = true
+                        end
+                    end
+                end
+            end
+        end
+    end
+    if changed then
+        self:markBoxDirty(i0, i1, j0, j1, k0, k1)
+    end
+    return changed
+end
+
+function Field:CarvePoly(lx, ly, lz, nx_, ny_, nz_, radius, strength, seed, protectFn, planeCount, preserveDmg)
+    strength = strength or 1.0
+    seed = seed or 0
+    local planes = makeCleavagePlanes(nx_, ny_, nz_, radius, seed, planeCount or (4 + (seed % 2)))
+    local pCount = #planes
+    local cell = self.cell
+    local margin = (radius * 1.30 + cell) / cell
+    local ci = (lx - self.ox) / cell
+    local cj = (ly - self.oy) / cell
+    local ck = (lz - self.oz) / cell
+    local i0 = max(1, floor(ci - margin))
+    local i1 = min(self.nx - 2, ceil(ci + margin))
+    local j0 = max(1, floor(cj - margin))
+    local j1 = min(self.ny - 2, ceil(cj + margin))
+    local k0 = max(1, floor(ck - margin))
+    local k1 = min(self.nz - 2, ceil(ck + margin))
+
+    local removed = 0.0
+    local dmgChanged = false
+    local d = self.d
+    local dmg = self.dmg
+    local denom = max(0.08, cell * 0.62)
+    local rimCut = cell * 0.85
+    local jitterAmp = cell * 0.16
+
+    for k = k0, k1 do
+        local pz = self.oz + k * cell
+        for j = j0, j1 do
+            local py = self.oy + j * cell
+            for i = i0, i1 do
+                local px = self.ox + i * cell
+                local jx = px + Field.VNoise(i * 0.72, j * 0.72, k * 0.72, seed) * jitterAmp - lx
+                local jy = py + Field.VNoise(i * 0.72, j * 0.72, k * 0.72, seed + 11) * jitterAmp - ly
+                local jz = pz + Field.VNoise(i * 0.72, j * 0.72, k * 0.72, seed + 23) * jitterAmp - lz
+
+                local sd = -1e9
+                for p = 1, pCount do
+                    local pl = planes[p]
+                    local pv = pl.px * jx + pl.py * jy + pl.pz * jz - pl.dist
+                    if pv > sd then sd = pv end
+                end
+
+                local id = 1 + i + self.nx * (j + self.ny * k)
+                if sd < 0.0 then
+                    local before = d[id]
+                    if before > -0.8 then
+                        local prot = protectFn and protectFn(px, py, pz, id)
+                        if prot ~= true then
+                            local f = min(1.0, (-sd) / denom)
+                            local after = min(before, before - f * strength * 2.1)
+                            if type(prot) == "number" and after < prot then
+                                after = prot
+                            end
+                            if after < before then
+                                if before > 0.0 then
+                                    removed = removed + min(before, before - after)
+                                end
+                                d[id] = after
+                            end
+                            if dmg and (not preserveDmg) and after <= 0.08 and (dmg[id] or 0.0) ~= 0.0 then
+                                dmg[id] = 0.0
+                                dmgChanged = true
+                            end
+                        end
+                    end
+                elseif dmg and (not preserveDmg) and sd < rimCut and d[id] > 0.0 then
+                    if dmg[id] ~= 0.14 then
+                        dmg[id] = 0.14
+                        dmgChanged = true
+                    end
+                end
+            end
+        end
+    end
+    if removed > 0.0 or dmgChanged then
+        self:markBoxDirty(i0, i1, j0, j1, k0, k1)
+    end
+    return removed
+end
+
 function Field:CarveAllOutside(protectFn)
     local d = self.d
     for k = 1, self.nz - 2 do
@@ -303,7 +576,7 @@ local function buildChunk(self, cx, cy, cz, cg)
     local vid = {}
     local vx, vy, vz = {}, {}, {}
     local nrmx, nrmy, nrmz = {}, {}, {}
-    local cr, cgCol, cb, calpha, cwet = {}, {}, {}, {}, {}
+    local cr, cgCol, cb, calpha, cwet, cdmg = {}, {}, {}, {}, {}, {}
     local vCount = 0
 
     ---@type number[]
@@ -313,6 +586,7 @@ local function buildChunk(self, cx, cy, cz, cg)
     local colorFn = self.colorFn
     local wetFn = self.wetFn
     local alphaFn = self.alphaFn
+    local dmgField = self.dmg
 
     for k = kMin, kMax do
         for j = jMin, jMax do
@@ -365,6 +639,9 @@ local function buildChunk(self, cx, cy, cz, cg)
                         local o3 = max(0.0, min(1.0, self:Sample(px + nnx * cell * 0.8, py + (nny + 0.6) * cell * 0.8, pz + nnz * cell * 0.8) * 1.5 + 0.5))
                         local occ = o1 * 0.45 + o2 * 0.30 + o3 * 0.25
                         shade = 1.0 - aoStr * min(1.0, occ * 1.45)
+                        if (self.flatBlend or 0.0) > 0.001 and shade < 0.32 then
+                            shade = 0.32
+                        end
                     end
 
                     local bo = CORNERS[bestIdx]
@@ -376,6 +653,17 @@ local function buildChunk(self, cx, cy, cz, cg)
                     end
                     local wv = wetFn and wetFn(px, py, pz, mid) or wetField[bid] or 0.0
                     local av = alphaFn and alphaFn(px, py, pz, mid) or 1.0
+                    local dv = 0.0
+                    if dmgField then
+                        for c = 1, 8 do
+                            if cv[c] > -0.15 then
+                                local off = CORNERS[c]
+                                local cid2 = 1 + (i + off[1]) + nx * ((j + off[2]) + ny * (k + off[3]))
+                                local dVal = dmgField[cid2] or 0.0
+                                if dVal > dv then dv = dVal end
+                            end
+                        end
+                    end
 
                     vCount = vCount + 1
                     local lkey = 1 + (i - iMin) + strideX * ((j - jMin) + strideY * (k - kMin))
@@ -385,6 +673,7 @@ local function buildChunk(self, cx, cy, cz, cg)
                     cr[vCount], cgCol[vCount], cb[vCount] = r * shade, g * shade, b * shade
                     calpha[vCount] = av
                     cwet[vCount] = wv
+                    cdmg[vCount] = dv
                 end
             end
         end
@@ -402,7 +691,8 @@ local function buildChunk(self, cx, cy, cz, cg)
     end
 
     local triIdx = {}
-    local function pushQuad(a, b, c, e)
+    local altDiag = (self.flatBlend or 0.0) > 0.001
+    local function pushQuad(a, b, c, e, flipDiag)
         if not a or not b or not c or not e then return end
         local ax, ay, az = vx[a], vy[a], vz[a]
         local ux, uy, uz = vx[b] - ax, vy[b] - ay, vz[b] - az
@@ -413,7 +703,16 @@ local function buildChunk(self, cx, cy, cz, cg)
         local nx_ = nrmx[a] + nrmx[c]
         local ny_ = nrmy[a] + nrmy[c]
         local nz_ = nrmz[a] + nrmz[c]
-        if cpx * nx_ + cpy * ny_ + cpz * nz_ >= 0 then
+        local front = (cpx * nx_ + cpy * ny_ + cpz * nz_) >= 0
+        if altDiag and flipDiag then
+            if front then
+                triIdx[#triIdx + 1] = a; triIdx[#triIdx + 1] = b; triIdx[#triIdx + 1] = e
+                triIdx[#triIdx + 1] = b; triIdx[#triIdx + 1] = c; triIdx[#triIdx + 1] = e
+            else
+                triIdx[#triIdx + 1] = a; triIdx[#triIdx + 1] = e; triIdx[#triIdx + 1] = b
+                triIdx[#triIdx + 1] = b; triIdx[#triIdx + 1] = e; triIdx[#triIdx + 1] = c
+            end
+        elseif front then
             triIdx[#triIdx + 1] = a; triIdx[#triIdx + 1] = b; triIdx[#triIdx + 1] = c
             triIdx[#triIdx + 1] = a; triIdx[#triIdx + 1] = c; triIdx[#triIdx + 1] = e
         else
@@ -432,23 +731,24 @@ local function buildChunk(self, cx, cy, cz, cg)
     for k = ek0, ek1 do
         for j = ej0, ej1 do
             for i = ei0, ei1 do
+                local fd = ((i + j + k) & 1) == 1
                 local s0 = d[1 + i + nx * (j + ny * k)] > 0
                 if i < nx - 1 then
                     local s1 = d[1 + (i + 1) + nx * (j + ny * k)] > 0
                     if s0 ~= s1 then
-                        pushQuad(getVid(i, j - 1, k - 1), getVid(i, j, k - 1), getVid(i, j, k), getVid(i, j - 1, k))
+                        pushQuad(getVid(i, j - 1, k - 1), getVid(i, j, k - 1), getVid(i, j, k), getVid(i, j - 1, k), fd)
                     end
                 end
                 if j < ny - 1 then
                     local s1 = d[1 + i + nx * ((j + 1) + ny * k)] > 0
                     if s0 ~= s1 then
-                        pushQuad(getVid(i - 1, j, k - 1), getVid(i - 1, j, k), getVid(i, j, k), getVid(i, j, k - 1))
+                        pushQuad(getVid(i - 1, j, k - 1), getVid(i - 1, j, k), getVid(i, j, k), getVid(i, j, k - 1), fd)
                     end
                 end
                 if k < nz - 1 then
                     local s1 = d[1 + i + nx * (j + ny * (k + 1))] > 0
                     if s0 ~= s1 then
-                        pushQuad(getVid(i - 1, j - 1, k), getVid(i, j - 1, k), getVid(i, j, k), getVid(i - 1, j, k))
+                        pushQuad(getVid(i - 1, j - 1, k), getVid(i, j - 1, k), getVid(i, j, k), getVid(i - 1, j, k), fd)
                     end
                 end
             end
@@ -464,12 +764,62 @@ local function buildChunk(self, cx, cy, cz, cg)
     cg:Clear()
     cg:SetNumGeometries(1)
     cg:BeginGeometry(0, TRIANGLE_LIST)
-    for t = 1, #triIdx do
-        local vi = triIdx[t]
-        cg:DefineVertex(Vector3(vx[vi], vy[vi], vz[vi]))
-        cg:DefineNormal(Vector3(nrmx[vi], nrmy[vi], nrmz[vi]))
-        cg:DefineColor(Color(cr[vi], cgCol[vi], cb[vi], calpha[vi] or 1.0))
-        cg:DefineTexCoord(Vector2(cwet[vi], 0.0))
+    local fb = self.flatBlend or 0.0
+    if fb > 0.001 then
+        local minArea2 = cell * cell * 0.14
+        for t = 1, #triIdx, 3 do
+            local i1, i2, i3 = triIdx[t], triIdx[t + 1], triIdx[t + 2]
+            if i1 and i2 and i3 then
+                local e1x, e1y, e1z = vx[i2] - vx[i1], vy[i2] - vy[i1], vz[i2] - vz[i1]
+                local e2x, e2y, e2z = vx[i3] - vx[i1], vy[i3] - vy[i1], vz[i3] - vz[i1]
+                local fnx = e1y * e2z - e1z * e2y
+                local fny = e1z * e2x - e1x * e2z
+                local fnz = e1x * e2y - e1y * e2x
+                local fl = sqrt(fnx * fnx + fny * fny + fnz * fnz)
+                local localFb = fb
+                if fl <= minArea2 then
+                    fnx, fny, fnz = nrmx[i1], nrmy[i1], nrmz[i1]
+                    localFb = 0.0
+                else
+                    fnx, fny, fnz = fnx / fl, fny / fl, fnz / fl
+                    local anx = nrmx[i1] + nrmx[i2] + nrmx[i3]
+                    local any = nrmy[i1] + nrmy[i2] + nrmy[i3]
+                    local anz = nrmz[i1] + nrmz[i2] + nrmz[i3]
+                    local al = sqrt(anx * anx + any * any + anz * anz)
+                    if al > 1e-8 then
+                        local cosA = (fnx * anx + fny * any + fnz * anz) / al
+                        if cosA < 0.0 then
+                            fnx, fny, fnz = -fnx, -fny, -fnz
+                            cosA = -cosA
+                        end
+                        if cosA < 0.35 then
+                            localFb = fb * (cosA / 0.35)
+                        end
+                    end
+                end
+                local invLocalFb = 1.0 - localFb
+                for tv = 0, 2 do
+                    local vi = triIdx[t + tv]
+                    local nxv = nrmx[vi] * invLocalFb + fnx * localFb
+                    local nyv = nrmy[vi] * invLocalFb + fny * localFb
+                    local nzv = nrmz[vi] * invLocalFb + fnz * localFb
+                    local nl = sqrt(nxv * nxv + nyv * nyv + nzv * nzv)
+                    if nl > 1e-8 then nxv, nyv, nzv = nxv / nl, nyv / nl, nzv / nl end
+                    cg:DefineVertex(Vector3(vx[vi], vy[vi], vz[vi]))
+                    cg:DefineNormal(Vector3(nxv, nyv, nzv))
+                    cg:DefineColor(Color(cr[vi], cgCol[vi], cb[vi], calpha[vi] or 1.0))
+                    cg:DefineTexCoord(Vector2(cwet[vi], cdmg[vi] or 0.0))
+                end
+            end
+        end
+    else
+        for t = 1, #triIdx do
+            local vi = triIdx[t]
+            cg:DefineVertex(Vector3(vx[vi], vy[vi], vz[vi]))
+            cg:DefineNormal(Vector3(nrmx[vi], nrmy[vi], nrmz[vi]))
+            cg:DefineColor(Color(cr[vi], cgCol[vi], cb[vi], calpha[vi] or 1.0))
+            cg:DefineTexCoord(Vector2(cwet[vi], cdmg[vi] or 0.0))
+        end
     end
     cg:Commit()
     if self.mat then cg:SetMaterial(self.mat) end
@@ -607,12 +957,21 @@ function Field:Clone()
     f.R0 = self.R0
     f.depthFn = self.depthFn
     f.origD = self.origD
+    f.flatBlend = self.flatBlend
     local sd, sm, sw = self.d, self.m, self.wet
     local fd, fm, fw = f.d, f.m, f.wet
     for i = 1, #sd do
         fd[i] = sd[i]
         fm[i] = sm[i]
         fw[i] = sw[i]
+    end
+    if self.dmg then
+        local sdmg = self.dmg
+        local fdmg = {}
+        for i = 1, #sdmg do
+            fdmg[i] = sdmg[i]
+        end
+        f.dmg = fdmg
     end
     return f
 end

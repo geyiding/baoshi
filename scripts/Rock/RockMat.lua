@@ -14,7 +14,12 @@ function M.Create(opts)
     local wetDarken = opts.wetDarken or 0.54
     local sparkle = opts.sparkle or 0.35
     local ghostAlpha = opts.ghostAlpha or 0.22
-    local key = string.format("%.2f|%.2f|%.2f|%.2f|%.2f|%.2f", scale, bump, rough, wetDarken, sparkle, ghostAlpha)
+    local hardRock = opts.hardRock or 0.0
+    local strata = opts.strata or 0.0
+    local crease = opts.crease or 0.0
+    local crack = opts.crack or 0.0
+    local key = string.format("%.2f|%.2f|%.2f|%.2f|%.2f|%.2f|%.2f|%.2f|%.2f|%.2f",
+        scale, bump, rough, wetDarken, sparkle, ghostAlpha, hardRock, strata, crease, crack)
     if matCache[key] then return matCache[key] end
 
     local mat = Material:new()
@@ -27,6 +32,10 @@ function M.Create(opts)
     mat:SetShaderParameter("u_roughness", Variant(rough))
     mat:SetShaderParameter("u_wet_darken", Variant(wetDarken))
     mat:SetShaderParameter("u_sparkle", Variant(sparkle))
+    mat:SetShaderParameter("u_hard_rock", Variant(hardRock))
+    mat:SetShaderParameter("u_strata_strength", Variant(strata))
+    mat:SetShaderParameter("u_crease_strength", Variant(crease))
+    mat:SetShaderParameter("u_crack_strength", Variant(crack))
 
     local ghost = Material:new()
     if not ghost:SetSurfaceShader(GHOST_SHADER) then
