@@ -18,6 +18,7 @@ local MultiData = require("Data/MultiData")
 local Multi = require("Metal/Multi")
 local PaveCtl = require("Gui/PaveCtl")
 local MeleeTray = require("Gui/MeleeTray")
+local OwnedPicker = require("Gui/OwnedPicker")
 local Bench = require("Stages/Bench")
 local App = require("App")
 
@@ -28,23 +29,37 @@ local floor, max, min = math.floor, math.max, math.min
 
 local PHASES = { "选金", "排石", "压珠" }
 local PHASE_IDX = { choose = 1, pave = 2, bead = 3, done = 3 }
-local METALS = { { "silver", "925银" }, { "gold", "18K金" }, { "rose", "玫瑰金" }, { "platinum", "铂金" } }
+local METALS = {
+    { key = "gold",     short = "18K金", name = "18K纯金锭", icon = "Textures/Metal/ingot_gold.png",   col = { 246, 206, 98 } },
+    { key = "silver",   short = "925银", name = "925精银锭", icon = "Textures/Metal/ingot_silver.png", col = { 232, 236, 242 } },
+    { key = "rose",     short = "玫瑰金", name = "玫瑰金锭",  icon = "Textures/Metal/ingot_silver.png", col = { 238, 152, 128 }, tint = { 247, 170, 142, 255 } },
+    { key = "platinum", short = "铂金",  name = "铂金锭",   icon = "Textures/Metal/ingot_silver.png", col = { 206, 214, 224 }, tint = { 218, 222, 228, 255 } },
+}
+local METAL_BY_KEY = {}
+for _, m in ipairs(METALS) do METAL_BY_KEY[m.key] = m end
+
+local STYLE_ICONS = {
+    tennis = "Textures/Cabinet/multi_tennis.png",
+    beads  = "Textures/Cabinet/multi_beads.png",
+    choker = "Textures/Cabinet/multi_choker.png",
+}
 
 ---@type table|nil
 local S = nil
 ---@type table|nil
-local page, chooseRow, startRow, startBtn, paveRow, paveBtn, patternRow
+local page, topbar, chooseRow, startRow, startBtn, paveRow, paveBtn, patternRow
 ---@type table|nil
-local tray = nil
-local styleBtns, metalBtns, accBtns = {}, {}, {}
+local tray, trigStyle, trigMetal, trigAcc = nil, nil, nil, nil
 local refreshUI
 
 local ACC_CHIPS = {
-    { key = "none",          label = "素链" },
-    { key = "gold_spacer",   label = "鎏金珠" },
-    { key = "baroque_pearl", label = "南洋珠" },
-    { key = "meteor_clasp",  label = "星纹扣" },
+    { key = "none",          label = "素链",   icon = "Textures/Cabinet/silk_cord.png" },
+    { key = "gold_spacer",   label = "鎏金珠", icon = "Textures/Cabinet/multi_beads.png", col = { 246, 206, 98 } },
+    { key = "baroque_pearl", label = "南洋珠", icon = "Textures/Cabinet/cut_oval.png",    col = { 244, 238, 224 }, tint = { 248, 240, 228, 255 } },
+    { key = "meteor_clasp",  label = "星纹扣", icon = "Textures/Cabinet/gem_brooch.png",  col = { 174, 198, 236 }, tint = { 196, 214, 242, 255 } },
 }
+local ACC_BY_KEY = {}
+for _, ac in ipairs(ACC_CHIPS) do ACC_BY_KEY[ac.key] = ac end
 
 local function accCount(key)
     if not key or key == "none" then return 0 end
@@ -108,44 +123,28 @@ end
 refreshUI = function()
     if not S then return end
     local stDef = MultiData.StyleDef(S.style)
-    for _, sk in ipairs(MultiData.STYLE_ORDER) do
-        local b = styleBtns[sk]
-        if b then b:SetStyle({ borderColor = (S.style == sk) and C.gold or C.line2 }) end
-    end
-    for _, m in ipairs(METALS) do
-        local b = metalBtns[m[1]]
-        if b then
-            b:SetText(string.format("%s(%d)", m[2], Store.IngotCount(m[1])))
-            b:SetStyle({ borderColor = (S.metal == m[1]) and C.gold or C.line2 })
-        end
-    end
-    for _, ac in ipairs(ACC_CHIPS) do
-        local b = accBtns[ac.key]
-        if b then
-            if ac.key == "none" then
-                b:SetText("素链")
-                b:SetStyle({ borderColor = (S.accessory == nil) and C.gold or C.line2 })
-            else
-                local cnt = accCount(ac.key)
-                local adef = MultiData.AccessoryDef(ac.key)
-                local compat = adef and adef.styles and adef.styles[S.style]
-                b:SetText(string.format("%s(%d)", ac.label, cnt))
-                b:SetVisible(compat == true)
-                b:SetStyle({ borderColor = (S.accessory == ac.key) and C.gold or C.line2 })
-            end
-        end
-    end
     if S.accessory then
         local adef = MultiData.AccessoryDef(S.accessory)
         if not adef or not adef.styles[S.style] or accCount(S.accessory) <= 0 then
             S.accessory = nil
         end
     end
+    local ownIng = Store.IngotCount(S.metal)
+    local md = METAL_BY_KEY[S.metal] or METALS[1]
+    if trigStyle then
+        trigStyle:SetValue(stDef.name or "网球手链")
+    end
+    if trigMetal then
+        trigMetal:SetValue(md.short, { dotCol = md.col, warn = (ownIng <= 0) })
+    end
+    if trigAcc then
+        local ac = ACC_BY_KEY[S.accessory or "none"] or ACC_CHIPS[1]
+        trigAcc:SetValue(ac.label, { dotCol = ac.col or false })
+    end
     startBtn:SetText("开始排石")
     local filled, n = S.pave:FilledCount(), S.pave.n
     local ev = S.ctl:Evaluate()
     S.ev = ev
-    local ownIng = Store.IngotCount(S.metal)
     local needIng = (stDef and stDef.ingots) or 1
     local missingIng = max(0, needIng - ownIng)
     local urgentPay = missingIng * MetalData.UrgentPrice(S.metal)
@@ -253,100 +252,163 @@ local function finishPiece()
     end)
 end
 
+local function openStylePicker()
+    if not S or S.phase ~= "choose" then return end
+    local items = {}
+    for _, sk in ipairs(MultiData.STYLE_ORDER) do
+        local sd = MultiData.StyleDef(sk)
+        items[#items + 1] = {
+            key = sk,
+            label = sd.name,
+            sub = string.format("%d节 · 耗%d锭", sd.n, sd.ingots or 1),
+            icon = STYLE_ICONS[sk] or STYLE_ICONS.tennis,
+            active = true,
+        }
+    end
+    OwnedPicker.Open({
+        title = "选择款式",
+        items = items,
+        selectedKey = S.style,
+        confirmText = "选用款式",
+        onSelect = function(it)
+            S.style = it.key
+            S.accessory = nil
+            rebuildPave()
+            refreshUI()
+        end,
+    })
+end
+
+local function openMetalPicker()
+    if not S or S.phase ~= "choose" then return end
+    local stDef = MultiData.StyleDef(S.style)
+    local needIng = (stDef and stDef.ingots) or 1
+    local items = {}
+    for _, m in ipairs(METALS) do
+        local cnt = Store.IngotCount(m.key)
+        if cnt > 0 then
+            items[#items + 1] = {
+                key = m.key,
+                label = m.name,
+                sub = string.format("现有 %d 锭 · 本次耗 %d 锭", cnt, needIng),
+                icon = m.icon,
+                tint = m.tint and nvgRGBA(m.tint[1], m.tint[2], m.tint[3], m.tint[4]) or nil,
+                active = (cnt >= needIng),
+                dotCol = (cnt < needIng) and { 212, 134, 62 } or nil,
+            }
+        end
+    end
+    OwnedPicker.Open({
+        title = "选择金料",
+        items = items,
+        selectedKey = S.metal,
+        emptyText = "暂无金银锭",
+        confirmText = "选用金料",
+        footerAction = {
+            text = "去买金料",
+            onClick = function() App.Goto("market_hub", { view = "metal_shop" }) end,
+        },
+        onSelect = function(it)
+            S.metal = it.key
+            rebuildPave()
+            refreshUI()
+        end,
+    })
+end
+
+local function openAccPicker()
+    if not S or S.phase ~= "choose" then return end
+    local items = {}
+    for _, ac in ipairs(ACC_CHIPS) do
+        if ac.key == "none" then
+            items[#items + 1] = {
+                key = "none",
+                label = "素链",
+                sub = "不加高定辅料",
+                icon = ac.icon,
+            }
+        else
+            local cnt = accCount(ac.key)
+            local adef = MultiData.AccessoryDef(ac.key)
+            local compat = adef and adef.styles and adef.styles[S.style]
+            if compat and cnt > 0 then
+                items[#items + 1] = {
+                    key = ac.key,
+                    label = adef and adef.name or ac.label,
+                    sub = string.format("现有 %d 件 · 估值加成", cnt),
+                    icon = ac.icon,
+                    tint = ac.tint and nvgRGBA(ac.tint[1], ac.tint[2], ac.tint[3], ac.tint[4]) or nil,
+                    active = true,
+                }
+            end
+        end
+    end
+    OwnedPicker.Open({
+        title = "选择辅料",
+        items = items,
+        selectedKey = S.accessory or "none",
+        emptyText = "下矿可得高定辅料",
+        confirmText = "选用辅料",
+        onSelect = function(it)
+            S.accessory = (it.key ~= "none") and it.key or nil
+            rebuildPave()
+            refreshUI()
+        end,
+    })
+end
+
 function M.Build()
-    local topbar = Kit.Topbar {
+    topbar = Kit.Topbar {
         backText = "工坊",
-        onBack = function() App.Goto("workshop", {}) end,
+        onBack = function()
+            if S and S.returnStage then
+                App.Goto(S.returnStage, S.returnTab and { tab = S.returnTab } or {})
+            else
+                App.Goto("workshop", {})
+            end
+        end,
     }
 
-    local styleRow = {}
-    for _, sk in ipairs(MultiData.STYLE_ORDER) do
-        local stDef = MultiData.StyleDef(sk)
-        local b = Kit.Btn {
-            text = stDef.name,
-            variant = "secondary",
-            flexGrow = 1,
-            flexBasis = 0,
-            height = 36,
-            fontSize = 12,
-            paddingHorizontal = 2,
-            onClick = function()
-                if not S or S.phase ~= "choose" then return end
-                S.style = sk
-                S.accessory = nil
-                rebuildPave()
-                refreshUI()
-            end,
-        }
-        styleBtns[sk] = b
-        styleRow[#styleRow + 1] = b
-    end
+    trigStyle = OwnedPicker.MakeTrigger({
+        id = "msTrigStyle",
+        label = "款式",
+        value = "网球手链",
+        flexGrow = 1.05,
+        flexBasis = 0,
+        height = 54,
+        onClick = openStylePicker,
+    })
+    trigMetal = OwnedPicker.MakeTrigger({
+        id = "msTrigMetal",
+        label = "金料",
+        value = "18K金",
+        dotCol = { 246, 206, 98 },
+        flexGrow = 1,
+        flexBasis = 0,
+        height = 54,
+        onClick = openMetalPicker,
+    })
+    trigAcc = OwnedPicker.MakeTrigger({
+        id = "msTrigAcc",
+        label = "辅料",
+        value = "素链",
+        flexGrow = 0.95,
+        flexBasis = 0,
+        height = 54,
+        onClick = openAccPicker,
+    })
 
-    local chips = {}
-    for _, m in ipairs(METALS) do
-        local key = m[1]
-        local b = Kit.Btn {
-            text = m[2],
-            variant = "secondary",
-            flexGrow = 1,
-            flexBasis = 0,
-            height = 36,
-            fontSize = 12,
-            paddingHorizontal = 2,
-            onClick = function()
-                if not S or S.phase ~= "choose" then return end
-                S.metal = key
-                rebuildPave()
-                refreshUI()
-            end,
-        }
-        metalBtns[key] = b
-        chips[#chips + 1] = b
-    end
-
-    local accRow = {}
-    for _, ac in ipairs(ACC_CHIPS) do
-        local key = ac.key
-        local b = Kit.Btn {
-            text = ac.label,
-            variant = "secondary",
-            flexGrow = 1,
-            flexBasis = 0,
-            height = 34,
-            fontSize = 11,
-            paddingHorizontal = 2,
-            onClick = function()
-                if not S or S.phase ~= "choose" then return end
-                if key == "none" then
-                    S.accessory = nil
-                elseif accCount(key) <= 0 then
-                    Kit.ShowToast("下矿可挖得" .. ac.label, true)
-                    return
-                else
-                    S.accessory = key
-                end
-                rebuildPave()
-                refreshUI()
-            end,
-        }
-        accBtns[key] = b
-        accRow[#accRow + 1] = b
-    end
-
-    chooseRow = Kit.SkinPanel {
-        skin = "card",
+    chooseRow = UI.Panel {
+        id = "multiChooseRow",
         position = "absolute",
         left = 14,
         right = 14,
-        bottom = 76,
-        padding = 9,
-        gap = 5,
+        bottom = 82,
+        height = 54,
+        flexDirection = "row",
+        gap = 8,
         pointerEvents = "auto",
-        children = {
-            UI.Panel { width = "100%", flexDirection = "row", gap = 5, children = styleRow },
-            UI.Panel { width = "100%", flexDirection = "row", gap = 5, children = chips },
-            UI.Panel { width = "100%", flexDirection = "row", gap = 5, children = accRow },
-        },
+        children = { trigStyle, trigMetal, trigAcc },
     }
     startBtn = Kit.Btn {
         text = "开始排石",
@@ -454,7 +516,7 @@ function M.Build()
                 local est = MultiData.JudgeTennis(ev, 0.9, S.metal, S.style, S.accessory).value
                 local pw, ph = 168, 44
                 local px, py = w - pw - 14, 128
-                Draw.RoundRect(vg, px, py, pw, ph, 8, Theme.Nvg(C.panel, 225), Theme.Nvg(C.line2, 160), 1)
+                Draw.NineSlice(vg, "Textures/UI/card_jade_item.png", px, py, pw, ph, { dstX = 10, dstY = 10, srcX = 24, srcY = 24 }, 0.96)
                 Draw.TextFit(vg, px + 10, py + 14, "配色 · " .. ev.word, pw - 20, 12, C.gold, "l", "m", "serif", "bold")
                 Draw.TextFit(vg, px + 10, py + 32, "估价约 " .. Kit.FmtMoney(est, "金"), pw - 20, 11.5, C.text2, "l", "m")
             end
@@ -526,17 +588,25 @@ function M.Enter(data)
     })
     local bracelet = root:CreateChild("Bracelet")
     bracelet.scale = Vector3(Config.MM, Config.MM, Config.MM)
+    local initStyle = data.qaStyle or data.style or "tennis"
+    local needIng = (MultiData.StyleDef(initStyle).ingots or 1)
+    local initMetal = data.metal or Store.BestOwnedMetal(needIng) or Store.FirstOwnedMetal() or "gold"
     S = {
         root = root,
         bench = bench,
         bracelet = bracelet,
-        style = data.qaStyle or data.style or "tennis",
-        metal = data.metal or "gold",
+        style = initStyle,
+        metal = initMetal,
         accessory = data.qaAcc or data.accessory,
+        returnStage = data.returnStage,
+        returnTab = data.returnTab,
         phase = "choose",
         time = 0,
         sparks = Fx.Puffs.new(root, { max = 40, size = 0.07, color = { 1.0, 0.88, 0.56 }, additive = true, opacity = 1.0, drag = 1.6 }),
     }
+    if topbar and topbar.backBtn then
+        topbar.backBtn:SetText(S.returnStage == "crafthub" and "精工台" or "工坊")
+    end
     if tray.sel == nil then tray.sel = "diamond" end
     rebuildPave()
     setPhase("choose")
@@ -556,6 +626,7 @@ function M.Update(dt)
 end
 
 function M.Exit()
+    OwnedPicker.Close()
     Task.Cancel("multiset")
     Audio.Loop("rub", 0)
     if S then
@@ -564,6 +635,17 @@ function M.Exit()
         if S.root then S.root:Remove() end
     end
     S = nil
+end
+
+function M._GetQa()
+    return {
+        S = S,
+        chooseRow = chooseRow,
+        startBtn = startBtn,
+        trigStyle = trigStyle,
+        trigMetal = trigMetal,
+        trigAcc = trigAcc,
+    }
 end
 
 return M

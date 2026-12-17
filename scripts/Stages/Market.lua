@@ -1302,13 +1302,7 @@ function M.Build()
                     openPiecePicker(cands, finishDeliver, ord)
                 else
                     activeOrdersMask:SetVisible(false)
-                    if ord.kind == "metal" then
-                        App.Goto("forge", { tab = "craft" })
-                    elseif ord.kind == "multi" then
-                        App.Goto("multiset", {})
-                    else
-                        App.Goto("workshop", {})
-                    end
+                    App.Goto("crafthub", { focusOrder = ord, returnStage = "market", returnData = { tab = 1 } })
                 end
             end,
         }

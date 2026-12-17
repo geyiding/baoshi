@@ -199,7 +199,7 @@ D.fish = {
     end,
 }
 
--- 节节高：两竿竹子带竹节，梢头三片竹叶；俏色讲究「竹竿满绿」
+-- 节节高：双竹实心并立（底节承托 + 并竿相依凹槽 + 错落双棱竹节 + 斜叶搭桥）
 D.bamboo = {
     name = "节节高",
     short = "竹",
@@ -207,35 +207,43 @@ D.bamboo = {
     tip = "竹竿要绿",
     pair = "满绿竹",
     Eval = function(x, z)
-        local sa = sdCapsule(x, z, -0.16, -0.80, -0.10, 0.74, 0.15)
-        local sb = sdCapsule(x, z, 0.19, -0.74, 0.22, 0.46, 0.12)
-        local stalks = smin(sa, sb, 0.05)
-        local l1 = sdLeaf(x, z, 0.36, 0.64, 0.25, 0.085, -62, 0.02)
-        local l2 = sdLeaf(x, z, 0.44, 0.40, 0.23, 0.08, -98, 0.02)
-        local l3 = sdLeaf(x, z, 0.04, 0.78, 0.20, 0.07, -38, 0.0)
-        local leaves = min(l1, min(l2, l3))
-        local d = smin(stalks, leaves, 0.05)
-        -- 竹竿：圆柱截面 + 竹节凹槽与节环
-        local function stalkT(px, pz, ax, az, bx, bz, r, sd)
+        local sa = sdCapsule(x, z, -0.10, -0.74, -0.07, 0.72, 0.155)
+        local sb = sdCapsule(x, z,  0.14, -0.70,  0.16, 0.44, 0.125)
+        local base = sdEllipse(x, z, 0.02, -0.74, 0.24, 0.10, 0)
+        local stalks = smin(smin(sa, sb, 0.03), base, 0.06)
+        local lMid = sdLeaf(x, z, 0.06, 0.18, 0.22, 0.075, -54, 0.02)
+        local l1 = sdLeaf(x, z, 0.29, 0.58, 0.23, 0.082, -48, 0.02)
+        local l2 = sdLeaf(x, z, 0.35, 0.34, 0.21, 0.075, -82, 0.02)
+        local l3 = sdLeaf(x, z, -0.22, 0.58, 0.20, 0.072, 46, -0.02)
+        local leaves = min(min(l1, l2), min(l3, lMid))
+        local d = smin(stalks, leaves, 0.045)
+        -- 竹竿：圆柱截面 + 经典双棱竹节（节中凹 + 节侧微凸）
+        local function stalkT(px, pz, ax, az, bx, bz, r, sd, phase)
             local t = (pz - az) / (bz - az)
             local cx = ax + (bx - ax) * max(0, min(1, t))
             local k = abs(px - cx) / r
-            local h = 0.04 + 0.11 * (k < 1 and sqrt(1.0 - k * k) or 0.0)
-            local nodes = (pz + 0.80) / 0.31
-            local nf = nodes - floor(nodes)
-            h = h - groove(nf - 0.5, 0.08, 0.035) * smoothstep(0.0, -0.03, sd)
+            local h = 0.045 + 0.105 * (k < 1 and sqrt(1.0 - k * k) or 0.0)
+            local nodes = (pz + 0.76 + (phase or 0)) / 0.31
+            local nf = nodes - floor(nodes) - 0.5
+            local m = smoothstep(0.0, -0.03, sd)
+            h = h + (groove(nf - 0.095, 0.065, 0.018) + groove(nf + 0.095, 0.065, 0.018)) * m - groove(nf, 0.065, 0.036) * m
             return h
         end
+        local Ta = stalkT(x, z, -0.10, -0.74, -0.07, 0.72, 0.155, sa, 0.0)
+        local Tb = stalkT(x, z,  0.14, -0.70,  0.16, 0.44, 0.125, sb, 0.11)
+        local Tstalk = (sa < sb) and Ta or Tb
+        Tstalk = Tstalk - groove(abs(sa - sb), 0.055, 0.062) * smoothstep(0.04, -0.02, max(sa, sb) - 0.02)
         local T, region
-        if leaves < 0.0 and leaves < stalks then
-            T = 0.12 - groove(0.0, 1, 0) + 0.03 * pillow(leaves, 0.04)
-            region = 0
+        if lMid < 0.0 then
+            local lu = frame(x, z, 0.06, 0.18, -54)
+            local Tm = 0.13 + 0.03 * pillow(lMid, 0.04) - groove(lu, 0.018, 0.018)
+            T = max(Tstalk + 0.018, Tm)
+            region = 1
+        elseif leaves < 0.0 and leaves < stalks then
+            T = 0.11 + 0.035 * pillow(leaves, 0.045)
+            region = 1
         else
-            if sa < sb then
-                T = stalkT(x, z, -0.16, -0.80, -0.10, 0.74, 0.15, sa)
-            else
-                T = stalkT(x, z, 0.19, -0.74, 0.22, 0.46, 0.12, sb)
-            end
+            T = Tstalk
             region = (stalks < 0.0) and 1 or 0
         end
         return d, T, region
@@ -469,6 +477,63 @@ function M.InkLoops(id)
     end
     inkCache[id] = all
     return all
+end
+
+--- 连通性审计：在料坯内统计四邻域连通块数量，确保无悬空断离碎块
+function M.CountComponents(id, place, nx, nz)
+    place = place or M.DefaultPlace()
+    nx = nx or 60
+    nz = nz or 80
+    local gx, gz = M.HX + 0.05, M.HZ + 0.05
+    local vw = nx + 1
+    local slabR = 0.12
+    local inside = {}
+    for j = 0, nz do
+        local z = -gz + j / nz * (2.0 * gz)
+        for i = 0, nx do
+            local x = -gx + i / nx * (2.0 * gx)
+            local qx, qz = abs(x) - M.HX + slabR, abs(z) - M.HZ + slabR
+            local mx, mz = max(qx, 0.0), max(qz, 0.0)
+            local slab = sqrt(mx * mx + mz * mz) + min(max(qx, qz), 0.0) - slabR
+            local d = M.EvalAt(id, place, x, z)
+            inside[j * vw + i + 1] = (max(d, slab) < 0.0)
+        end
+    end
+    local vis = {}
+    local sizes = {}
+    for k = 1, vw * (nz + 1) do
+        if inside[k] and not vis[k] then
+            vis[k] = true
+            local q = { k }
+            local head, tail = 1, 1
+            while head <= tail do
+                local cur = q[head]
+                head = head + 1
+                local idx0 = cur - 1
+                local i = idx0 % vw
+                local j = floor(idx0 / vw)
+                if i > 0 then
+                    local nb = cur - 1
+                    if inside[nb] and not vis[nb] then vis[nb] = true; tail = tail + 1; q[tail] = nb end
+                end
+                if i < nx then
+                    local nb = cur + 1
+                    if inside[nb] and not vis[nb] then vis[nb] = true; tail = tail + 1; q[tail] = nb end
+                end
+                if j > 0 then
+                    local nb = cur - vw
+                    if inside[nb] and not vis[nb] then vis[nb] = true; tail = tail + 1; q[tail] = nb end
+                end
+                if j < nz then
+                    local nb = cur + vw
+                    if inside[nb] and not vis[nb] then vis[nb] = true; tail = tail + 1; q[tail] = nb end
+                end
+            end
+            sizes[#sizes + 1] = tail
+        end
+    end
+    table.sort(sizes, function(a, b) return a > b end)
+    return #sizes, sizes
 end
 
 --- 成品命名

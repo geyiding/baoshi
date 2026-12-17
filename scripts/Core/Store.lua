@@ -86,6 +86,8 @@ local function freshState()
         tripsToday = 0,
         haul = {},
         warehouse = {},
+        jadeSlabs = {},
+        looseGems = {},
         pieces = {},
         upgrades = {},
         mastery = { round = 0, oval = 0, emerald = 0, princess = 0, cabochon = 0, jade = 0 },
@@ -201,6 +203,92 @@ local function reappraiseSavedPiece(p, st)
         local ratio = math.max(1.0, math.min(50.0, newVal / oldVal))
         p.costPaid = Config.RoundPrice((tonumber(p.costPaid) or 0) * ratio)
     end
+end
+
+local function roundN(v, scale)
+    scale = scale or 10000
+    return math.floor((tonumber(v) or 0) * scale + 0.5) / scale
+end
+
+local function cloneRoughForStore(r)
+    if type(r) ~= "table" then return nil end
+    local copy = {}
+    for k, v in pairs(r) do
+        if k ~= "gx" and k ~= "gy" and k ~= "rot" and k ~= "stack" then
+            copy[k] = v
+        end
+    end
+    if copy.kind == "jade" and (not copy.stone or not JadeData.STONES[copy.stone]) then
+        copy.stone = "jade"
+    end
+    return copy
+end
+
+local function sanitizeJadeSlab(s)
+    if type(s) ~= "table" or type(s.rough) ~= "table" or type(s.cut) ~= "table" then return nil end
+    local usedB = (s.usedB == true)
+    local usedA = (s.usedA == true)
+    if usedB and usedA then return nil end
+    local nRaw = s.cut.n
+    if type(nRaw) ~= "table" then return nil end
+    local nx = tonumber(nRaw.x or nRaw[1])
+    local ny = tonumber(nRaw.y or nRaw[2])
+    local nz = tonumber(nRaw.z or nRaw[3])
+    if not nx or not ny or not nz then return nil end
+    local dVal = tonumber(s.cut.d) or 0
+    local rough = cloneRoughForStore(s.rough)
+    if not rough then return nil end
+    return {
+        id = (type(s.id) == "string" and s.id ~= "") and s.id or M.NewId(),
+        rough = rough,
+        cut = { n = { roundN(nx, 100000), roundN(ny, 100000), roundN(nz, 100000) }, d = roundN(dVal, 100000) },
+        bestVal = math.max(0, math.floor(tonumber(s.bestVal) or 0)),
+        usedB = usedB,
+        usedA = usedA,
+        day = math.max(1, math.floor(tonumber(s.day) or 1)),
+    }
+end
+
+local function sanitizeLooseGem(g)
+    if type(g) ~= "table" or type(g.rough) ~= "table" or type(g.planes) ~= "table" or #g.planes == 0 then
+        return nil
+    end
+    local planes = {}
+    for _, pl in ipairs(g.planes) do
+        local nRaw = pl and pl.n
+        if type(nRaw) == "table" then
+            local nx = tonumber(nRaw.x or nRaw[1])
+            local ny = tonumber(nRaw.y or nRaw[2])
+            local nz = tonumber(nRaw.z or nRaw[3])
+            if nx and ny and nz then
+                planes[#planes + 1] = {
+                    n = { roundN(nx, 10000), roundN(ny, 10000), roundN(nz, 10000) },
+                    d = roundN(pl.d or 0, 10000),
+                    tier = pl.tier,
+                }
+            end
+        end
+    end
+    if #planes == 0 then return nil end
+    local rough = cloneRoughForStore(g.rough)
+    if not rough then return nil end
+    return {
+        id = (type(g.id) == "string" and g.id ~= "") and g.id or M.NewId(),
+        rough = rough,
+        cutId = type(g.cutId) == "string" and g.cutId or "round",
+        carat = roundN(g.carat or 1.0, 10000),
+        mmPerUnit = roundN(g.mmPerUnit or 1.0, 10000),
+        tierErr = type(g.tierErr) == "table" and g.tierErr or { crown = 0.02, pav = 0.02 },
+        vol = roundN(g.vol or 1.0, 10000),
+        planes = planes,
+        polish = math.max(0.5, math.min(1.0, roundN(g.polish or 0.96, 10000))),
+        crackInside = g.crackInside == true,
+        crackSevere = g.crackSevere == true,
+        crackLocal = type(g.crackLocal) == "table" and g.crackLocal or nil,
+        craftFlaw = g.craftFlaw == true,
+        meleeGiven = true,
+        day = math.max(1, math.floor(tonumber(g.day) or 1)),
+    }
 end
 
 local function sanitizeRawOre(r, idx)
@@ -345,6 +433,22 @@ local function normalizeState(d)
     for _, r in ipairs(st.warehouse) do
         if type(r) == "table" and r.kind == "jade" then
             if not r.stone or not JadeData.STONES[r.stone] then r.stone = "jade" end
+        end
+    end
+    st.jadeSlabs = {}
+    if type(d.jadeSlabs) == "table" then
+        for _, s in ipairs(d.jadeSlabs) do
+            if #st.jadeSlabs >= (M.JADE_SLAB_CAP or 30) then break end
+            local clean = sanitizeJadeSlab(s)
+            if clean then st.jadeSlabs[#st.jadeSlabs + 1] = clean end
+        end
+    end
+    st.looseGems = {}
+    if type(d.looseGems) == "table" then
+        for _, g in ipairs(d.looseGems) do
+            if #st.looseGems >= (M.LOOSE_GEM_CAP or 30) then break end
+            local clean = sanitizeLooseGem(g)
+            if clean then st.looseGems[#st.looseGems + 1] = clean end
         end
     end
     st.redeemedCodes = type(d.redeemedCodes) == "table" and d.redeemedCodes or {}
@@ -595,6 +699,8 @@ local function packCloudData()
         mastery = st.mastery,
         haul = st.haul,
         warehouse = st.warehouse,
+        jadeSlabs = st.jadeSlabs,
+        looseGems = st.looseGems,
         orders = st.orders,
         ordersDay = st.ordersDay,
         ledger = st.ledger,
@@ -766,6 +872,8 @@ function M.FetchCloud(cb)
                             mastery = cProg and cProg.mastery,
                             haul = cProg and cProg.haul,
                             warehouse = cProg and cProg.warehouse,
+                            jadeSlabs = cProg and cProg.jadeSlabs,
+                            looseGems = cProg and cProg.looseGems,
                             orders = cProg and cProg.orders,
                             ordersDay = cProg and cProg.ordersDay,
                             ledger = cProg and cProg.ledger,
@@ -1026,6 +1134,31 @@ function M.ConsumeIngot(kind, count)
     return true
 end
 
+function M.TotalIngots()
+    local tot = 0
+    for _, k in ipairs(MetalData.INGOT_ORDER) do
+        tot = tot + M.IngotCount(k)
+    end
+    return tot
+end
+
+function M.FirstOwnedMetal(prefer)
+    if prefer and M.IngotCount(prefer) >= 1 then return prefer end
+    for _, k in ipairs({ "gold", "silver", "rose", "platinum" }) do
+        if M.IngotCount(k) >= 1 then return k end
+    end
+    return nil
+end
+
+function M.BestOwnedMetal(need, prefer)
+    need = math.max(1, math.floor(tonumber(need) or 1))
+    if prefer and M.IngotCount(prefer) >= need then return prefer end
+    for _, k in ipairs({ "gold", "silver", "rose", "platinum" }) do
+        if M.IngotCount(k) >= need then return k end
+    end
+    return nil
+end
+
 function M.HasMold(moldId)
     if moldId == "band_mold" then return true end
     local molds = M.state and M.state.molds
@@ -1086,6 +1219,163 @@ function M.DepositHaulToWarehouse()
     M.state.haul = overflow
     if movedStones > 0 or movedOres > 0 then M.MarkDirty() end
     return movedStones, #overflow, movedOres
+end
+
+M.JADE_SLAB_CAP = 30
+M.LOOSE_GEM_CAP = 30
+
+function M.AddJadeSlab(rough, cut, bestVal, opts)
+    if not M.state or type(rough) ~= "table" or type(cut) ~= "table" then
+        return nil, "无效切料"
+    end
+    M.state.jadeSlabs = M.state.jadeSlabs or {}
+    if #M.state.jadeSlabs >= M.JADE_SLAB_CAP then
+        return nil, "切料库已满"
+    end
+    opts = opts or {}
+    local clean = sanitizeJadeSlab({
+        id = opts.id or M.NewId(),
+        rough = rough,
+        cut = cut,
+        bestVal = bestVal,
+        usedB = opts.usedB == true,
+        usedA = opts.usedA == true,
+        day = M.state.day or 1,
+    })
+    if not clean then
+        return nil, "切面数据无效"
+    end
+    table.insert(M.state.jadeSlabs, 1, clean)
+    M.MarkDirty()
+    return clean
+end
+
+function M.FindJadeSlab(id)
+    if not id or not M.state then return nil end
+    for _, s in ipairs(M.state.jadeSlabs or {}) do
+        if s.id == id then return s end
+    end
+    return nil
+end
+
+function M.RemoveJadeSlab(id)
+    if not id or not M.state or type(M.state.jadeSlabs) ~= "table" then return nil end
+    local list = M.state.jadeSlabs
+    for i = 1, #list do
+        if list[i].id == id then
+            local rem = table.remove(list, i)
+            M.MarkDirty()
+            return rem
+        end
+    end
+    return nil
+end
+
+function M.MarkJadeSlabHalves(id, usedB, usedA)
+    local slab = M.FindJadeSlab(id)
+    if not slab then return false end
+    if usedB ~= nil then slab.usedB = (usedB == true) end
+    if usedA ~= nil then slab.usedA = (usedA == true) end
+    if slab.usedB and slab.usedA then
+        M.RemoveJadeSlab(id)
+        return false
+    end
+    M.MarkDirty()
+    return true
+end
+
+function M.JadeSlabSupportsProduct(slab, prodKind)
+    if type(slab) ~= "table" or (slab.usedB and slab.usedA) or type(slab.rough) ~= "table" then
+        return false
+    end
+    local stone = slab.rough.stone or "jade"
+    for _, k in ipairs(JadeData.PlanProductsForStone(stone)) do
+        if k == prodKind then return true end
+    end
+    return false
+end
+
+function M.AddLooseGem(sess)
+    if not M.state or type(sess) ~= "table" or type(sess.rough) ~= "table" or type(sess.facet) ~= "table" then
+        return nil, 0, "无效裸石"
+    end
+    M.state.looseGems = M.state.looseGems or {}
+    if #M.state.looseGems >= M.LOOSE_GEM_CAP then
+        return nil, 0, "裸石库已满"
+    end
+    local meleeAdded = 0
+    if not sess.meleeGiven then
+        sess.meleeGiven = true
+        meleeAdded = MultiData.Byproduct(sess.facet.carat)
+        if meleeAdded > 0 then
+            MultiData.Add(M.state, sess.rough.species, meleeAdded)
+        end
+    end
+    local clean = sanitizeLooseGem({
+        id = M.NewId(),
+        rough = sess.rough,
+        cutId = sess.cutId or "round",
+        carat = sess.facet.carat,
+        mmPerUnit = sess.facet.mmPerUnit,
+        tierErr = sess.facet.tierErr,
+        vol = sess.facet.vol,
+        planes = sess.facet.planes,
+        polish = sess.polish or 0.96,
+        crackInside = sess.crackInside,
+        crackSevere = sess.crackSevere,
+        crackLocal = sess.crackLocal,
+        craftFlaw = sess.craftFlaw,
+        meleeGiven = true,
+        day = M.state.day or 1,
+    })
+    if not clean then
+        return nil, 0, "裸石切面无效"
+    end
+    table.insert(M.state.looseGems, 1, clean)
+    M.MarkDirty()
+    return clean, meleeAdded
+end
+
+function M.FindLooseGem(id)
+    if not id or not M.state then return nil end
+    for _, g in ipairs(M.state.looseGems or {}) do
+        if g.id == id then return g end
+    end
+    return nil
+end
+
+function M.RemoveLooseGem(id)
+    if not id or not M.state or type(M.state.looseGems) ~= "table" then return nil end
+    local list = M.state.looseGems
+    for i = 1, #list do
+        if list[i].id == id then
+            local rem = table.remove(list, i)
+            M.MarkDirty()
+            return rem
+        end
+    end
+    return nil
+end
+
+function M.BuildSessionFromLooseGem(lg)
+    if type(lg) ~= "table" or type(lg.rough) ~= "table" then return nil end
+    return {
+        rough = cloneRoughForStore(lg.rough),
+        cutId = lg.cutId or "round",
+        facet = {
+            planes = lg.planes or {},
+            tierErr = lg.tierErr or { crown = 0.02, pav = 0.02 },
+            vol = lg.vol or 1.0,
+            mmPerUnit = lg.mmPerUnit or 1.0,
+            carat = lg.carat or 1.0,
+        },
+        polish = lg.polish or 0.96,
+        crackInside = lg.crackInside == true,
+        crackSevere = lg.crackSevere == true,
+        crackLocal = lg.crackLocal,
+        craftFlaw = lg.craftFlaw == true,
+        meleeGiven = true,
+    }
 end
 
 function M.AddWarehouseRough(r)

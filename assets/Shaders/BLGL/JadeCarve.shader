@@ -4,7 +4,7 @@ render_mode shading_model_unlit, cull_back;
 
 uniform sampler2D env_atlas : filter_linear, repeat_enable;
 uniform sampler2D pol_map : filter_linear, repeat_enable;
-// carve_map: R = 外形距离（(d*2)+0.5），G = 当前顶面高度，B = 目标高度（均按 (y+HY)/(2HY) 编码）
+// carve_map: R = 当前外形距离（(d*2)+0.5），G = 当前顶面高度，B = 目标高度，A = 目标外形距离（交互雕刻参考线）
 uniform sampler2D carve_map : filter_linear, repeat_enable;
 
 uniform vec3 u_cam_obj = vec3(0.0, 0.0, -4.0);
@@ -34,7 +34,7 @@ uniform vec4 u_flaw = vec4(0.0, 0.0, 0.0, 0.0);
 uniform vec3 u_flaw_col = vec3(0.09, 0.11, 0.08);
 // u_carve: HX, HZ, mapW, mapH
 uniform vec4 u_carve = vec4(0.7, 0.95, 57.0, 77.0);
-// u_carve2: HY, rimR, heat, unused
+// u_carve2: HY, rimR, hintPulse, guideMode
 uniform vec4 u_carve2 = vec4(0.18, 0.11, 0.0, 0.0);
 
 varying vec3 v_pos;
@@ -376,22 +376,37 @@ void fragment() {
     }
     col *= u_params.z;
 
-    // 余量热力：红=还厚、黄=将到、绿=到位、蓝=雕过
-    float heat = u_carve2.z;
-    if (heat > 0.001) {
+    // 交互雕刻视觉引导（仅 u_carve2.w > 0.5 时生效；构思/抛光/成品展示完全不受影响）
+    float guideMode = u_carve2.w;
+    if (guideMode > 0.5) {
         vec4 c0 = cmap(v_pos.xz);
         float hy = u_carve2.x;
         float rem = (c0.g - c0.b) * 2.0 * hy;
-        vec3 hc = vec3(0.2, 0.86, 0.42);
-        if (rem > 0.035) {
-            hc = mix(vec3(1.0, 0.72, 0.18), vec3(0.95, 0.22, 0.12), smoothstep(0.035, 0.12, rem));
-        } else if (rem > 0.007) {
-            hc = mix(vec3(0.2, 0.86, 0.42), vec3(1.0, 0.72, 0.18), smoothstep(0.007, 0.035, rem));
-        } else if (rem < -0.008) {
-            hc = vec3(0.22, 0.48, 1.0);
+        float td = (c0.a - 0.5) * 0.5;
+        float outerMask = smoothstep(-0.004, 0.014, td);
+        float grain = jn(v_pos * 46.0 + vec3(3.1, 7.4, -2.2), 91u) * 0.5 + 0.5;
+        float onTop = smoothstep(0.28, 0.65, N.y);
+        // 1. 干哑石壳与未雕白霜（按 HDR 环境漫射 Ld 对齐曝光）
+        vec3 crustBase = Ld * mix(u_body * 0.78, vec3(0.68, 0.65, 0.59), 0.52) * (0.90 + 0.16 * grain) * u_params.z;
+        float frost = smoothstep(0.010, 0.068, rem) * (1.0 - outerMask) * onTop;
+        col = mix(col, crustBase * 1.06, frost * 0.60);
+        col = mix(col, crustBase * mix(0.76, 0.90, onTop), outerMask * 0.76);
+        // 2. 已雕到位的浮雕显露淡湿润玉光（对比干哑毛壳）
+        float carvedDone = (1.0 - smoothstep(0.008, 0.028, rem)) * (1.0 - outerMask) * onTop;
+        vec3 wetSpec = env(reflect(V, N), 2.2) * (0.16 + 0.30 * F) * u_params.z;
+        col += wetSpec * carvedDone * 0.45;
+        // 3. 紧贴 3D 玉面的柔和金线底稿（雕净后自然淡去）
+        float onLine = (1.0 - smoothstep(0.0035, 0.011, abs(td))) * onTop;
+        float lineVis = max(outerMask, smoothstep(0.006, 0.024, rem));
+        vec3 lineCol = vec3(0.92, 0.76, 0.44) * max(vec3(0.55), Ld * 0.72) * u_params.z;
+        col = mix(col, lineCol, onLine * (0.24 + 0.58 * lineVis));
+        // 4. 进度 >= 85% 时对极少剩余毛刺叠轻柔金光脉冲，避免找茬
+        float hintPulse = u_carve2.z;
+        if (hintPulse > 0.001) {
+            float needMask = max(outerMask * onTop, smoothstep(0.016, 0.050, rem) * (1.0 - outerMask) * onTop);
+            vec3 glowCol = vec3(1.0, 0.86, 0.50) * max(vec3(0.65), Ld * 0.85) * u_params.z;
+            col = mix(col, glowCol, needMask * hintPulse * 0.36);
         }
-        float onTop = smoothstep(0.35, 0.7, N.y);
-        col = mix(col, hc * u_params.z * 0.9, heat * 0.55 * onTop);
     }
 
     if (u_params2.z > 0.5) {

@@ -28,7 +28,7 @@ local CUT_MASTERY_LIST = {
 ---@type table|nil
 local S = nil
 ---@type table|nil
-local page, stallMask, upgradeMask, openBtn, vaultBtn
+local page, stallMask, upgradeMask, openBtn, craftBtn, craftDot, vaultBtn
 local stallCards = {}
 local masteryChips = {}
 local upgCards = {}
@@ -38,10 +38,14 @@ local function refreshOpenBtn()
     local n = #(Store.state.warehouse or {})
     local vn = Store.VaultCount()
     if openBtn then
-        openBtn:SetText(n > 0 and string.format("原石%d", n) or "原石")
+        openBtn:SetText(n > 0 and string.format("下料%d", n) or "下料")
     end
     if vaultBtn then
         vaultBtn:SetText(vn > 0 and string.format("库存%d", vn) or "库存")
+    end
+    if craftDot then
+        local hasSemi = #(Store.state.jadeSlabs or {}) > 0 or #(Store.state.looseGems or {}) > 0 or Store.VaultCount("craftable") > 0
+        craftDot:SetVisible(hasSemi)
     end
 end
 
@@ -171,14 +175,33 @@ function M.Build()
     }
 
     openBtn = Kit.Btn {
-        text = "原石",
+        text = "下料",
         variant = "gold",
         flexGrow = 1,
         flexBasis = 0,
         height = 46,
-        fontSize = 11.5,
+        fontSize = 12,
         paddingHorizontal = 2,
         onClick = openWarehouseBench,
+    }
+    craftDot = UI.Panel {
+        width = 8, height = 8, borderRadius = 4,
+        backgroundColor = C.jade,
+        position = "absolute", right = 4, top = 4,
+        visible = false, pointerEvents = "none",
+    }
+    craftBtn = Kit.Btn {
+        text = "精加工",
+        variant = "primary",
+        width = "100%",
+        height = 46,
+        fontSize = 12,
+        paddingHorizontal = 2,
+        onClick = function() App.Goto("crafthub", {}) end,
+    }
+    local craftWrap = UI.Panel {
+        flexGrow = 1, flexBasis = 0, position = "relative", overflow = "visible",
+        children = { craftBtn, craftDot },
     }
     vaultBtn = Kit.Btn {
         text = "库存",
@@ -186,33 +209,12 @@ function M.Build()
         flexGrow = 1,
         flexBasis = 0,
         height = 46,
-        fontSize = 11.5,
+        fontSize = 12,
         paddingHorizontal = 2,
         onClick = function()
             local hasCraft = Store.VaultCount("craftable") > 0
             App.Goto("cabinet", { tab = 2, filter = hasCraft and "craftable" or "all", fromWorkshop = true })
         end,
-    }
-    local forgeBtn = Kit.Btn {
-        text = "打金",
-        variant = "primary",
-        flexGrow = 1,
-        flexBasis = 0,
-        height = 46,
-        fontSize = 11.5,
-        paddingHorizontal = 2,
-        onClick = function() App.Goto("forge", {}) end,
-    }
-    -- 微镶台：配石做网球手链（光环镶在起版镶嵌里选）
-    local multiBtn = Kit.Btn {
-        text = "微镶",
-        variant = "secondary",
-        flexGrow = 1,
-        flexBasis = 0,
-        height = 46,
-        fontSize = 11.5,
-        paddingHorizontal = 2,
-        onClick = function() App.Goto("multiset", {}) end,
     }
     local mineBtn = Kit.Btn {
         text = "下矿",
@@ -220,7 +222,7 @@ function M.Build()
         flexGrow = 1,
         flexBasis = 0,
         height = 46,
-        fontSize = 11.5,
+        fontSize = 12,
         paddingHorizontal = 2,
         onClick = function() App.Goto("mine", {}) end,
     }
@@ -425,7 +427,7 @@ function M.Build()
                 x = px3, y = py3, w = pw, h = ph,
                 tx = tx3, ty = ty3,
                 bx = px3 + pw * 0.5, by = ty3 + 22,
-                title = "原石仓库",
+                title = "原石下料",
                 sub = openSub,
                 showDot = haulN > 0,
                 dotColor = C.jade,
@@ -474,8 +476,8 @@ function M.Build()
             topbar,
             UI.Panel {
                 position = "absolute", left = 14, right = 14, bottom = 16,
-                flexDirection = "row", gap = 5, pointerEvents = "box-none",
-                children = { openBtn, vaultBtn, forgeBtn, multiBtn, mineBtn },
+                flexDirection = "row", gap = 6, pointerEvents = "box-none",
+                children = { openBtn, craftWrap, vaultBtn, mineBtn },
             },
             stallMask,
             upgradeMask,
@@ -512,6 +514,14 @@ function M.Exit()
     if stallMask then stallMask:SetVisible(false) end
     if upgradeMask then upgradeMask:SetVisible(false) end
     S = nil
+end
+
+function M._GetQa()
+    return {
+        openBtn = openBtn,
+        craftBtn = craftBtn,
+        vaultBtn = vaultBtn,
+    }
 end
 
 return M

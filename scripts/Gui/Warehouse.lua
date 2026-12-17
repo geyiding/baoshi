@@ -36,7 +36,15 @@ local function visibleEntries()
     local out = {}
     for i, it in ipairs(raw) do
         if type(it) == "table" then
-            if not state.filterKind or (it.kind == state.filterKind and not it.preStripped) then
+            local keep = false
+            if not state.filterKind then
+                keep = true
+            elseif state.filterKind == "gem" then
+                keep = (it.kind ~= "jade" and it.kind ~= "ore")
+            else
+                keep = (it.kind == state.filterKind and not it.preStripped)
+            end
+            if keep then
                 out[#out + 1] = { realIdx = i, item = it }
             end
         end

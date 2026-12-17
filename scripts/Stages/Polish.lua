@@ -3,6 +3,7 @@ local UI = require("urhox-libs/UI")
 local Theme = require("Gui/Theme")
 local Draw = require("Gui/Draw")
 local Kit = require("Gui/Kit")
+local Store = require("Core/Store")
 local Audio = require("Core/Audio")
 local Task = require("Core/Task")
 local Gfx = require("Core/Gfx")
@@ -24,7 +25,7 @@ local GS = 0.85
 ---@type table|nil
 local S = nil
 ---@type table|nil
-local page, doneBtn
+local page, doneBtn, saveBtn
 
 local function calcProgress()
     local sum, cnt = 0, 0
@@ -35,6 +36,37 @@ local function calcProgress()
     return cnt > 0 and (sum / cnt) or 0
 end
 
+local function syncPolishToSess()
+    S.sess.polish = calcProgress()
+    local pArr = {}
+    for i, v in ipairs(S.gem.polish) do pArr[i] = v end
+    S.sess.polishArr = pArr
+end
+
+local function saveLooseGem()
+    if not S or S.done then return end
+    S.done = true
+    S.downP = nil
+    S.mode = nil
+    S.speed = 0
+    doneBtn:SetDisabled(true)
+    if saveBtn then saveBtn:SetDisabled(true) end
+    Audio.Loop("rub", 0)
+    syncPolishToSess()
+    local entry, mel, err = Store.AddLooseGem(S.sess)
+    if not entry then
+        S.done = false
+        doneBtn:SetDisabled(false)
+        if saveBtn then saveBtn:SetDisabled(false) end
+        Kit.ShowToast(err or "裸石库已满", true)
+        return
+    end
+    Store.Flush()
+    Audio.Play("sparkle")
+    Kit.ShowToast(mel > 0 and string.format("已存裸石 · 赠%d粒配石", mel) or "已暂存裸石，可去精工台镶嵌")
+    App.Goto("workshop", {})
+end
+
 local function finishPolish()
     if not S or S.done then return end
     S.done = true
@@ -42,17 +74,15 @@ local function finishPolish()
     S.mode = nil
     S.speed = 0
     doneBtn:SetDisabled(true)
+    if saveBtn then saveBtn:SetDisabled(true) end
     Audio.Loop("rub", 0)
-    S.sess.polish = calcProgress()
-    local pArr = {}
-    for i, v in ipairs(S.gem.polish) do pArr[i] = v end
-    S.sess.polishArr = pArr
+    syncPolishToSess()
     Audio.Play("sparkle")
     S.hintMain = "镜面生辉"
     Task.Run("polish", function()
-        Task.Sleep(0.65)
+        Task.Sleep(0.45)
         if not S then return end
-        App.Goto("setting", {})
+        App.Goto("setting", { fromPolish = true })
     end)
 end
 
@@ -60,8 +90,21 @@ local function refreshProgress()
     local p = calcProgress()
     S.progress = p
     doneBtn:SetDisabled(p < 0.55)
-    if p >= 0.985 and not S.done then
-        finishPolish()
+    if saveBtn then saveBtn:SetDisabled(p < 0.55) end
+    if p >= 0.985 and not S.fullPolish then
+        S.fullPolish = true
+        for _, idx in ipairs(S.live) do
+            S.gem.polish[idx] = 1.0
+        end
+        S.gem:UploadPlanes()
+        S.downP = nil
+        S.mode = nil
+        S.speed = 0
+        Audio.Loop("rub", 0)
+        Audio.Play("sparkle")
+        S.progress = 1.0
+        S.hintMain = "镜面生辉 · 可暂存裸石或去镶嵌"
+        Kit.ShowToast("抛光完成，可存裸石或直接镶嵌")
     end
     return p
 end
@@ -105,13 +148,33 @@ end
 function M.Build()
     local topbar = Kit.Topbar {
         backText = "工坊",
-        onBack = function() App.Goto("workshop", {}) end,
+        onBack = function()
+            if S and not S.done and calcProgress() >= 0.55 then
+                syncPolishToSess()
+                local entry = Store.AddLooseGem(S.sess)
+                if entry then
+                    Store.Flush()
+                    Kit.ShowToast("抛光裸石已自动暂存")
+                end
+            end
+            App.Goto("workshop", {})
+        end,
+    }
+
+    saveBtn = Kit.Btn {
+        text = "暂存裸石",
+        variant = "gold",
+        flexGrow = 0.9,
+        flexBasis = 0,
+        disabled = true,
+        onClick = saveLooseGem,
     }
 
     doneBtn = Kit.Btn {
         text = "去镶嵌",
         variant = "primary",
-        flexGrow = 1,
+        flexGrow = 1.1,
+        flexBasis = 0,
         disabled = true,
         onClick = finishPolish,
     }
@@ -189,7 +252,8 @@ function M.Build()
                 right = 20,
                 bottom = 24,
                 flexDirection = "row",
-                children = { doneBtn },
+                gap = 10,
+                children = { saveBtn, doneBtn },
             },
         },
     }

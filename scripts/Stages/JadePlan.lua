@@ -25,7 +25,7 @@ local floor, max, min, sqrt = math.floor, math.max, math.min, math.sqrt
 ---@type table|nil
 local S = nil
 ---@type table|nil
-local page, goBtn, addBtn, delBtn
+local page, topbar, goBtn, addBtn, delBtn, saveBtn
 ---@type table<integer, table>
 local prodSlotBtns = {}
 ---@type table<integer, table>
@@ -162,12 +162,15 @@ local function updateActionState()
     local order = S.prodOrder or { "bangle", "buckle", "cabochon", "carving" }
     for idx, btn in ipairs(prodSlotBtns) do
         local pk = order[idx]
-        btn:SetStyle({ borderColor = (active and pk and active.kind == pk) and C.gold or C.line2 })
+        btn:SetActive((active and pk and active.kind == pk) == true, "gold")
     end
     refreshHalfButtons()
     local bestPossible = totalBestValue()
     local scrapMode = (bestPossible <= 0) and (not allOk or totalCount == 0)
     S.scrapMode = scrapMode
+    if saveBtn then
+        saveBtn:SetVisible(not scrapMode)
+    end
     if addBtn then
         addBtn:SetDisabled(#S.items >= MAX_ITEMS or isCarvePlan())
     end
@@ -177,15 +180,15 @@ local function updateActionState()
     if goBtn then
         if scrapMode then
             goBtn:SetDisabled(false)
-            goBtn:SetText(string.format("碎料回收 %s金", shortVal(calcScrapVal())))
+            goBtn:SetText("回收碎料")
         else
             goBtn:SetDisabled(not allOk or totalCount == 0)
             if carveCount > 0 and shapeCount > 0 then
-                goBtn:SetText(string.format("先雕后磨 (%d件)", totalCount))
+                goBtn:SetText(string.format("先雕后磨(%d)", totalCount))
             elseif carveCount > 0 then
-                goBtn:SetText(string.format("上雕台 (%d件)", carveCount))
+                goBtn:SetText(string.format("去雕刻(%d)", carveCount))
             else
-                goBtn:SetText(string.format("磨轮成型 (%d件)", shapeCount))
+                goBtn:SetText(string.format("去成型(%d)", shapeCount))
             end
         end
     end
@@ -349,10 +352,27 @@ local function hitCutPlane(x, y, w, h)
     return V(o.x + d.x * t, o.y + d.y * t, o.z + d.z * t)
 end
 
+local function saveRemainingAndLeave(silent)
+    if not S then return end
+    if not S.committed and not S.scrapMode and S.rough and S.origCut and not S.slabId and totalBestValue() > 0 then
+        local slab = Store.AddJadeSlab(S.rough, S.origCut, totalBestValue(), { usedB = S.usedB, usedA = S.usedA })
+        if slab then
+            S.slabId = slab.id
+            Store.Flush()
+            if not silent then Kit.ShowToast("切料已暂存") end
+        end
+    elseif S.slabId and not silent then
+        Kit.ShowToast("切料保留在库中")
+    end
+    local dest = S.returnStage or "workshop"
+    local tab = S.returnTab
+    App.Goto(dest, tab and { tab = tab } or {})
+end
+
 function M.Build()
-    local topbar = Kit.Topbar {
+    topbar = Kit.Topbar {
         backText = "工坊",
-        onBack = function() App.Goto("workshop", {}) end,
+        onBack = function() saveRemainingAndLeave(true) end,
     }
 
     local row = {}
@@ -379,24 +399,34 @@ function M.Build()
     end
 
     addBtn = Kit.Btn {
-        text = "+添一件",
+        text = "+添件",
         variant = "gold",
-        width = 86,
+        width = 68,
         height = 46,
-        paddingHorizontal = 6,
-        fontSize = 12.5,
+        paddingHorizontal = 2,
+        fontSize = 12,
         onClick = addPiece,
     }
 
     delBtn = Kit.Btn {
-        text = "删此件",
+        text = "删件",
         variant = "secondary",
-        width = 76,
+        width = 56,
         height = 46,
-        paddingHorizontal = 6,
-        fontSize = 12.5,
+        paddingHorizontal = 2,
+        fontSize = 12,
         disabled = true,
         onClick = removePiece,
+    }
+
+    saveBtn = Kit.Btn {
+        text = "暂存",
+        variant = "secondary",
+        width = 56,
+        height = 46,
+        paddingHorizontal = 2,
+        fontSize = 12,
+        onClick = function() saveRemainingAndLeave(false) end,
     }
 
     halfBtns = {}
@@ -410,8 +440,8 @@ function M.Build()
             fontSize = 11.5,
             onClick = function() switchHalf(i) end,
         }
-        halfBtns[i] = hb
-    end
+            halfBtns[i] = hb
+        end
     local halfSwitchRow = UI.Panel {
         position = "absolute",
         left = 0,
@@ -425,22 +455,24 @@ function M.Build()
     }
 
     goBtn = Kit.Btn {
-        text = "磨轮成型 (1件)",
+        text = "去成型(1)",
         variant = "primary",
         flexGrow = 1,
         flexBasis = 0,
         height = 46,
-        paddingHorizontal = 8,
+        paddingHorizontal = 6,
         onClick = function()
             if not S then return end
             if S.scrapMode then
                 local sv = calcScrapVal()
                 Economy.AddMoney(sv, "碎料回收")
+                if S.slabId then Store.RemoveJadeSlab(S.slabId) end
+                S.committed = true
                 Store.MarkDirty()
                 Audio.Play("coin")
                 Kit.RefreshChrome()
                 Kit.ShowToast(string.format("碎料回收 +%s金", Kit.FmtMoney(sv)))
-                App.Goto("workshop", {})
+                App.Goto(S.returnStage or "workshop", S.returnTab and { tab = S.returnTab } or {})
                 return
             end
             if not refreshConflicts() then
@@ -448,7 +480,11 @@ function M.Build()
                 return
             end
             local carveQueue, shapeItems = {}, {}
+            local plannedB, plannedA = false, false
             for _, half in ipairs(S.halves or {}) do
+                if #(half.items or {}) > 0 then
+                    if half.key == "B" then plannedB = true elseif half.key == "A" then plannedA = true end
+                end
                 for _, it in ipairs(half.items or {}) do
                     local entry = { kind = it.kind, M = it.M, eval = it.eval }
                     if it.kind == "carving" then
@@ -462,6 +498,29 @@ function M.Build()
                 Kit.ShowToast("两半料均未选定可取成品", true)
                 return
             end
+            S.committed = true
+            local newUsedB = S.usedB or plannedB
+            local newUsedA = S.usedA or plannedA
+            if S.slabId then
+                local kept = Store.MarkJadeSlabHalves(S.slabId, newUsedB, newUsedA)
+                Store.Flush()
+                if kept then Kit.ShowToast("未用半料已保留") end
+            elseif S.rough and S.origCut and not (newUsedB and newUsedA) then
+                local remVal = 0
+                for _, half in ipairs(S.halves or {}) do
+                    if #(half.items or {}) == 0 then
+                        for _, b in pairs(half.bests or {}) do
+                            if b.e and not b.e.outOfBounds and not b.e.crackBlocked and b.e.value > remVal then
+                                remVal = b.e.value
+                            end
+                        end
+                    end
+                end
+                if remVal > 0 and Store.AddJadeSlab(S.rough, S.origCut, remVal, { usedB = newUsedB, usedA = newUsedA }) then
+                    Store.Flush()
+                    Kit.ShowToast("未用半料已暂存")
+                end
+            end
             if #carveQueue > 0 then
                 local c1 = carveQueue[1]
                 local rest = {}
@@ -472,6 +531,8 @@ function M.Build()
                     eval = c1.eval,
                     pendingCarves = (#rest > 0) and rest or nil,
                     pendingShape = (#shapeItems > 0) and { rough = S.rough, items = shapeItems } or nil,
+                    returnStage = S.returnStage,
+                    returnTab = S.returnTab,
                 })
                 return
             end
@@ -659,7 +720,7 @@ function M.Build()
                 pointerEvents = "box-none",
                 children = {
                     UI.Panel { width = "100%", flexDirection = "row", gap = 6, children = row },
-                    UI.Panel { width = "100%", flexDirection = "row", gap = 6, children = { addBtn, delBtn, goBtn } },
+                    UI.Panel { width = "100%", flexDirection = "row", gap = 6, children = { addBtn, delBtn, saveBtn, goBtn } },
                 },
             },
         },
@@ -687,30 +748,38 @@ function M.Enter(data)
         rough = JadeData.MakeJadeRough(421, { zhong = 0.78, hue = "green", colorAmt = 0.72 })
     end
 
-    local fieldB = data.fieldB
-    local cutB = data.cut
-    if not fieldB or not cutB then
-        fieldB = Boulder.BuildBoulderField(rough)
+    local usedB = (data.usedB == true)
+    local usedA = (data.usedA == true)
+    local cutB
+    if data.cut and type(data.cut.n) == "table" then
+        local cn = data.cut.n
+        cutB = { n = V(cn.x or cn[1] or 0, cn.y or cn[2] or 0, cn.z or cn[3] or 1), d = tonumber(data.cut.d) or 0 }
+    else
         cutB = { n = V(0, 0, 1), d = -0.04 }
+    end
+
+    local fieldB = data.fieldB
+    if not fieldB and not usedB then
+        fieldB = Boulder.BuildBoulderField(rough)
         fieldB:ClipPlane(cutB.n.x, cutB.n.y, cutB.n.z, cutB.d, false)
     end
 
     local fieldA = data.fieldA
     local cutA = data.cutA
-    if not fieldA then
-        fieldA = Boulder.BuildBoulderField(rough)
-        fieldA:ClipPlane(cutB.n.x, cutB.n.y, cutB.n.z, cutB.d, true)
-    end
     if not cutA then
         cutA = { n = V(-cutB.n.x, -cutB.n.y, -cutB.n.z), d = -cutB.d }
     end
+    if not fieldA and not usedA then
+        fieldA = Boulder.BuildBoulderField(rough)
+        fieldA:ClipPlane(cutB.n.x, cutB.n.y, cutB.n.z, cutB.d, true)
+    end
 
-    local bestsB = data.bests or Pick.BestPlacements(rough, fieldB, cutB)
-    if not bestsB.carving then
+    local bestsB = data.bests or (fieldB and Pick.BestPlacements(rough, fieldB, cutB)) or {}
+    if fieldB and not bestsB.carving then
         bestsB.carving = Pick.BestPlacement(rough, fieldB, cutB, "carving")
     end
-    local bestsA = data.bestsA or Pick.BestPlacements(rough, fieldA, cutA)
-    if not bestsA.carving then
+    local bestsA = data.bestsA or (fieldA and Pick.BestPlacements(rough, fieldA, cutA)) or {}
+    if fieldA and not bestsA.carving then
         bestsA.carving = Pick.BestPlacement(rough, fieldA, cutA, "carving")
     end
 
@@ -731,7 +800,8 @@ function M.Enter(data)
     local bMat = JadeMat.BoulderMaterial(rough, { revealCore = true })
     local prodOrder = JadeData.PlanProductsForStone(rough.stone)
 
-    local function makeHalf(label, nameKey, field, cut, bests)
+    local preferKind = data.preferKind
+    local function makeHalf(halfKey, label, nameKey, field, cut, bests)
         local node = root:CreateChild(nameKey)
         local outNorm = Vector3(-cut.n.x, -cut.n.y, -cut.n.z)
         node.rotation = alignOutNorm(outNorm)
@@ -739,11 +809,19 @@ function M.Enter(data)
         Boulder.AttachBoulder(field, node, bMat)
 
         local defKind, bestV = nil, 0
-        for _, k in ipairs(prodOrder) do
-            local b = bests[k]
-            if k ~= "carving" and b and b.e and b.e.value > bestV and not b.e.outOfBounds and not b.e.crackBlocked then
-                bestV = b.e.value
-                defKind = k
+        if preferKind then
+            local pb = bests[preferKind]
+            if pb and pb.e and pb.e.value > 0 and not pb.e.outOfBounds and not pb.e.crackBlocked then
+                defKind = preferKind
+            end
+        end
+        if not defKind then
+            for _, k in ipairs(prodOrder) do
+                local b = bests[k]
+                if k ~= "carving" and b and b.e and b.e.value > bestV and not b.e.outOfBounds and not b.e.crackBlocked then
+                    bestV = b.e.value
+                    defKind = k
+                end
             end
         end
         local items = {}
@@ -757,6 +835,7 @@ function M.Enter(data)
             end
         end
         return {
+            key = halfKey,
             label = label,
             node = node,
             field = field,
@@ -766,26 +845,58 @@ function M.Enter(data)
         }
     end
 
-    local half1 = makeHalf("半料甲", "HalfB", fieldB, cutB, bestsB)
-    local half2 = makeHalf("半料乙", "HalfA", fieldA, cutA, bestsA)
-    local initIdx = (#half1.items == 0 and #half2.items > 0) and 2 or 1
+    local halves, stoneNodes = {}, {}
+    if not usedB and fieldB then
+        local hB = makeHalf("B", "半料甲", "HalfB", fieldB, cutB, bestsB)
+        halves[#halves + 1] = hB
+        stoneNodes[#stoneNodes + 1] = hB.node
+    end
+    if not usedA and fieldA then
+        local hA = makeHalf("A", "半料乙", "HalfA", fieldA, cutA, bestsA)
+        halves[#halves + 1] = hA
+        stoneNodes[#stoneNodes + 1] = hA.node
+    end
+    for idx, hb in ipairs(halfBtns) do
+        local h = halves[idx]
+        hb:SetVisible(h ~= nil)
+    end
+    local initIdx = 1
+    if #halves > 1 then
+        if preferKind then
+            for idx, h in ipairs(halves) do
+                if h.items[1] and h.items[1].kind == preferKind then initIdx = idx; break end
+            end
+        elseif #halves[1].items == 0 and #halves[2].items > 0 then
+            initIdx = 2
+        end
+    end
 
     S = {
         root = root,
         rough = rough,
+        slabId = data.slabId,
+        origCut = cutB,
+        usedB = usedB,
+        usedA = usedA,
+        returnStage = data.returnStage,
+        returnTab = data.returnTab,
+        committed = false,
         prodOrder = prodOrder,
-        halves = { half1, half2 },
-        stoneNodes = { half1.node, half2.node },
+        halves = halves,
+        stoneNodes = stoneNodes,
         activeIdx = initIdx,
-        stoneNode = initIdx == 1 and half1.node or half2.node,
-        fieldB = initIdx == 1 and half1.field or half2.field,
-        cut = initIdx == 1 and half1.cut or half2.cut,
-        bests = initIdx == 1 and half1.bests or half2.bests,
-        items = initIdx == 1 and half1.items or half2.items,
+        stoneNode = halves[initIdx] and halves[initIdx].node,
+        fieldB = halves[initIdx] and halves[initIdx].field,
+        cut = halves[initIdx] and halves[initIdx].cut,
+        bests = halves[initIdx] and halves[initIdx].bests,
+        items = (halves[initIdx] and halves[initIdx].items) or {},
         sel = 1,
         totalVal = 0,
         totalCount = 0,
     }
+    if topbar and topbar.backBtn then
+        topbar.backBtn:SetText(S.returnStage == "crafthub" and "精工台" or "工坊")
+    end
     switchHalf(initIdx)
     Kit.RefreshChrome()
 end

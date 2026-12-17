@@ -6,6 +6,8 @@ local Kit = require("Gui/Kit")
 local Modals = require("Gui/Modals")
 local Backpack = require("Gui/Backpack")
 local Warehouse = require("Gui/Warehouse")
+local OwnedPicker = require("Gui/OwnedPicker")
+local MountHelper = require("Gui/MountHelper")
 local PieceDetailModal = require("Gui/PieceDetailModal")
 local MinePreload = require("Stages/MinePreload")
 local DevConsole = require("Gui/DevConsole")
@@ -16,13 +18,14 @@ local Audio = require("Core/Audio")
 local Store = require("Core/Store")
 
 local STAGE_ORDER = {
-    "home", "cabinet", "workshop", "forge", "mine", "strip", "plan", "facet", "polish", "setting", "multiset",
+    "home", "cabinet", "workshop", "crafthub", "forge", "mine", "strip", "plan", "facet", "polish", "setting", "multiset",
     "jadecut", "jadeplan", "jadeshape", "jadecarve", "reveal", "compare", "market", "market_hub", "public_auction", "refinery", "codex", "lab",
 }
 local STAGE_MODULES = {
     home = "Stages/Home",
     cabinet = "Stages/Cabinet",
     workshop = "Stages/Workshop",
+    crafthub = "Stages/CraftHub",
     forge = "Stages/Forge",
     mine = "Stages/Mine",
     strip = "Stages/Strip",
@@ -153,6 +156,8 @@ function Start()
     pages[#pages + 1] = Backpack.EnsureBuilt()
     pages[#pages + 1] = Warehouse.EnsureBuilt()
     pages[#pages + 1] = PieceDetailModal.EnsureBuilt()
+    pages[#pages + 1] = MountHelper.EnsureBuilt()
+    pages[#pages + 1] = OwnedPicker.EnsureBuilt()
 
     local devList = DevConsole.Build()
     for _, d in ipairs(devList) do
@@ -190,7 +195,7 @@ function Start()
     SubscribeToEvent("KeyDown", "HandleKeyDown")
 
     local bootStage, bootData = parseBootStage()
-    _G.GameRuntime = { App = App, Task = Task, Kit = Kit, MinePreload = MinePreload, UI = UI, Store = Store, Backpack = Backpack, Warehouse = Warehouse, PieceDetailModal = PieceDetailModal, Require = require }
+    _G.GameRuntime = { App = App, Task = Task, Kit = Kit, MinePreload = MinePreload, UI = UI, Store = Store, Backpack = Backpack, Warehouse = Warehouse, OwnedPicker = OwnedPicker, MountHelper = MountHelper, PieceDetailModal = PieceDetailModal, Require = require }
     App.Goto(bootStage, bootData, true)
     print("=== 《宝匠：从矿工到珠宝大师》启动 -> " .. bootStage .. " ===")
 end

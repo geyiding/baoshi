@@ -30,8 +30,8 @@ local RES = {
 }
 
 M.TOOLS = {
-    rough = { name = "粗雕", radius = 0.15, rate = 0.62, margin = 0.035 },
-    fine = { name = "精雕", radius = 0.07, rate = 0.32, margin = 0.0, over = 0.05, overRate = 0.2 },
+    rough = { name = "大磨头", radius = 0.22, dRate = 2.6, hRate = 1.65, tapD = 0.42, tapH = 0.16 },
+    fine = { name = "细磨头", radius = 0.13, dRate = 2.4, hRate = 1.55, tapD = 0.36, tapH = 0.16 },
 }
 
 function M.SlabD(x, z)
@@ -170,10 +170,12 @@ function M.CreateCarving(parent, rough, opts)
     end
 
     self.D, self.H, self.T, self.RG = {}, {}, {}, {}
+    self.TD = {}
     self.slab = {}
     for k = 1, self.NV do
         self.slab[k] = M.SlabD(self.X[k], self.Z[k])
         self.D[k] = self.slab[k]
+        self.TD[k] = self.slab[k]
         self.H[k] = TOP
         self.T[k] = TOP
         self.RG[k] = 0
@@ -181,8 +183,16 @@ function M.CreateCarving(parent, rough, opts)
     self.shape = {}
     self.top = {}
     self.dirtyTiles = {}
+    self.bfsVis = {}
+    self.bfsQ = {}
+    self.bfsGen = 0
+    self.guideMode = 0.0
+    self.interactive = false
+    self.initWasteCount = 0
+    self.initReliefNeed = 0.0
     self.texDirty = true
     self.geomDirty = false
+    self.shapeDirty = false
 
     -- 材质
     local mat = Material:new()
@@ -250,7 +260,7 @@ function M.CreateCarving(parent, rough, opts)
 end
 
 function Carving:_uploadCarve2()
-    self.mat:SetShaderParameter("u_carve2", Variant(Vector4(HY, RIM, self.heat, 0.0)))
+    self.mat:SetShaderParameter("u_carve2", Variant(Vector4(HY, RIM, self.heat, self.guideMode or 0.0)))
 end
 
 function Carving:SetToRough(m)
@@ -263,17 +273,27 @@ function Carving:SetHeat(v)
     self:_uploadCarve2()
 end
 
+function Carving:SetGuideMode(v)
+    self.guideMode = (v and v > 0.5) and 1.0 or 0.0
+    self:_uploadCarve2()
+end
+
 --- 定稿题材：外形 = 题材 ∩ 料坯，写入目标高度与俏色分区；ideal 时顶面直接取目标（成品展示）
 function Carving:SetDesign(id, place, ideal)
     self.design = id
     self.place = place or CarveData.DefaultPlace()
+    self.TD = self.TD or {}
     for k = 1, self.NV do
         local d, T, region = CarveData.EvalAt(id, self.place, self.X[k], self.Z[k])
         self.D[k] = max(d, self.slab[k])
+        self.TD[k] = self.D[k]
         self.T[k] = T
         self.RG[k] = region
         if ideal then self.H[k] = T end
     end
+    self.interactive = false
+    self.guideMode = 0.0
+    self:_uploadCarve2()
     self.texDirty = true
     self:_rebuildShape()
     if self.mapTex then self:UploadMap() end
@@ -281,11 +301,48 @@ end
 
 --- 回到整块料坯（构思阶段）
 function Carving:SetSlab()
+    self.TD = self.TD or {}
     for k = 1, self.NV do
         self.D[k] = self.slab[k]
+        self.TD[k] = self.slab[k]
         self.H[k] = TOP
     end
+    self.interactive = false
+    self.guideMode = 0.0
+    self:_uploadCarve2()
     self.texDirty = true
+    self:_rebuildShape()
+    if self.mapTex then self:UploadMap() end
+end
+
+--- 进入交互式电磨雕刻：整块实心料坯开雕，靠玩家点按/拖移剥落废料并显出浮雕
+function Carving:BeginInteractiveCarve(id, place)
+    self.design = id
+    self.place = place or CarveData.DefaultPlace()
+    self.TD = self.TD or {}
+    local wc, rneed = 0, 0.0
+    for k = 1, self.NV do
+        local d, T, region = CarveData.EvalAt(id, self.place, self.X[k], self.Z[k])
+        local td = max(d, self.slab[k])
+        self.TD[k] = td
+        self.D[k] = (td >= 0.0) and max(self.slab[k], -0.18) or self.slab[k]
+        self.T[k] = (td < 0.0) and T or max(CarveData.FLOOR, 0.04)
+        self.H[k] = TOP
+        self.RG[k] = region
+        if self.slab[k] < 0.0 and td >= 0.0 then
+            wc = wc + 1
+        elseif td < -0.01 then
+            rneed = rneed + max(0.005, TOP - self.T[k])
+        end
+    end
+    self.initWasteCount = max(1, wc)
+    self.initReliefNeed = max(0.01, rneed)
+    self.interactive = true
+    self.heat = 0.0
+    self.guideMode = 1.0
+    self.texDirty = true
+    self.shapeDirty = false
+    self:_uploadCarve2()
     self:_rebuildShape()
     if self.mapTex then self:UploadMap() end
 end
@@ -323,6 +380,74 @@ function Carving:_computeShape()
             local a = j * vw + i + 1
             local b, c, dd = a + 1, a + vw + 1, a + vw
             self.cellOK[j * nx + i + 1] = D[a] < 0.0 or D[b] < 0.0 or D[c] < 0.0 or D[dd] < 0.0
+        end
+    end
+end
+
+function Carving:_computeShapeRect(i0, i1, j0, j1)
+    local vw, nx, nz = self.vw, self.nx, self.nz
+    local D, sh = self.D, self.shape
+    i0, i1 = max(0, i0), min(nx, i1)
+    j0, j1 = max(0, j0), min(nz, j1)
+    for j = j0, j1 do
+        for i = i0, i1 do
+            local k = j * vw + i + 1
+            local kl = (i > 0) and k - 1 or k
+            local kr = (i < nx) and k + 1 or k
+            local kd = (j > 0) and k - vw or k
+            local ku = (j < nz) and k + vw or k
+            local gx = (D[kr] - D[kl]) / (((i < nx) and 1 or 0) + ((i > 0) and 1 or 0)) / self.dx
+            local gz = (D[ku] - D[kd]) / (((j < nz) and 1 or 0) + ((j > 0) and 1 or 0)) / self.dz
+            local e = sh[k]
+            if not e then
+                e = {}
+                sh[k] = e
+            end
+            e.gx, e.gz = gx, gz
+            e.keep = D[k] < 0.0
+            if e.keep then
+                e.K, e.Kd = rimK(-D[k])
+            end
+        end
+    end
+    local ci0, ci1 = max(0, i0 - 1), min(nx - 1, i1)
+    local cj0, cj1 = max(0, j0 - 1), min(nz - 1, j1)
+    for j = cj0, cj1 do
+        for i = ci0, ci1 do
+            local a = j * vw + i + 1
+            local b, c, dd = a + 1, a + vw + 1, a + vw
+            self.cellOK[j * nx + i + 1] = D[a] < 0.0 or D[b] < 0.0 or D[c] < 0.0 or D[dd] < 0.0
+        end
+    end
+end
+
+function Carving:_relaxRimAround(ci0, ci1, cj0, cj1)
+    local nx, nz, vw = self.nx, self.nz, self.vw
+    local D, TD = self.D, self.TD
+    local r0, r1 = max(0, ci0 - 5), min(nx, ci1 + 5)
+    local s0, s1 = max(0, cj0 - 5), min(nz, cj1 + 5)
+    for j = s0, s1 do
+        for i = r0, r1 do
+            local k = j * vw + i + 1
+            if TD[k] < 0.0 and D[k] < TD[k] then
+                local exposed = false
+                for dj = -2, 2 do
+                    local jj = j + dj
+                    if jj >= 0 and jj <= nz then
+                        for di = -2, 2 do
+                            local ii = i + di
+                            if ii >= 0 and ii <= nx and D[jj * vw + ii + 1] >= 0.0 then
+                                exposed = true
+                                break
+                            end
+                        end
+                    end
+                    if exposed then break end
+                end
+                if exposed then
+                    D[k] = TD[k]
+                end
+            end
         end
     end
 end
@@ -542,12 +667,16 @@ function Carving:_markDirty(i0, i1, j0, j1)
     self.geomDirty = true
 end
 
---- 把脏块网格与距离场贴图提交到 GPU（调用方节流，约 10 次/秒）
+--- 把脏块网格与距离场贴图提交到 GPU（调用方节流，约 12 次/秒；切出外轮廓时同步更新底面）
 function Carving:Flush()
     if self.geomDirty then
         for t in pairs(self.dirtyTiles) do self:_buildTile(t) end
         self.dirtyTiles = {}
         self.geomDirty = false
+        if self.shapeDirty then
+            self.shapeDirty = false
+            self:_buildBottom()
+        end
         self.geom:Commit()
         self.geom:SetMaterial(self.mat)
     end
@@ -557,13 +686,14 @@ end
 function Carving:UploadMap()
     local c = Color(0, 0, 0, 1)
     local vw = self.vw
+    local TD = self.TD
     for j = 0, self.nz do
         for i = 0, self.nx do
             local k = j * vw + i + 1
             c.r = max(0.0, min(1.0, self.D[k] * 2.0 + 0.5))
             c.g = encY(self.H[k])
             c.b = encY(self.T[k])
-            c.a = 1.0
+            c.a = max(0.0, min(1.0, ((TD and TD[k]) or self.D[k]) * 2.0 + 0.5))
             self.mapImg:SetPixel(i, j, c)
         end
     end
@@ -596,77 +726,276 @@ function Carving:InsideAt(x, z)
     return k ~= nil and self.D[k] < 0.0
 end
 
---- 刻刀：在 (x, z) 处按工具下刀，dt 秒；返回实际去料量
-function Carving:CarveAt(x, z, toolId, dt)
+local function chipHash(i, j)
+    return (((i * 73856093) ~ (j * 19349663)) & 255) / 255.0
+end
+
+--- 交互式电磨开雕：形外余料啃出不规则崩茬并后退外形距离场，形内护止到目标浮雕深度不伤玉肉
+function Carving:ChipAt(x, z, toolId, dt, isTap)
     local tool = M.TOOLS[toolId] or M.TOOLS.rough
     local R = tool.radius
     local i0 = max(0, floor((x - R + GX) / self.dx))
     local i1 = min(self.nx, ceil((x + R + GX) / self.dx))
     local j0 = max(0, floor((z - R + GZ) / self.dz))
     local j1 = min(self.nz, ceil((z + R + GZ) / self.dz))
-    local removed, over = 0.0, 0.0
+    local chippedWaste, reliefRemoved = 0, 0.0
+    local touchedShape, touchedH = false, false
+    local wi0, wi1, wj0, wj1 = self.nx, 0, self.nz, 0
     local vw = self.vw
-    local H, T, D, X, Z = self.H, self.T, self.D, self.X, self.Z
+    local H, T, D, TD, X, Z = self.H, self.T, self.D, self.TD, self.X, self.Z
     for j = j0, j1 do
         for i = i0, i1 do
             local k = j * vw + i + 1
-            if D[k] < 0.02 then
-                local ddx, ddz = X[k] - x, Z[k] - z
-                local r2 = (ddx * ddx + ddz * ddz) / (R * R)
-                if r2 < 1.0 then
-                    local f = (1.0 - r2)
-                    f = f * f
-                    local amt = tool.rate * dt * f
-                    local h = H[k]
-                    local floorY = T[k] + tool.margin
-                    local nh = h
-                    if h > floorY then
-                        nh = max(floorY, h - amt)
-                    elseif tool.over and h > T[k] - tool.over then
-                        nh = max(T[k] - tool.over, h - amt * tool.overRate)
-                        if nh < T[k] then over = over + (min(T[k], h) - nh) end
+            local ddx, ddz = X[k] - x, Z[k] - z
+            local r2 = (ddx * ddx + ddz * ddz) / (R * R)
+            if r2 < 1.0 then
+                if TD[k] >= 0.0 then
+                    local rEff = r2 + (chipHash(i, j) - 0.5) * 0.28
+                    if rEff < 1.0 and D[k] < 0.0 then
+                        local goalD = max(0.018, TD[k])
+                        local fall = max(0.0, 1.0 - max(0.0, rEff))
+                        local stepD = isTap and (tool.tapD * (1.05 - r2 * 0.55))
+                            or (tool.dRate * dt * (fall ^ 0.65 + 0.18))
+                        local nd = min(goalD, D[k] + stepD)
+                        if nd > D[k] then
+                            if D[k] < 0.0 and nd >= 0.0 then
+                                chippedWaste = chippedWaste + 1
+                                if i < wi0 then wi0 = i end
+                                if i > wi1 then wi1 = i end
+                                if j < wj0 then wj0 = j end
+                                if j > wj1 then wj1 = j end
+                            end
+                            D[k] = nd
+                            touchedShape = true
+                        end
                     end
-                    if nh < h then
-                        removed = removed + (h - nh)
+                elseif D[k] < 0.02 and H[k] > T[k] then
+                    local f = 1.0 - r2
+                    f = f * f
+                    local stepH = isTap and (tool.tapH * (0.45 + 0.55 * (1.0 - r2)))
+                        or (tool.hRate * dt * (0.35 + 0.65 * f))
+                    local nh = max(T[k], H[k] - stepH)
+                    if nh < H[k] then
+                        reliefRemoved = reliefRemoved + (H[k] - nh)
                         H[k] = nh
+                        touchedH = true
                     end
                 end
             end
         end
     end
-    if removed > 0.0 then
-        self:_computeTop(i0 - 1, i1 + 1, j0 - 1, j1 + 1)
-        self:_markDirty(i0 - 1, i1 + 1, j0 - 1, j1 + 1)
+    local ui0, ui1, uj0, uj1 = i0 - 1, i1 + 1, j0 - 1, j1 + 1
+    if chippedWaste > 0 then
+        self:_relaxRimAround(wi0, wi1, wj0, wj1)
+        ui0 = min(ui0, wi0 - 6)
+        ui1 = max(ui1, wi1 + 6)
+        uj0 = min(uj0, wj0 - 6)
+        uj1 = max(uj1, wj1 + 6)
+    end
+    if touchedShape then
+        self:_computeShapeRect(ui0, ui1, uj0, uj1)
+        self.shapeDirty = true
+    end
+    if touchedShape or touchedH then
+        self:_computeTop(ui0, ui1, uj0, uj1)
+        self:_markDirty(ui0, ui1, uj0, uj1)
         self.texDirty = true
     end
-    return removed, over
+    return chippedWaste, reliefRemoved
 end
 
---- 雕刻进度与雕工
+--- 检测并整块崩落与主玉体脱离连接的孤立废料岛
+function Carving:DetachIslands()
+    if not self.interactive then return {} end
+    local nx, nz, vw, NV = self.nx, self.nz, self.vw, self.NV
+    local D, TD, X, Z = self.D, self.TD, self.X, self.Z
+    local gen = (self.bfsGen or 0) + 1
+    self.bfsGen = gen
+    local vis, q = self.bfsVis, self.bfsQ
+    local head, tail = 1, 0
+    for k = 1, NV do
+        if TD[k] < 0.0 and D[k] < 0.0 then
+            vis[k] = gen
+            tail = tail + 1
+            q[tail] = k
+        end
+    end
+    while head <= tail do
+        local cur = q[head]
+        head = head + 1
+        local idx0 = cur - 1
+        local i = idx0 % vw
+        local j = floor(idx0 / vw)
+        if i > 0 then
+            local nb = cur - 1
+            if D[nb] < 0.0 and vis[nb] ~= gen then vis[nb] = gen; tail = tail + 1; q[tail] = nb end
+        end
+        if i < nx then
+            local nb = cur + 1
+            if D[nb] < 0.0 and vis[nb] ~= gen then vis[nb] = gen; tail = tail + 1; q[tail] = nb end
+        end
+        if j > 0 then
+            local nb = cur - vw
+            if D[nb] < 0.0 and vis[nb] ~= gen then vis[nb] = gen; tail = tail + 1; q[tail] = nb end
+        end
+        if j < nz then
+            local nb = cur + vw
+            if D[nb] < 0.0 and vis[nb] ~= gen then vis[nb] = gen; tail = tail + 1; q[tail] = nb end
+        end
+    end
+
+    local islands = {}
+    local bi0, bi1, bj0, bj1 = nx, 0, nz, 0
+    for k = 1, NV do
+        if D[k] < 0.0 and TD[k] >= 0.0 and vis[k] ~= gen then
+            vis[k] = gen
+            q[1] = k
+            local ih, it = 1, 1
+            local sx, sz = 0.0, 0.0
+            while ih <= it do
+                local cur = q[ih]
+                ih = ih + 1
+                sx = sx + X[cur]
+                sz = sz + Z[cur]
+                local idx0 = cur - 1
+                local ci = idx0 % vw
+                local cj = floor(idx0 / vw)
+                if ci < bi0 then bi0 = ci end
+                if ci > bi1 then bi1 = ci end
+                if cj < bj0 then bj0 = cj end
+                if cj > bj1 then bj1 = cj end
+                D[cur] = max(0.018, TD[cur])
+                if ci > 0 then
+                    local nb = cur - 1
+                    if D[nb] < 0.0 and TD[nb] >= 0.0 and vis[nb] ~= gen then vis[nb] = gen; it = it + 1; q[it] = nb end
+                end
+                if ci < nx then
+                    local nb = cur + 1
+                    if D[nb] < 0.0 and TD[nb] >= 0.0 and vis[nb] ~= gen then vis[nb] = gen; it = it + 1; q[it] = nb end
+                end
+                if cj > 0 then
+                    local nb = cur - vw
+                    if D[nb] < 0.0 and TD[nb] >= 0.0 and vis[nb] ~= gen then vis[nb] = gen; it = it + 1; q[it] = nb end
+                end
+                if cj < nz then
+                    local nb = cur + vw
+                    if D[nb] < 0.0 and TD[nb] >= 0.0 and vis[nb] ~= gen then vis[nb] = gen; it = it + 1; q[it] = nb end
+                end
+            end
+            islands[#islands + 1] = { cx = sx / it, cz = sz / it, count = it }
+        end
+    end
+    if #islands > 0 then
+        self:_relaxRimAround(bi0, bi1, bj0, bj1)
+        local ui0, ui1, uj0, uj1 = bi0 - 6, bi1 + 6, bj0 - 6, bj1 + 6
+        self:_computeShapeRect(ui0, ui1, uj0, uj1)
+        self:_computeTop(ui0, ui1, uj0, uj1)
+        self:_markDirty(ui0, ui1, uj0, uj1)
+        self.shapeDirty = true
+        self.texDirty = true
+    end
+    return islands
+end
+
+--- 完工收边：去除极微残角并切回纯玉雕面，准备抛光
+function Carving:SnapFinish(keepPartialRelief)
+    self.interactive = false
+    self.heat = 0.0
+    self.guideMode = 0.0
+    self:_uploadCarve2()
+    local TD, D, H, T = self.TD, self.D, self.H, self.T
+    for k = 1, self.NV do
+        D[k] = TD[k]
+        if keepPartialRelief and TD[k] < 0.0 then
+            H[k] = H[k] * 0.25 + T[k] * 0.75
+        else
+            H[k] = T[k]
+        end
+    end
+    self:_rebuildShape()
+    if self.mapTex then self:UploadMap() end
+end
+
+--- 寻找下一个推荐下刀点（优先外围余料右上侧，余料清净后转向浮雕高点）
+function Carving:FindHintPoint()
+    local bestK, bestScore = nil, -1e9
+    local D, TD, X, Z, H, T = self.D, self.TD, self.X, self.Z, self.H, self.T
+    for k = 1, self.NV do
+        if TD[k] >= 0.0 and D[k] < 0.0 then
+            local x, z = X[k], Z[k]
+            local inFrame = (x <= 0.44 and z <= 0.66) and 0.8 or 0.0
+            local sc = x * 0.65 + z * 0.85 + inFrame
+            if sc > bestScore then bestScore, bestK = sc, k end
+        end
+    end
+    if bestK then
+        return X[bestK], Z[bestK], true
+    end
+    bestScore = -1e9
+    for k = 1, self.NV do
+        if TD[k] < -0.01 then
+            local rem = H[k] - T[k]
+            if rem > 0.008 and rem > bestScore then
+                bestScore, bestK = rem, k
+            end
+        end
+    end
+    if bestK then
+        return X[bestK], Z[bestK], false
+    end
+    return 0.0, 0.0, false
+end
+
+function Carving:CarveAt(x, z, toolId, dt)
+    return self:ChipAt(x, z, toolId, dt, false)
+end
+
+--- 雕刻进度与雕工（外围废料剥落 + 浮雕层次完成度）
 function Carving:Stats()
-    local need, rem, over, roughLeft = 0.0, 0.0, 0.0, 0.0
+    if self.interactive then
+        local wasteLeft, rem = 0, 0.0
+        local H, T, D, TD, slab = self.H, self.T, self.D, self.TD, self.slab
+        for k = 1, self.NV do
+            if slab[k] < 0.0 and TD[k] >= 0.0 then
+                if D[k] < 0.0 then wasteLeft = wasteLeft + 1 end
+            elseif TD[k] < -0.01 then
+                local h = H[k]
+                local t = T[k]
+                if h > t then rem = rem + (h - t) end
+            end
+        end
+        local wasteFrac = max(0.0, min(1.0, 1.0 - wasteLeft / max(1, self.initWasteCount or 1)))
+        local reliefFrac = max(0.0, min(1.0, 1.0 - rem / max(0.01, self.initReliefNeed or 0.01)))
+        local progress = max(0.0, min(1.0, 0.55 * wasteFrac + 0.45 * reliefFrac))
+        local q = max(0.68, min(1.0, 0.68 + 0.32 * max(0.0, (progress - 0.50) / 0.46)))
+        return {
+            progress = progress,
+            carveQ = q,
+            wasteFrac = wasteFrac,
+            reliefFrac = reliefFrac,
+            roughDone = wasteFrac,
+            over = 0.0,
+        }
+    end
+    local need, rem = 0.0, 0.0
     local H, T, D = self.H, self.T, self.D
     for k = 1, self.NV do
         if D[k] < -0.01 then
             local t = T[k]
             need = need + max(0.005, TOP - t)
             local h = H[k]
-            if h > t then
-                rem = rem + (h - t)
-                if h > t + M.TOOLS.rough.margin + 0.004 then roughLeft = roughLeft + (h - t - M.TOOLS.rough.margin) end
-            else
-                over = over + (t - h)
-            end
+            if h > t then rem = rem + (h - t) end
         end
     end
     if need <= 0 then return { progress = 1.0, carveQ = 1.0, roughDone = 1.0, over = 0.0 } end
     local progress = max(0.0, min(1.0, 1.0 - rem / need))
-    local q = max(0.0, min(1.0, 1.0 - rem / need - 2.5 * over / need))
     return {
         progress = progress,
-        carveQ = q,
-        roughDone = max(0.0, min(1.0, 1.0 - roughLeft / need)),
-        over = over / need,
+        carveQ = max(0.68, min(1.0, 0.68 + 0.32 * progress)),
+        wasteFrac = progress,
+        reliefFrac = progress,
+        roughDone = progress,
+        over = 0.0,
     }
 end
 

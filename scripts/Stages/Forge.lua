@@ -14,6 +14,7 @@ local MetalData = require("Data/MetalData")
 local MultiData = require("Data/MultiData")
 local PureMetal = require("Metal/PureMetal")
 local ForgeProps = require("Metal/ForgeProps")
+local OwnedPicker = require("Gui/OwnedPicker")
 local Bench = require("Stages/Bench")
 local App = require("App")
 
@@ -26,11 +27,12 @@ local floor, max, min, sqrt, sin, cos, abs, atan, PI =
 ---@type table|nil
 local S = nil
 ---@type table|nil
-local page, tabRow, tabSmeltBtn, tabCraftBtn, smeltPanel, craftPanel, smeltBtn, craftBtn, hintLbl
+local page, topbar, tabRow, tabSmeltBtn, tabCraftBtn, smeltPanel, craftPanel, smeltBtn, craftBtn, hintLbl
 ---@type table|nil
 local handDock, finishCraftBtn, moldDock, moldActBtn, craftCostLbl
-local recipeBtns, modeBtns, prodBtns, metalBtns, inlayBtns = {}, {}, {}, {}, {}
-local prodState, metalState, inlayState = {}, {}, {}
+---@type table|nil
+local trigMode, trigProd, trigMetal, trigInlay
+local recipeBtns = {}
 local toolBtns, finishBtns = {}, {}
 
 local MODE_CHIPS = {
@@ -53,19 +55,23 @@ local PROD_ICONS = {
 }
 
 local METAL_CHIPS = {
-    { key = "gold", label = "足金", col = { 246, 206, 98, 255 } },
-    { key = "silver", label = "足银", col = { 232, 236, 242, 255 } },
-    { key = "rose", label = "玫金", col = { 238, 152, 128, 255 } },
-    { key = "platinum", label = "铂金", col = { 206, 214, 224, 255 } },
+    { key = "gold",     label = "足金", icon = "Textures/Metal/ingot_gold.png",   col = { 246, 206, 98, 255 } },
+    { key = "silver",   label = "足银", icon = "Textures/Metal/ingot_silver.png", col = { 232, 236, 242, 255 } },
+    { key = "rose",     label = "玫金", icon = "Textures/Metal/ingot_silver.png", col = { 238, 152, 128, 255 }, tint = { 247, 170, 142, 255 } },
+    { key = "platinum", label = "铂金", icon = "Textures/Metal/ingot_silver.png", col = { 206, 214, 224, 255 }, tint = { 218, 222, 228, 255 } },
 }
+local METAL_BY_KEY = {}
+for _, mc in ipairs(METAL_CHIPS) do METAL_BY_KEY[mc.key] = mc end
 
 local INLAY_CHIPS = {
-    { key = "none", label = "素工" },
-    { key = "diamond", label = "钻", col = { 242, 248, 255, 255 } },
-    { key = "ruby", label = "红", col = { 222, 46, 68, 255 } },
-    { key = "emerald", label = "翠", col = { 42, 186, 108, 255 } },
-    { key = "sapphire", label = "蓝", col = { 62, 118, 242, 255 } },
+    { key = "none",     label = "素工", icon = "Textures/Metal/metal_band.png" },
+    { key = "diamond",  label = "嵌钻", icon = "Textures/Cabinet/cut_round.png", col = { 242, 248, 255, 255 }, tint = { 244, 248, 255, 255 } },
+    { key = "ruby",     label = "红宝", icon = "Textures/Cabinet/cut_round.png", col = { 222, 46, 68, 255 },  tint = { 236, 64, 86, 255 } },
+    { key = "emerald",  label = "祖母", icon = "Textures/Cabinet/cut_round.png", col = { 42, 186, 108, 255 }, tint = { 56, 206, 126, 255 } },
+    { key = "sapphire", label = "蓝宝", icon = "Textures/Cabinet/cut_round.png", col = { 62, 118, 242, 255 }, tint = { 82, 136, 246, 255 } },
 }
+local INLAY_BY_KEY = {}
+for _, ic in ipairs(INLAY_CHIPS) do INLAY_BY_KEY[ic.key] = ic end
 
 local TOOL_CHIPS = {
     { key = "extend", label = "延展" },
@@ -274,51 +280,22 @@ local function refreshUI()
         end
     end
 
-    for _, md in ipairs(MODE_CHIPS) do
-        local b = modeBtns[md.key]
-        if b then
-            b:SetActive(S.mode == md.key, "jade")
-        end
+    if trigMode then
+        trigMode:SetValue(S.mode == "mold" and "模具浇铸" or "手工锻打")
     end
-
-    for _, pk in ipairs(MetalData.PRODUCT_ORDER) do
-        local b = prodBtns[pk]
-        if b then
-            local isSel = (S.product == pk)
-            b:SetActive(isSel, "gold")
-            local locked = false
-            local baseTxt = PROD_SHORT[pk] or MetalData.ProductDef(pk).name
-            if S.mode == "mold" then
-                local mld = MetalData.MoldForProduct(pk)
-                locked = not Store.HasMold(mld.id)
-            end
-            prodState[pk] = { sel = isSel, text = locked and (baseTxt .. "·锁") or baseTxt }
-        end
+    if trigProd then
+        local pdCur = MetalData.ProductDef(S.product)
+        local locked = (S.mode == "mold") and (not Store.HasMold(MetalData.MoldForProduct(S.product).id))
+        trigProd:SetValue((PROD_SHORT[S.product] or pdCur.name) .. (locked and "·锁" or ""), { warn = locked })
     end
-
-    for _, mc in ipairs(METAL_CHIPS) do
-        local b = metalBtns[mc.key]
-        if b then
-            local cnt = Store.IngotCount(mc.key)
-            local isSel = (S.metal == mc.key)
-            b:SetActive(isSel, "jade", cnt <= 0)
-            metalState[mc.key] = { sel = isSel, dim = (cnt <= 0 and not isSel), text = string.format("%s%d", mc.label, cnt) }
-        end
+    if trigMetal then
+        local mc = METAL_BY_KEY[S.metal] or METAL_CHIPS[1]
+        local cnt = Store.IngotCount(S.metal)
+        trigMetal:SetValue(cnt > 0 and string.format("%s(%d)", mc.label, cnt) or mc.label, { dotCol = mc.col, warn = (cnt <= 0) })
     end
-
-    for _, ic in ipairs(INLAY_CHIPS) do
-        local b = inlayBtns[ic.key]
-        if b then
-            local isSel = (S.inlay == ic.key)
-            if ic.key == "none" then
-                b:SetText("素工")
-                b:SetActive(isSel, "gold")
-            else
-                local cnt = MultiData.Count(Store.state, ic.key)
-                b:SetActive(isSel, "gold", cnt <= 0)
-                inlayState[ic.key] = { sel = isSel, dim = (cnt <= 0 and not isSel), text = string.format("%s%d", ic.label, cnt) }
-            end
-        end
+    if trigInlay then
+        local ic = INLAY_BY_KEY[S.inlay] or INLAY_CHIPS[1]
+        trigInlay:SetValue(ic.label, { dotCol = ic.col or false })
     end
 
     for _, tc in ipairs(TOOL_CHIPS) do
@@ -338,6 +315,7 @@ local function refreshUI()
     if isSmelt then
         local def = MetalData.IngotDef("rose")
         local can = MetalData.CanAlloy(Store.state, "rose")
+        local yield = tonumber(def.alloyYield) or 4
         smeltBtn:SetDisabled(not can or S.smelting)
         smeltBtn:SetText(S.smelting and "合炼中…" or "合炼玫瑰金")
         if recipeBtns.goRefinery then
@@ -345,7 +323,7 @@ local function refreshUI()
             recipeBtns.goRefinery:SetText(oreN > 0 and string.format("坊市提纯(%d)", oreN) or "去提纯")
         end
         if hintLbl then
-            hintLbl:SetText(S.smelting and "炉火正旺 · 金银熔合" or string.format("%s · %s → 2锭", def.name, def.recipeText or ""))
+            hintLbl:SetText(S.smelting and "炉火正旺 · 金银熔合" or string.format("%s · %s → %d锭", def.name, def.recipeText or "", yield))
         end
     elseif S.phase == "prep" then
         local pd = MetalData.ProductDef(S.product)
@@ -360,14 +338,14 @@ local function refreshUI()
                 craftCostLbl:SetText(string.format("%s · 解锁后可无限浇铸", mold.name))
                 craftCostLbl:SetStyle({ fontColor = C.gold })
             elseif not inlayOk then
-                craftCostLbl:SetText(string.format("缺少%s配石（点下方前往补货）", MultiData.SHORT[S.inlay] or "宝石"))
+                craftCostLbl:SetText(string.format("缺少%s配石", MultiData.SHORT[S.inlay] or "宝石"))
                 craftCostLbl:SetStyle({ fontColor = C.warn })
             elseif missing > 0 then
-                craftCostLbl:SetText(string.format("缺 %d 锭%s · 市价急购 %s 金", missing, md.name, Kit.FmtMoney(needGold)))
+                craftCostLbl:SetText(string.format("缺 %d 锭%s · 急购 %s 金", missing, md.name, Kit.FmtMoney(needGold)))
                 craftCostLbl:SetStyle({ fontColor = C.warn })
             else
                 local inlayNote = (S.inlay == "none") and "素工" or ((MultiData.SHORT[S.inlay] or "") .. "×1")
-                craftCostLbl:SetText(string.format("消耗：%s ×%d（余 %d）· %s", md.name, pd.ingots, own, inlayNote))
+                craftCostLbl:SetText(string.format("耗%s×%d（余%d）· %s", md.name, pd.ingots, own, inlayNote))
                 craftCostLbl:SetStyle({ fontColor = C.gold })
             end
         end
@@ -394,10 +372,17 @@ local function refreshUI()
                     hintLbl:SetText(string.format("%s · 约 %.1fg · %s", pd.name, pd.grams, (S.inlay == "none") and "素工" or (MultiData.SHORT[S.inlay] or "")))
                 end
             end
+        elseif (Store.state.money or 0) < needGold then
+            craftBtn:SetText("去买金料")
+            craftBtn:SetVisualState("jade", { 246, 252, 244, 255 }, 1.0)
+            craftBtn:SetDisabled(false)
+            if hintLbl then
+                hintLbl:SetText(string.format("%s · 缺 %d 锭", pd.name, missing))
+            end
         else
             craftBtn:SetText(string.format("急购(%s金)", Kit.FmtMoney(needGold)))
             craftBtn:SetVisualState("gold", { 24, 28, 24, 255 }, 1.0)
-            craftBtn:SetDisabled((Store.state.money or 0) < needGold)
+            craftBtn:SetDisabled(false)
             if hintLbl then
                 hintLbl:SetText(string.format("%s · 约 %.1fg · 耗%d锭", pd.name, pd.grams, pd.ingots))
             end
@@ -759,7 +744,7 @@ local function beginCraftOrUnlockMold()
     local missing = max(0, pd.ingots - own)
     local payGold = missing * MetalData.UrgentPrice(S.metal)
     if payGold > 0 and (Store.state.money or 0) < payGold then
-        Kit.ShowToast("金锭与金币皆不足", true)
+        App.Goto("market_hub", { view = "metal_shop" })
         return
     end
     if S.inlay ~= "none" then
@@ -803,11 +788,15 @@ local function beginCraftOrUnlockMold()
 end
 
 function M.Build()
-    local topbar = Kit.Topbar {
+    topbar = Kit.Topbar {
         backText = "工坊",
         onBack = function()
             if S and S.consumed then refundConsumed(false) end
-            App.Goto("workshop", {})
+            if S and S.returnStage then
+                App.Goto(S.returnStage, S.returnTab and { tab = S.returnTab } or {})
+            else
+                App.Goto("workshop", {})
+            end
         end,
     }
 
@@ -915,196 +904,168 @@ function M.Build()
         },
     }
 
-    -- 2. 塑形准备区（左侧行标题：做法 / 款式 / 金料 / 镶嵌 + 强反差选中态 + 耗材汇总）
-    local function makeLabeledRow(lblTxt, rowH, childrenList)
-        return UI.Panel {
-            width = "100%",
-            height = rowH,
-            flexDirection = "row",
-            alignItems = "center",
-            gap = 6,
-            children = {
-                UI.Label {
-                    text = lblTxt,
-                    width = 30,
-                    fontSize = 12,
-                    fontFamily = "serif",
-                    fontWeight = "bold",
-                    fontColor = C.gold,
-                    whiteSpace = "nowrap",
-                    flexShrink = 0,
-                },
-                UI.Panel {
-                    flexGrow = 1,
-                    flexBasis = 0,
-                    height = rowH,
-                    flexDirection = "row",
-                    gap = 4,
-                    children = childrenList,
-                },
+    -- 2. 塑形准备区（2×2 统一选择键 + 耗材汇总 + 主操作键，绝不铺陈 (0) 缺货项）
+    local function openModePicker()
+        if not S or S.phase ~= "prep" then return end
+        OwnedPicker.Open({
+            title = "选择做法",
+            items = {
+                { key = "hand", label = "手工锻打", sub = "锤打塑形 · 任选肌理纹", icon = "Textures/Metal/metal_bangle.png", active = true },
+                { key = "mold", label = "模具浇铸", sub = "需已解锁模具 · 浇注成型", icon = "Textures/Metal/forge_crucible.png", active = true },
             },
-        }
-    end
-
-    local mdRow, pRow, mRow, iRow = {}, {}, {}, {}
-    for _, md in ipairs(MODE_CHIPS) do
-        local b = Kit.Btn {
-            text = md.label,
-            variant = "secondary",
-            flexGrow = 1,
-            flexBasis = 0,
-            height = 32,
-            paddingHorizontal = 4,
-            fontSize = 12,
-            onClick = function()
-                if not S or S.phase ~= "prep" then return end
-                S.mode = md.key
+            selectedKey = S.mode,
+            confirmText = "选用做法",
+            onSelect = function(it)
+                S.mode = it.key
+                if S.mode == "mold" then
+                    local curMold = MetalData.MoldForProduct(S.product)
+                    if not Store.HasMold(curMold.id) then
+                        for _, pk in ipairs(MetalData.PRODUCT_ORDER) do
+                            local mld = MetalData.MoldForProduct(pk)
+                            if Store.HasMold(mld.id) then
+                                S.product = pk
+                                break
+                            end
+                        end
+                    end
+                end
                 rebuildStage3D()
                 refreshUI()
             end,
-        }
-        modeBtns[md.key] = b
-        mdRow[#mdRow + 1] = b
+        })
     end
 
-    for _, pk in ipairs(MetalData.PRODUCT_ORDER) do
-        local btn = Kit.Btn {
-            text = "",
-            variant = "secondary",
-            width = "100%",
-            height = 48,
-            paddingHorizontal = 2,
-            onClick = function()
-                if not S or S.phase ~= "prep" then return end
-                S.product = pk
-                rebuildStage3D()
-                refreshUI()
-            end,
-        }
-        prodBtns[pk] = btn
-        local overlay = Kit.Canvas {
-            position = "absolute",
-            left = 0, top = 0, width = "100%", height = "100%",
-            pointerEvents = "none",
-            onDraw = function(vg, _, _, cw, ch)
-                local ps = prodState[pk]
-                if not ps then return end
-                local tintCol = ps.sel and nvgRGBA(24, 28, 24, 255) or nvgRGBA(232, 224, 206, 245)
-                Draw.ImageBox(vg, PROD_ICONS[pk], cw * 0.5, 16, 22, 22, 0, ps.sel and 1.0 or 0.92, tintCol)
-                local tc = ps.sel and { 24, 28, 24, 255 } or { 234, 228, 214, 255 }
-                Draw.TextFit(vg, cw * 0.5, 37, ps.text or "", cw - 6, 10.5, tc, "c", "m", "serif", "bold")
-            end,
-        }
-        pRow[#pRow + 1] = UI.Panel {
-            flexGrow = 1, flexBasis = 0, height = 48,
-            children = { btn, overlay },
-        }
-    end
-
-    for _, mc in ipairs(METAL_CHIPS) do
-        local btn = Kit.Btn {
-            text = "",
-            variant = "secondary",
-            width = "100%",
-            height = 30,
-            paddingHorizontal = 2,
-            onClick = function()
-                if not S or S.phase ~= "prep" then return end
-                S.metal = mc.key
-                rebuildStage3D()
-                refreshUI()
-            end,
-        }
-        metalBtns[mc.key] = btn
-        local dotCol = mc.col
-        local overlay = Kit.Canvas {
-            position = "absolute",
-            left = 0, top = 0, width = "100%", height = "100%",
-            pointerEvents = "none",
-            onDraw = function(vg, _, _, cw, ch)
-                local ms = metalState[mc.key]
-                if not ms then return end
-                local txt = ms.text or mc.label
-                local txtW = min(cw - 18, Draw.MeasureWidth(vg, txt, 11, "serif", "bold"))
-                local totalW = 9 + 4 + txtW
-                local x0 = floor((cw - totalW) * 0.5)
-                nvgBeginPath(vg)
-                nvgCircle(vg, x0 + 4, ch * 0.5, 4)
-                nvgFillColor(vg, nvgRGBA(dotCol[1], dotCol[2], dotCol[3], ms.dim and 130 or 255))
-                nvgFill(vg)
-                local tc = ms.sel and { 246, 252, 244, 255 } or (ms.dim and { 154, 148, 138, 196 } or { 232, 226, 212, 255 })
-                Draw.TextFit(vg, x0 + 12, ch * 0.5, txt, cw - 16, 11, tc, "l", "m", "serif", "bold")
-            end,
-        }
-        mRow[#mRow + 1] = UI.Panel {
-            flexGrow = 1, flexBasis = 0, height = 30,
-            children = { btn, overlay },
-        }
-    end
-
-    for _, ic in ipairs(INLAY_CHIPS) do
-        if ic.key == "none" then
-            local b = Kit.Btn {
-                text = "素工",
-                variant = "secondary",
-                flexGrow = 1.05,
-                flexBasis = 0,
-                height = 28,
-                paddingHorizontal = 2,
-                fontSize = 11,
-                onClick = function()
-                    if not S or S.phase ~= "prep" then return end
-                    S.inlay = "none"
-                    rebuildStage3D()
-                    refreshUI()
-                end,
-            }
-            inlayBtns[ic.key] = b
-            iRow[#iRow + 1] = b
-        else
-            local btn = Kit.Btn {
-                text = "",
-                variant = "secondary",
-                width = "100%",
-                height = 28,
-                paddingHorizontal = 2,
-                onClick = function()
-                    if not S or S.phase ~= "prep" then return end
-                    S.inlay = ic.key
-                    rebuildStage3D()
-                    refreshUI()
-                end,
-            }
-            inlayBtns[ic.key] = btn
-            local dotCol = ic.col
-            local overlay = Kit.Canvas {
-                position = "absolute",
-                left = 0, top = 0, width = "100%", height = "100%",
-                pointerEvents = "none",
-                onDraw = function(vg, _, _, cw, ch)
-                    local is = inlayState[ic.key]
-                    if not is then return end
-                    local txt = is.text or ic.label
-                    local txtW = min(cw - 16, Draw.MeasureWidth(vg, txt, 10.5, "serif", "bold"))
-                    local totalW = 7 + 4 + txtW
-                    local x0 = floor((cw - totalW) * 0.5)
-                    nvgBeginPath(vg)
-                    nvgCircle(vg, x0 + 3.5, ch * 0.5, 3.5)
-                    nvgFillColor(vg, nvgRGBA(dotCol[1], dotCol[2], dotCol[3], is.dim and 125 or 255))
-                    nvgFill(vg)
-                    local tc = is.sel and { 24, 28, 24, 255 } or (is.dim and { 154, 148, 138, 196 } or { 232, 226, 212, 255 })
-                    Draw.TextFit(vg, x0 + 10, ch * 0.5, txt, cw - 14, 10.5, tc, "l", "m", "serif", "bold")
-                end,
-            }
-            iRow[#iRow + 1] = UI.Panel {
-                flexGrow = 1, flexBasis = 0, height = 28,
-                children = { btn, overlay },
-            }
+    local function openProdPicker()
+        if not S or S.phase ~= "prep" then return end
+        local items = {}
+        for _, pk in ipairs(MetalData.PRODUCT_ORDER) do
+            local pd = MetalData.ProductDef(pk)
+            if S.mode == "mold" then
+                local mld = MetalData.MoldForProduct(pk)
+                if Store.HasMold(mld.id) then
+                    items[#items + 1] = {
+                        key = pk,
+                        label = mld.name,
+                        sub = string.format("%s · 耗%d锭", mld.patternName, pd.ingots),
+                        icon = PROD_ICONS[pk],
+                        active = true,
+                    }
+                end
+            else
+                items[#items + 1] = {
+                    key = pk,
+                    label = pd.name,
+                    sub = string.format("约%.1fg · 耗%d锭", pd.grams, pd.ingots),
+                    icon = PROD_ICONS[pk],
+                    active = true,
+                }
+            end
         end
+        OwnedPicker.Open({
+            title = S.mode == "mold" and "选择模具" or "选择款式",
+            items = items,
+            selectedKey = S.product,
+            emptyText = "暂无可用模具",
+            confirmText = "选用款式",
+            footerAction = (S.mode == "mold") and {
+                text = "去购模具",
+                onClick = function() App.Goto("market_hub", { view = "mold_shop" }) end,
+            } or nil,
+            onSelect = function(it)
+                S.product = it.key
+                rebuildStage3D()
+                refreshUI()
+            end,
+        })
     end
+
+    local function openMetalPicker()
+        if not S or S.phase ~= "prep" then return end
+        local need = MetalData.ProductDef(S.product).ingots or 1
+        local items = {}
+        for _, mc in ipairs(METAL_CHIPS) do
+            local cnt = Store.IngotCount(mc.key)
+            if cnt > 0 then
+                local mDef = MetalData.IngotDef(mc.key)
+                items[#items + 1] = {
+                    key = mc.key,
+                    label = mDef.name,
+                    sub = string.format("现有 %d 锭 · 本次耗 %d 锭", cnt, need),
+                    icon = mc.icon,
+                    tint = mc.tint and nvgRGBA(mc.tint[1], mc.tint[2], mc.tint[3], mc.tint[4]) or nil,
+                    active = (cnt >= need),
+                    dotCol = (cnt < need) and { 212, 134, 62 } or nil,
+                }
+            end
+        end
+        OwnedPicker.Open({
+            title = "选择金料",
+            items = items,
+            selectedKey = S.metal,
+            emptyText = "暂无可用金银锭",
+            confirmText = "选用金料",
+            footerAction = {
+                text = "去买金料",
+                onClick = function() App.Goto("market_hub", { view = "metal_shop" }) end,
+            },
+            onSelect = function(it)
+                S.metal = it.key
+                rebuildStage3D()
+                refreshUI()
+            end,
+        })
+    end
+
+    local function openInlayPicker()
+        if not S or S.phase ~= "prep" then return end
+        local items = {}
+        for _, ic in ipairs(INLAY_CHIPS) do
+            if ic.key == "none" then
+                items[#items + 1] = {
+                    key = "none",
+                    label = "素工打制",
+                    sub = "纯金属不嵌配石",
+                    icon = ic.icon,
+                    active = true,
+                }
+            else
+                local cnt = MultiData.Count(Store.state, ic.key)
+                if cnt > 0 then
+                    items[#items + 1] = {
+                        key = ic.key,
+                        label = MetalData.INLAY_NAMES[ic.key] or ic.label,
+                        sub = string.format("现有 %d 粒 · 耗 1 粒", cnt),
+                        icon = ic.icon,
+                        tint = ic.tint and nvgRGBA(ic.tint[1], ic.tint[2], ic.tint[3], ic.tint[4]) or nil,
+                        active = true,
+                    }
+                end
+            end
+        end
+        OwnedPicker.Open({
+            title = "选择镶嵌",
+            items = items,
+            selectedKey = S.inlay,
+            confirmText = "选用镶嵌",
+            footerAction = {
+                text = "去买配石",
+                onClick = function() App.Goto("market_hub", { view = "melee_shop" }) end,
+            },
+            onSelect = function(it)
+                S.inlay = it.key
+                rebuildStage3D()
+                refreshUI()
+            end,
+        })
+    end
+
+    trigMode = OwnedPicker.MakeTrigger({ id = "fgTrigMode", label = "做法", value = "手工锻打", flexGrow = 1, flexBasis = 0, height = 48, onClick = openModePicker })
+    trigProd = OwnedPicker.MakeTrigger({ id = "fgTrigProd", label = "款式", value = "手镯", flexGrow = 1, flexBasis = 0, height = 48, onClick = openProdPicker })
+    trigMetal = OwnedPicker.MakeTrigger({ id = "fgTrigMetal", label = "金料", value = "足金", dotCol = { 246, 206, 98 }, flexGrow = 1, flexBasis = 0, height = 48, onClick = openMetalPicker })
+    trigInlay = OwnedPicker.MakeTrigger({ id = "fgTrigInlay", label = "镶嵌", value = "素工", flexGrow = 1, flexBasis = 0, height = 48, onClick = openInlayPicker })
 
     craftCostLbl = UI.Label {
-        text = "消耗：纯金锭 ×1",
+        text = "耗纯金锭×1",
         width = "100%",
         height = 20,
         fontSize = 11.5,
@@ -1116,25 +1077,22 @@ function M.Build()
         text = "开炉打制",
         variant = "gold",
         width = "100%",
-        height = 40,
+        height = 42,
         fontSize = 13.5,
         onClick = beginCraftOrUnlockMold,
     }
-    craftPanel = Kit.SkinPanel {
-        skin = "dock",
+    craftPanel = UI.Panel {
+        id = "forgeCraftPanel",
         position = "absolute",
-        left = 12,
-        right = 12,
-        bottom = 12,
-        padding = 10,
-        gap = 5,
+        left = 14,
+        right = 14,
+        bottom = 16,
+        gap = 6,
         visible = false,
         pointerEvents = "auto",
         children = {
-            makeLabeledRow("做法", 32, mdRow),
-            makeLabeledRow("款式", 48, pRow),
-            makeLabeledRow("金料", 30, mRow),
-            makeLabeledRow("镶嵌", 28, iRow),
+            UI.Panel { width = "100%", flexDirection = "row", gap = 8, children = { trigMode, trigProd } },
+            UI.Panel { width = "100%", flexDirection = "row", gap = 8, children = { trigMetal, trigInlay } },
             craftCostLbl,
             craftBtn,
         },
@@ -1459,6 +1417,9 @@ function M.Enter(data)
     local turn = Bench.Turn.new(holder, { mode = "turntable", yaw = -18, pitch = -16, auto = 0 })
     local sparks = Fx.Puffs.new(root, { max = 64, size = 0.11, color = { 1.0, 0.78, 0.28 }, additive = true, opacity = 0.96, drag = 1.8, gravity = 1.4 })
 
+    local initProd = data.product or "bangle"
+    local needIng = MetalData.ProductDef(initProd).ingots or 1
+    local initMetal = data.metal or Store.BestOwnedMetal(needIng) or Store.FirstOwnedMetal() or "gold"
     S = {
         root = root,
         bench = bench,
@@ -1470,10 +1431,12 @@ function M.Enter(data)
         mode = (data.mode == "mold") and "mold" or "hand",
         tool = "extend",
         recipe = "rose",
-        product = data.product or "bangle",
-        metal = data.metal or "gold",
+        product = initProd,
+        metal = initMetal,
         inlay = data.inlay or "none",
-        shape = makeFreshShape("hand", data.product or "bangle"),
+        returnStage = data.returnStage,
+        returnTab = data.returnTab,
+        shape = makeFreshShape("hand", initProd),
         morph = 1.0,
         heat = 0.0,
         shake = 0.0,
@@ -1485,6 +1448,9 @@ function M.Enter(data)
         time = 0,
         camTo = { Vector3(0, 1.45, -5.8), Vector3(0.2, -0.1, 0) },
     }
+    if topbar and topbar.backBtn then
+        topbar.backBtn:SetText(S.returnStage == "crafthub" and "精工台" or "工坊")
+    end
     rebuildStage3D()
     if S.camTo and Gfx.cameraNode then
         Gfx.cameraNode.position = S.camTo[1]
@@ -1557,6 +1523,7 @@ function M.Update(dt)
 end
 
 function M.Exit()
+    OwnedPicker.Close()
     Audio.Loop("rub", 0)
     if Gfx.keyNode then
         Gfx.keyNode.position = Vector3(-3.5, 6.5, -4.5)
@@ -1621,6 +1588,22 @@ function M.DebugAddPolish(delta)
     if pp >= 1.0 then
         finishForgedPiece()
     end
+end
+
+function M._GetQa()
+    return {
+        S = S,
+        topbar = topbar,
+        smeltPanel = smeltPanel,
+        craftPanel = craftPanel,
+        hintLbl = hintLbl,
+        craftCostLbl = craftCostLbl,
+        craftBtn = craftBtn,
+        trigMode = trigMode,
+        trigProd = trigProd,
+        trigMetal = trigMetal,
+        trigInlay = trigInlay,
+    }
 end
 
 return M

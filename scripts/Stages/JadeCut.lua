@@ -34,7 +34,7 @@ local min, max, floor, abs, sin, cos, sqrt, PI =
 ---@type table|nil
 local S = nil
 ---@type table|nil
-local page, topbar, nextBtn, altBtn, undoBtn, brushRow, brushSlider, halfSwitchRow, halfBtnB, halfBtnA
+local page, topbar, nextBtn, storeBtn, altBtn, undoBtn, brushRow, brushSlider, halfSwitchRow, halfBtnB, halfBtnA
 ---@type table<string, table>
 local toolBtns = {}
 
@@ -207,15 +207,21 @@ local function refreshToolButtons()
         local hasPartner = S.rough.partner ~= nil
         local isScrap = (S.bestVal or 0) <= 0
         local showAlt = isScrap or hasPartner or S.fromAuction or S.publicMode or (S.bestVal or 0) >= costRef * 2.0
+        local showStore = (not isScrap) and (not S.soldOut)
+        if storeBtn then
+            storeBtn:SetVisible(showStore)
+            storeBtn:SetDisabled(S.cutting or S.soldOut or blocked)
+        end
         if altBtn then
             altBtn:SetVisible(showAlt)
-            altBtn:SetText(hasPartner and "合股分红" or (S.publicMode and "当场出手" or (isScrap and "碎料回收" or "现场卖料")))
+            altBtn:SetText(hasPartner and "分红" or (S.publicMode and "出手" or (isScrap and "回收" or "卖料")))
             altBtn:SetDisabled(S.cutting or S.soldOut or blocked)
         end
         nextBtn:SetVisible(true)
-        nextBtn:SetText(hasPartner and "买断取料" or "去取料")
+        nextBtn:SetText(hasPartner and "买断取料" or (showAlt and "取料" or "去取料"))
         nextBtn:SetDisabled(S.cutting or S.soldOut or blocked)
     elseif S.windowOffer then
+        if storeBtn then storeBtn:SetVisible(false) end
         if altBtn then
             altBtn:SetVisible(true)
             altBtn:SetText("卖半明料")
@@ -223,6 +229,7 @@ local function refreshToolButtons()
         end
         nextBtn:SetVisible(false)
     else
+        if storeBtn then storeBtn:SetVisible(false) end
         if altBtn then altBtn:SetVisible(false) end
         nextBtn:SetVisible(true)
         nextBtn:SetText("去取料")
@@ -950,6 +957,31 @@ local function performOptimalCut()
     performSawCutPlane(plan.n, plan.d, plan.tag)
 end
 
+local function saveSlicedSlab(silent)
+    if not S or not S.sliced or S.soldOut or S.slabSaved then return false end
+    if (S.bestVal or 0) <= 0 or not S.cut then return false end
+    if S.rough and S.rough.partner then
+        if silent then return false end
+        local buyout = S.buyoutCost or floor((S.bestVal or 1000) * 0.36)
+        if not Economy.SpendMoney(buyout, "买断合股毛料") then
+            Kit.ShowToast(string.format("买断需 %s 金，金币不足", Kit.FmtMoney(buyout)), true)
+            return false
+        end
+        S.rough.costPaid = (S.rough.costPaid or 0) + buyout
+        S.rough.partner = nil
+        Kit.RefreshChrome()
+        Audio.Play("coin")
+    end
+    local slab, err = Store.AddJadeSlab(S.rough, S.cut, S.bestVal)
+    if not slab then
+        if not silent then Kit.ShowToast(err or "切料库已满", true) end
+        return false
+    end
+    S.slabSaved = true
+    Store.Flush()
+    return true
+end
+
 function M.Build()
     topbar = Kit.Topbar {
         backText = "工坊",
@@ -958,6 +990,11 @@ function M.Build()
             if S and S.publicMode and S.viewMode == "closeup" then
                 switchPublicView("overview", false)
             else
+                if S and S.sliced and not S.soldOut and not S.slabSaved and (S.bestVal or 0) > 0 and not (S.rough and S.rough.partner) then
+                    if saveSlicedSlab(true) then
+                        Kit.ShowToast("切料已自动暂存")
+                    end
+                end
                 App.Goto(returnDest(), {})
             end
         end,
@@ -1217,12 +1254,32 @@ function M.Build()
     undoBtn = Kit.Btn {
         text = "回刀",
         variant = "secondary",
-        width = 64,
+        width = 56,
         height = 44,
-        paddingHorizontal = 4,
-        fontSize = 12.5,
+        paddingHorizontal = 2,
+        fontSize = 12,
         visible = false,
         onClick = undoLastCut,
+    }
+
+    storeBtn = Kit.Btn {
+        text = "存切料",
+        variant = "gold",
+        flexGrow = 1,
+        flexBasis = 0,
+        flexShrink = 1,
+        height = 44,
+        paddingHorizontal = 2,
+        fontSize = 12,
+        visible = false,
+        onClick = function()
+            if not S or not S.sliced or S.soldOut or isInputBlocked() then return end
+            if saveSlicedSlab(false) then
+                Audio.Play("pop", 0.75)
+                Kit.ShowToast("已存切料，可去精工台加工")
+                App.Goto(returnDest(), {})
+            end
+        end,
     }
 
     nextBtn = Kit.Btn {
@@ -1254,6 +1311,7 @@ function M.Build()
             if S.undoField then S.undoField:Destroy(); S.undoField = nil end
             S.halfA = nil
             S.halfB = nil
+            S.slabSaved = true
             App.Goto("jadeplan", {
                 rough = S.rough,
                 fieldB = fb,
@@ -1726,7 +1784,7 @@ function M.Build()
                 flexDirection = "row",
                 gap = 6,
                 pointerEvents = "box-none",
-                children = { bWin, bTorch, bSaw, undoBtn, altBtn, nextBtn },
+                children = { bWin, bTorch, bSaw, undoBtn, altBtn, storeBtn, nextBtn },
             },
             offerMask,
         },

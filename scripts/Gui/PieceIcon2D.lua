@@ -203,6 +203,13 @@ function M.Draw(vg, piece, cx, cy, boxW, boxH, opts)
     if piece.kind == "multi" then
         local mT = metalColor(piece.metal or "gold", locked)
         local st = piece.product or "tennis"
+        local multiSpr = (st == "beads" and "Textures/Cabinet/multi_beads.png")
+            or (st == "choker" and "Textures/Cabinet/multi_choker.png")
+            or "Textures/Cabinet/multi_tennis.png"
+        local sprTint = (not locked and (piece.metal == nil or piece.metal == "gold")) and nil or mT
+        if Draw.ImageBox(vg, multiSpr, cx, cy, sz * 0.90, sz * 0.90, 0, alpha, sprTint) then
+            return
+        end
         if st == "beads" then
             drawMeleeRing(vg, piece.seats, cx, cy + sz * 0.02, sz * 0.34, sz * 0.29, max(2.2, sz * 0.056), 16, mT, locked)
         elseif st == "choker" then
@@ -219,8 +226,11 @@ function M.Draw(vg, piece, cx, cy, boxW, boxH, opts)
         local jTint = jadeColor(piece, locked)
 
         if prod == "carving" then
-            Draw.ImageBox(vg, "Textures/Cabinet/silk_cord.png", cx, cy - sz * 0.30, sz * 0.40, sz * 0.46, 0, locked and 0.35 or 0.96, locked and nvgRGBA(88, 72, 74, 140) or nil)
-            drawCarvingIcon(vg, piece, cx, cy + sz * 0.07, sz * 0.80, locked, jTint)
+            local cTint = (not locked and (piece.hue == nil or piece.hue == "green")) and nil or jTint
+            if not Draw.ImageBox(vg, "Textures/Cabinet/jade_carving.png", cx, cy, sz * 0.90, sz * 0.90, 0, alpha, cTint) then
+                Draw.ImageBox(vg, "Textures/Cabinet/silk_cord.png", cx, cy - sz * 0.30, sz * 0.40, sz * 0.46, 0, locked and 0.35 or 0.96, locked and nvgRGBA(88, 72, 74, 140) or nil)
+                drawCarvingIcon(vg, piece, cx, cy + sz * 0.07, sz * 0.80, locked, jTint)
+            end
         elseif prod == "buckle" or prod == "plaque" then
             -- 先绘背面微露朱红挂绳，再叠前方玉牌/平安扣
             Draw.ImageBox(vg, "Textures/Cabinet/silk_cord.png", cx, cy - sz * 0.24, sz * 0.44, sz * 0.50, 0, locked and 0.35 or 0.96, locked and nvgRGBA(88, 72, 74, 140) or nil)
@@ -262,10 +272,14 @@ function M.Draw(vg, piece, cx, cy, boxW, boxH, opts)
     -- 宝石首饰：戒托 / 吊坠 + 切工宝石
     local cutKey = piece.cut or "round"
     local cutSpr = CUT_SPRITES[cutKey] or CUT_SPRITES.round
+    local gTint = gemColor(piece, locked)
+    if piece.loose == true then
+        Draw.ImageBox(vg, cutSpr, cx, cy, sz * 0.80, sz * 0.80, 0, alpha, gTint)
+        return
+    end
     local mount = piece.mount or piece.kind or "ring"
     if mount == "gem" then mount = "ring" end
     local mTint = metalColor(piece.metal or "gold", locked)
-    local gTint = gemColor(piece, locked)
 
     local gcx, gcy, gsz = cx, cy, sz * 0.34
     local halo = type(piece.halo) == "table" and piece.halo.seats
@@ -278,7 +292,9 @@ function M.Draw(vg, piece, cx, cy, boxW, boxH, opts)
         if halo then drawMeleeRing(vg, halo, gcx, gcy, gw * 0.66, gh * 0.66, max(1.3, sz * 0.024), 16, mTint, locked) end
         Draw.ImageBox(vg, cutSpr, gcx, gcy, gw, gh, 0, alpha, gTint)
     elseif mount == "earrings" then
-        -- 耳饰：顶部弯钩 + 宝石吊坠
+        if Draw.ImageBox(vg, "Textures/Cabinet/gem_earrings.png", cx, cy, sz * 0.88, sz * 0.88, 0, alpha, nil) then
+            return
+        end
         nvgBeginPath(vg)
         nvgArc(vg, cx, cy - sz * 0.24, sz * 0.14, PI * 0.9, PI * 2.15, NVG_CW or 2)
         nvgStrokeColor(vg, mTint)
@@ -296,7 +312,9 @@ function M.Draw(vg, piece, cx, cy, boxW, boxH, opts)
         if halo then drawMeleeRing(vg, halo, gcx, gcy, gw * 0.72, gh * 0.72, max(1.3, sz * 0.024), 16, mTint, locked) end
         Draw.ImageBox(vg, cutSpr, gcx, gcy, gw, gh, 0, alpha, gTint)
     elseif mount == "brooch" then
-        -- 胸针：八芒星芒金框 + 宝石居中
+        if Draw.ImageBox(vg, "Textures/Cabinet/gem_brooch.png", cx, cy, sz * 0.88, sz * 0.88, 0, alpha, nil) then
+            return
+        end
         local gw = (cutKey == "round" or cutKey == "princess") and sz * 0.32 or sz * 0.28
         local gh = (cutKey == "round" or cutKey == "princess") and sz * 0.32 or sz * 0.36
         gcy = cy

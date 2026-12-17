@@ -9,6 +9,7 @@ local CertData = require("Data/CertData")
 local Store = require("Core/Store")
 local Economy = require("Core/Economy")
 local Audio = require("Core/Audio")
+local MountHelper = require("Gui/MountHelper")
 local Config = require("Config")
 local Gfx = require("Core/Gfx")
 local Judge = require("Core/Judge")
@@ -35,20 +36,11 @@ local chrBar, chrPageLbl, chrPrevBtn, chrNextBtn
 ---@type table|nil
 local certTitleLbl, certSubLbl, certQuoteLbl, certSellBtn, certDeliverBtn, certVipBtn, certCarveBtn, certMountBtn, certMoveBtn, certShowcaseBtn, certLabBtn, certViewBtn, lightBtn
 ---@type table|nil
-local mountMask, mountCostLbl, mountDiffLbl, mountConfirmBtn, payCashBtn, payIngotBtn, qaMountHooks
+local qaMountHooks = nil
 ---@type table|nil
 local deliverCfmMask, deliverCfmBodyLbl, deliverCfmOkCb
----@type table<string, table>
-local mountMetalBtns = {}
 ---@type table[]
 local certFactLabels = {}
-
-local MOUNT_METALS = {
-    { key = "silver",   short = "925银" },
-    { key = "gold",     short = "18K金" },
-    { key = "rose",     short = "玫瑰金" },
-    { key = "platinum", short = "铂金" },
-}
 
 local LIGHT_MODES = {
     { label = "暖光", bg = { 0.043, 0.035, 0.031 }, keyCol = { 1.0, 0.95, 0.86 }, keyMul = 1.65, rimMul = 0.90, pieceLight = 1.00 },
@@ -228,7 +220,7 @@ local function closeInspect()
     S.matchOrderIdx = nil
     if lightBtn then lightBtn:SetVisible(false) end
     if inspectPanel then inspectPanel:SetVisible(false) end
-    if mountMask then mountMask:SetVisible(false) end
+    MountHelper.Close()
     if modeBar then modeBar:SetVisible(true) end
     setHome2DBackground()
     rebuildCabinetSlots()
@@ -626,206 +618,19 @@ function M.Build()
         end,
     }
 
-    local refreshMountModal
-    local openMountModal
-    local setMountOpt
-    local confirmMount
-
-    refreshMountModal = function()
-        if not S then return end
-        local m = S.mountMetal or "gold"
-        local mDef = Species.METALS[m] or Species.METALS.gold
-        local ownIngots = Store.IngotCount(m)
-        if S.mountUseIngot and ownIngots < 1 then
-            S.mountUseIngot = false
-        end
-        for _, md in ipairs(MOUNT_METALS) do
-            local btn = mountMetalBtns[md.key]
-            if btn then
-                btn:SetText(string.format("%s(%d)", md.short, Store.IngotCount(md.key)))
-                btn:SetActive(m == md.key, "gold")
-            end
-        end
-        if payCashBtn then payCashBtn:SetActive(not S.mountUseIngot, "gold") end
-        if payIngotBtn then
-            payIngotBtn:SetDisabled(ownIngots < 1)
-            payIngotBtn:SetActive(S.mountUseIngot == true, "jade")
-        end
-
-        local mountPrice = floor(mDef.price or 2200)
-        local setFee = 350
-        local totalCost = mountPrice + setFee
-        if mountCostLbl then
-            mountCostLbl:SetText(string.format("空托 %s + 镶工 %d = %s金", Kit.FmtMoney(mountPrice), setFee, Kit.FmtMoney(totalCost)))
-        end
-        local money = floor(Store.state.money or 0)
-        local canConfirm = false
-        if S.mountUseIngot then
-            local melt = floor((MetalData.IngotDef(m) and MetalData.IngotDef(m).sellPrice) or 0)
-            local diff = melt - totalCost
-            canConfirm = (ownIngots >= 1) and (diff >= 0 or money >= -diff)
-            if mountDiffLbl then
-                if diff >= 0 then
-                    mountDiffLbl:SetText(string.format("耗1枚%s锭 · 返余料 +%s金", mDef.name, Kit.FmtMoney(diff)))
-                else
-                    mountDiffLbl:SetText(string.format("耗1枚%s锭 · 补差价 -%s金", mDef.name, Kit.FmtMoney(-diff)))
-                end
-            end
-        else
-            canConfirm = (money >= totalCost)
-            if mountDiffLbl then
-                mountDiffLbl:SetText(canConfirm and string.format("当前余额 %s 金", Kit.FmtMoney(money)) or string.format("余额不足（需 %s 金）", Kit.FmtMoney(totalCost)))
-            end
-        end
-        if mountConfirmBtn then
-            mountConfirmBtn:SetDisabled(not canConfirm)
-        end
-    end
-
-    setMountOpt = function(metalId, useIngot)
-        if not S then return end
-        if metalId ~= nil then S.mountMetal = metalId end
-        if useIngot ~= nil then S.mountUseIngot = (useIngot == true) end
-        refreshMountModal()
-    end
-
-    openMountModal = function()
+    local function openMountModal()
         if not S or not S.inspectPiece then return end
-        local p = S.inspectPiece
-        if p.master or p.kind ~= "jade" or p.product ~= "cabochon" or p.metal then return end
-        S.mountMetal = S.mountMetal or "gold"
-        if S.mountUseIngot == nil then
-            S.mountUseIngot = Store.IngotCount(S.mountMetal) >= 1
-        end
-        refreshMountModal()
-        if mountMask then mountMask:SetVisible(true) end
-    end
-
-    confirmMount = function()
-        if not S or not S.inspectPiece then return end
-        local p = S.inspectPiece
-        if p.master or p.kind ~= "jade" or p.product ~= "cabochon" or p.metal then return end
-        local m = S.mountMetal or "gold"
-        local mDef = Species.METALS[m] or Species.METALS.gold
-        local totalCost = floor(mDef.price or 2200) + 350
-        if S.mountUseIngot then
-            if Store.IngotCount(m) < 1 then
-                Kit.ShowToast("自备金属锭不足", true)
-                refreshMountModal()
-                return
-            end
-            local melt = floor((MetalData.IngotDef(m) and MetalData.IngotDef(m).sellPrice) or 0)
-            local diff = melt - totalCost
-            if diff < 0 and (Store.state.money or 0) < -diff then
-                Kit.ShowToast("金币不足以补差价", true)
-                refreshMountModal()
-                return
-            end
-            if not Store.ConsumeIngot(m, 1) then return end
-            if diff > 0 then
-                Economy.AddMoney(diff, "蛋面镶嵌余料折返")
-            elseif diff < 0 then
-                Economy.SpendMoney(-diff, "蛋面镶嵌补差")
-            end
-        else
-            if not Economy.SpendMoney(totalCost, "蛋面空托与镶工：" .. (mDef.name or m)) then
-                Kit.ShowToast("金币不足，无法购买空托", true)
-                refreshMountModal()
-                return
-            end
-        end
-
-        p.metal = m
-        p.mount = "ring"
-        p.costPaid = (tonumber(p.costPaid) or 0) + totalCost
-        local outcome = Judge.JudgeJade({
-            stone = p.stone or "jade",
-            zhong = p.zhong or 0.6,
-            hue = p.hue or "green",
-            green = p.green or 0.5,
-            cotton = p.cotton or 0.08,
-            dirt = p.dirt or 0,
-            moss = p.moss or 0,
-            cracked = p.cracked or false,
-            crackCount = p.crackCount or (p.cracked and 1 or 0),
-            phenom = p.phenom,
-            polish = p.polish or 0.94,
-            shape = p.shape or 1.0,
-            product = "cabochon",
-            metal = m,
-            treat = p.treat,
+        MountHelper.Open(S.inspectPiece, {
+            onDone = function(updated)
+                rebuildCabinetSlots()
+                openInspect(updated)
+            end,
         })
-        p.price = floor(outcome.value * Config.SaleMultiplier(Store.state) + 0.5)
-        p.grade = outcome.grade
-        local baseName = JadeData.JadeName({ stone = p.stone or "jade", hue = p.hue, zhong = p.zhong, green = p.green, product = "cabochon", metal = m })
-        local phName = outcome.phenomName
-        p.name = (phName and not baseName:find(phName, 1, true)) and (phName .. baseName) or baseName
-        if type(p.cert) == "table" then
-            p.cert.price = p.price
-            p.cert.title = p.name
-        end
-        Store.MarkDirty()
-        Store.Flush()
-        Kit.RefreshChrome()
-        Audio.Play("reveal")
-        Audio.Play("coin")
-        if mountMask then mountMask:SetVisible(false) end
-        rebuildCabinetSlots()
-        openInspect(p)
-        Kit.ShowToast("镶嵌完成：" .. (p.name or ""))
     end
 
     certMountBtn = Kit.Btn {
         text = "镶戒托", variant = "jade", flexGrow = 1, flexBasis = 0, height = 40, paddingHorizontal = 2, fontSize = 11.5, visible = false,
         onClick = openMountModal,
-    }
-
-    local metalBtnRow = {}
-    for _, md in ipairs(MOUNT_METALS) do
-        local key = md.key
-        local b = Kit.Btn {
-            text = md.short, variant = "secondary", flexGrow = 1, flexBasis = 0, flexShrink = 1, height = 38, paddingHorizontal = 2, fontSize = 11,
-            onClick = function() setMountOpt(key, nil) end,
-        }
-        mountMetalBtns[key] = b
-        metalBtnRow[#metalBtnRow + 1] = b
-    end
-    payCashBtn = Kit.Btn {
-        text = "金币购托", variant = "secondary", flexGrow = 1, flexBasis = 0, height = 38, paddingHorizontal = 4, fontSize = 12,
-        onClick = function() setMountOpt(nil, false) end,
-    }
-    payIngotBtn = Kit.Btn {
-        text = "耗1锭抵扣", variant = "secondary", flexGrow = 1, flexBasis = 0, height = 38, paddingHorizontal = 4, fontSize = 12,
-        onClick = function() setMountOpt(nil, true) end,
-    }
-    mountCostLbl = UI.Label { text = "", width = "100%", fontSize = 12.5, fontColor = { 44, 30, 20, 255 }, whiteSpace = "normal" }
-    mountDiffLbl = UI.Label { text = "", width = "100%", fontSize = 12, fontColor = { 138, 46, 36, 255 }, whiteSpace = "normal" }
-    mountConfirmBtn = Kit.Btn {
-        text = "确认镶嵌", variant = "primary", flexGrow = 1, flexBasis = 0, height = 42, paddingHorizontal = 6, fontSize = 13,
-        onClick = confirmMount,
-    }
-    local mountCancelBtn = Kit.Btn {
-        text = "取消", variant = "secondary", flexGrow = 1, flexBasis = 0, height = 42, paddingHorizontal = 6, fontSize = 13,
-        onClick = function() if mountMask then mountMask:SetVisible(false) end end,
-    }
-    mountMask = UI.Panel {
-        id = "cabMountMask",
-        position = "absolute", left = 0, top = 0, width = "100%", height = "100%",
-        backgroundColor = { 8, 6, 5, 190 }, justifyContent = "center", alignItems = "center",
-        visible = false, zIndex = 60, pointerEvents = "auto",
-        children = {
-            Kit.SkinPanel {
-                skin = "paper", width = 328, maxWidth = "92%", padding = 16, gap = 10,
-                children = {
-                    UI.Label { text = "蛋面包镶 · 选金料", fontSize = 18, fontFamily = "serif", fontWeight = "bold", fontColor = { 34, 24, 16, 255 } },
-                    UI.Panel { width = "100%", flexDirection = "row", gap = 5, children = metalBtnRow },
-                    UI.Panel { width = "100%", flexDirection = "row", gap = 6, children = { payCashBtn, payIngotBtn } },
-                    mountCostLbl,
-                    mountDiffLbl,
-                    UI.Panel { width = "100%", flexDirection = "row", gap = 8, marginTop = 2, children = { mountCancelBtn, mountConfirmBtn } },
-                },
-            },
-        },
     }
 
     deliverCfmBodyLbl = UI.Label { text = "", width = "100%", minHeight = 40, fontSize = 13, fontColor = C.paper, whiteSpace = "normal", textAlign = "center" }
@@ -856,7 +661,7 @@ function M.Build()
         },
     }
 
-    qaMountHooks = { openInspect = openInspect, openMountModal = openMountModal, setMountOpt = setMountOpt, confirmMount = confirmMount }
+    qaMountHooks = { openInspect = openInspect, openMountModal = openMountModal, setMountOpt = MountHelper.SetOpt, confirmMount = MountHelper.Confirm }
 
     inspectPanel = Kit.SkinPanel {
         skin = "paper",
@@ -1152,7 +957,6 @@ function M.Build()
             vaultBar,
             chrBar,
             inspectPanel,
-            mountMask,
             deliverCfmMask,
             lightBtn,
         },
@@ -1212,7 +1016,7 @@ function M.Exit()
     if Gfx.rimLight then Gfx.rimLight.brightness = 0.90 end
     if lightBtn then lightBtn:SetVisible(false) end
     if inspectPanel then inspectPanel:SetVisible(false) end
-    if mountMask then mountMask:SetVisible(false) end
+    MountHelper.Close()
     if deliverCfmMask then deliverCfmMask:SetVisible(false) end
     deliverCfmOkCb = nil
     if vaultBar then vaultBar:SetVisible(false) end
@@ -1246,7 +1050,7 @@ function M._GetQa()
         certVipBtn = certVipBtn,
         certSellBtn = certSellBtn,
         certShowcaseBtn = certShowcaseBtn,
-        mountMask = mountMask,
+        mountMask = MountHelper.GetMask(),
         deliverCfmMask = deliverCfmMask,
         certDeliverBtn = certDeliverBtn,
     }
