@@ -1761,7 +1761,7 @@ local function makeBuyerEntry(piece, day, seq, fame)
     local initAdd = cb and cb.buyerInitBonus or 0.0
     local maxAdd = cb and cb.buyerMaxBonus or 0.0
     local offer = max(60, floor(baseVal * (tr.initMul + initAdd) / 10) * 10)
-    local showcaseBonus = (Config.HasAbility(Store.state, "cabinet") and Store.state.showcasePieceId and Store.IsInCabinet(Store.FindPiece(Store.state.showcasePieceId))) and 0.10 or 0.0
+    local showcaseBonus = (Config.HasAbility(Store.state, "cabinet") and Store.state.showcasePieceId and Store.IsInCabinet(Store.FindPiece(Store.state.showcasePieceId))) and 0.05 or 0.0
     local maxP = max(offer + 20, floor(baseVal * (tr.maxMul + showcaseBonus + maxAdd) / 10) * 10)
     return {
         id = string.format("buy_%d_%d", day, seq),
@@ -1891,7 +1891,7 @@ function M.HaggleAction(buyerId, action, pointId)
         end
         local cutKey = p.kind == "jade" and "jade" or (p.cut or "round")
         local mInfo = Config.CutMasteryInfo(Store.state, cutKey)
-        local mBonus = min(0.08, (mInfo and mInfo.masteryLv or 0) * 0.015)
+        local mBonus = min(0.03, (mInfo and mInfo.masteryLv or 0) * 0.01)
         local basePct = tr.craftBonus + (chosen and chosen.bonus or 0.05) + mBonus
         local fit = "neutral"
         local fitMul = 1.0
@@ -2833,7 +2833,7 @@ function M.IssueCertificate(piece, tier)
     if cert.authentic and piece.id then
         local cb = CertData.GetBonus(piece)
         local newBase = max(100, floor(piece.price or 400))
-        local showcaseBonus = (Config.HasAbility(Store.state, "cabinet") and Store.state.showcasePieceId and Store.IsInCabinet(Store.FindPiece(Store.state.showcasePieceId))) and 0.10 or 0.0
+        local showcaseBonus = (Config.HasAbility(Store.state, "cabinet") and Store.state.showcasePieceId and Store.IsInCabinet(Store.FindPiece(Store.state.showcasePieceId))) and 0.05 or 0.0
         for _, b in ipairs(Store.state.buyers or {}) do
             if b.pieceId == piece.id and b.state == "active" then
                 local tr = M.BUYER_TRAITS[b.trait] or M.BUYER_TRAITS.easygoing

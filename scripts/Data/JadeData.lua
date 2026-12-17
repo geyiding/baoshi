@@ -1027,10 +1027,18 @@ function M.TorchReading(rough, lp)
 
     local gr, cot = 0.0, 0.0
     if rough.J then
-        gr, cot = JadeField.JadeAt(lp.x or 0, lp.y or 0, lp.z or 0, rough.J)
+        local sx, sy, sz = lp.x or 0, lp.y or 0, lp.z or 0
+        if not inWin then
+            local len = sqrt(sx * sx + sy * sy + sz * sz)
+            if len > 0.2 then
+                local sc = (len - 0.095) / len
+                sx, sy, sz = sx * sc, sy * sc, sz * sc
+            end
+        end
+        gr, cot = JadeField.JadeAt(sx, sy, sz, rough.J)
     end
     local noiseG = (((h >> 16) & 0xFFFF) / 32767.5) - 1.0
-    local grObs = inWin and gr or max(0.0, min(1.0, gr + 0.04 + noiseG * 0.12))
+    local grObs = inWin and gr or max(0.0, min(1.0, gr + noiseG * 0.06))
     local tone
     if stone == "jade" then
         local hue = rough.hue or "green"

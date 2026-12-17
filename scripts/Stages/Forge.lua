@@ -185,7 +185,7 @@ local function computeHandCraftScore()
     local symScore = clamp(1.0 - symDiff * 0.45, 0.55, 1.0)
     local textureBonus = (sh.finish ~= "smooth" or (S.chaseHits or 0) >= 2) and 0.08 or 0.02
     local lv = Config.UpgradeLevel(Store.state, "setting")
-    local base = 0.72 + symScore * 0.16 + textureBonus + min(0.08, lv * 0.02)
+    local base = 0.72 + symScore * 0.16 + textureBonus + min(0.06, lv * 0.015)
     return clamp(base, 0.58, 0.99)
 end
 
@@ -193,7 +193,7 @@ local function computeMoldCraftScore()
     if not S then return 0.86 end
     local lv = Config.UpgradeLevel(Store.state, "setting")
     local pour = S.pourScore or 0.90
-    return clamp(0.68 + pour * 0.22 + min(0.08, lv * 0.02), 0.62, 0.98)
+    return clamp(0.68 + pour * 0.22 + min(0.06, lv * 0.015), 0.62, 0.98)
 end
 
 local function rebuildStage3D()

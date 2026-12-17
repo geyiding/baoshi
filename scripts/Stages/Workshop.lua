@@ -17,7 +17,7 @@ local C = Theme.C
 
 local floor, max, min, ceil, sqrt = math.floor, math.max, math.min, math.ceil, math.sqrt
 
-local UPGRADE_ORDER = { "headlamp", "faceting", "warehouse", "backpack", "stripping", "saw", "setting", "cabinet", "license" }
+local UPGRADE_ORDER = { "headlamp", "faceting", "warehouse", "backpack", "stripping", "setting", "cabinet", "license" }
 local CUT_MASTERY_LIST = {
     { id = "round", label = "圆形" },
     { id = "princess", label = "公主" },
@@ -28,8 +28,7 @@ local CUT_MASTERY_LIST = {
 ---@type table|nil
 local S = nil
 ---@type table|nil
-local page, stallMask, upgradeMask, openBtn, craftBtn, craftDot, vaultBtn
-local stallCards = {}
+local page, upgradeMask, openBtn, craftBtn, craftDot, vaultBtn
 local masteryChips = {}
 local upgCards = {}
 local upgPageLbl, upgPrevBtn, upgNextBtn
@@ -46,36 +45,6 @@ local function refreshOpenBtn()
     if craftDot then
         local hasSemi = #(Store.state.jadeSlabs or {}) > 0 or #(Store.state.looseGems or {}) > 0 or Store.VaultCount("craftable") > 0
         craftDot:SetVisible(hasSemi)
-    end
-end
-
-local function refreshStallModal()
-    Economy.EnsureDaily()
-    local mkt = Store.state.market or {}
-    for i = 1, 3 do
-        local card = stallCards[i]
-        local r = mkt[i]
-        if card then
-            if r then
-                local rind = (JadeData.RINDS[r.rind] or JadeData.RINDS.huangsha).name
-                local sName = JadeData.StoneName(r.stone)
-                local clue = r.rescue and "学徒试手料" or ((r.songhua and "带色花" or "") .. (r.mang and " 见皮脉" or ""))
-                if clue == "" then clue = "皮壳紧致" end
-                card.title:SetText(r.rescue and "学徒试手料" or (sName .. " · " .. rind))
-                card.sub:SetText(clue)
-                local cost = floor(r.ask or 0)
-                if r.bought then
-                    card.btn:SetText("已开切")
-                    card.btn:SetDisabled(true)
-                else
-                    card.btn:SetText(cost <= 0 and "免费取" or Kit.FmtMoney(cost, "金"))
-                    card.btn:SetDisabled((Store.state.money or 0) < cost)
-                end
-                card.root:SetVisible(true)
-            else
-                card.root:SetVisible(false)
-            end
-        end
     end
 end
 
@@ -125,7 +94,7 @@ local function openWarehouseBench()
     Store.DepositHaulToWarehouse()
     local list = Store.state.warehouse or {}
     if #list == 0 then
-        Kit.ShowToast("仓库暂空，可下矿或选料盘", true)
+        Kit.ShowToast("仓库暂空，可下矿或逛坊市", true)
         return
     end
     Warehouse.Open({
@@ -152,15 +121,8 @@ local function openWarehouseBench()
     })
 end
 
-local function openStallModal()
-    refreshStallModal()
-    if upgradeMask then upgradeMask:SetVisible(false) end
-    if stallMask then stallMask:SetVisible(true) end
-end
-
 local function openUpgradeModal()
     refreshUpgradeModal()
-    if stallMask then stallMask:SetVisible(false) end
     if upgradeMask then upgradeMask:SetVisible(true) end
 end
 
@@ -227,70 +189,7 @@ function M.Build()
         onClick = function() App.Goto("mine_prep", { returnStage = "workshop" }) end,
     }
 
-    -- 老坑料盘弹窗（每日 3 块毛料）
-    stallCards = {}
-    local stallRows = {}
-    for i = 1, 3 do
-        local t = UI.Label { text = "毛料", fontSize = 14.5, fontFamily = "serif", fontWeight = "bold", fontColor = C.paper }
-        local sub = UI.Label { text = "线索", fontSize = 11.5, fontColor = C.text2 }
-        local b = Kit.Btn {
-            text = "买下",
-            variant = "gold",
-            height = 40,
-            minWidth = 88,
-            fontSize = 12.5,
-            onClick = function()
-                local r = Store.state.market and Store.state.market[i]
-                if not r or r.bought then return end
-                local cost = floor(r.ask or 0)
-                if not Economy.SpendMoney(cost, "料盘购石") then Kit.ShowToast("金币不足", true); return end
-                r.bought = true
-                r.costPaid = cost
-                Store.MarkDirty()
-                Store.Flush()
-                Audio.Play("coin")
-                Kit.RefreshChrome()
-                stallMask:SetVisible(false)
-                App.Goto("jadecut", { rough = r, publicMode = false })
-            end,
-        }
-        local card = Kit.SkinPanel {
-            skin = "card",
-            width = "100%", padding = 10, gap = 4,
-            children = {
-                UI.Panel {
-                    width = "100%", flexDirection = "row", justifyContent = "space-between", alignItems = "center", gap = 8,
-                    children = {
-                        UI.Panel { flexGrow = 1, flexShrink = 1, gap = 2, children = { t, sub } },
-                        b,
-                    },
-                },
-            },
-        }
-        stallCards[i] = { root = card, title = t, sub = sub, btn = b }
-        stallRows[i] = card
-    end
-
-    stallMask = UI.Panel {
-        id = "workshopStallMask",
-        position = "absolute", left = 0, top = 0, width = "100%", height = "100%",
-        backgroundColor = { 0, 0, 0, 180 },
-        justifyContent = "center", alignItems = "center",
-        visible = false, zIndex = 60, pointerEvents = "auto",
-        children = {
-            Kit.SkinPanel {
-                skin = "modal",
-                width = "90%", maxWidth = 396, padding = 20, gap = 10,
-                children = {
-                    UI.Label { text = "老坑料盘", fontSize = 17, fontFamily = "serif", fontWeight = "bold", fontColor = C.gold, alignSelf = "center" },
-                    stallRows[1], stallRows[2], stallRows[3],
-                    Kit.Btn { text = "收起", variant = "secondary", width = "100%", onClick = function() stallMask:SetVisible(false) end },
-                },
-            },
-        },
-    }
-
-    -- 匠艺研习弹窗（切工熟练度 + 7 项工坊器具升级，3 项/页）
+    -- 匠艺研习弹窗（切工熟练度 + 8 项工坊器具升级，3 项/页）
     masteryChips = {}
     local chipNodes = {}
     for i = 1, 4 do
@@ -385,28 +284,9 @@ function M.Build()
             Draw.TextFit(vg, w * 0.5, 62, string.format("匠心工坊 · 第 %d 天", Store.state.day or 1), w - 32, 12.5, C.gold, "c", "m", "serif", "bold", 0.5)
 
             local haulN = #(Store.state.warehouse or {})
-            local mkt = Store.state.market or {}
-            local availMkt = 0
-            for _, r in ipairs(mkt) do
-                if r and not r.bought then availMkt = availMkt + 1 end
-            end
-
             local pw, ph = 114, 44
 
-            -- 1. 左侧木盒毛料盘：铭牌移至上方墙裙留白区，完全露出整盒毛料
-            local tx1, ty1 = ox + dw * 0.24, oy + dh * 0.475
-            local px1 = clampPlaqueX(ox + dw * 0.26, pw, w)
-            local py1 = floor(max(86, oy + dh * 0.345))
-            local stallSub = (mkt[1] and mkt[1].rescue) and "学徒试手" or string.format("今日毛料 %d", availMkt)
-            local r1 = Draw.CalloutPlaque(vg, {
-                x = px1, y = py1, w = pw, h = ph,
-                tx = tx1, ty = ty1,
-                bx = tx1, by = py1 + ph + 10,
-                title = "老坑料盘",
-                sub = stallSub,
-            })
-
-            -- 2. 右侧磨盘研习：铭牌移至右下空木桌面，金线向上引至铜制刻面磨盘
+            -- 1. 右侧磨盘研习：铭牌移至右下空木桌面，金线向上引至铜制刻面磨盘
             local tx2, ty2 = ox + dw * 0.85, oy + dh * 0.50
             local px2 = clampPlaqueX(ox + dw * 0.78, pw, w)
             local py2 = floor(min(h - 74 - ph, oy + dh * 0.765))
@@ -418,7 +298,7 @@ function M.Build()
                 sub = "器具 · 熟练",
             })
 
-            -- 3. 中央皮垫开石：铭牌移至左下空木桌面，金线向右上引至皮革垫边缘
+            -- 2. 中央皮垫开石：铭牌移至左下空木桌面，金线向右上引至皮革垫边缘
             local tx3, ty3 = ox + dw * 0.36, oy + dh * 0.615
             local px3 = clampPlaqueX(ox + dw * 0.22, pw, w)
             local py3 = floor(min(h - 74 - ph, oy + dh * 0.765))
@@ -434,8 +314,6 @@ function M.Build()
             })
 
             S.hotspots = {
-                { act = "stall",   x = r1.x, y = r1.y, w = r1.w, h = r1.h },
-                { act = "stall",   x = max(0, ox), y = oy + dh * 0.41, w = max(w * 0.42, dw * 0.42), h = dh * 0.16 },
                 { act = "upgrade", x = r2.x, y = r2.y, w = r2.w, h = r2.h },
                 { act = "upgrade", x = min(w * 0.58, ox + dw * 0.60), y = oy + dh * 0.41, w = max(w * 0.42, dw * 0.40), h = dh * 0.18 },
                 { act = "open",    x = r3.x, y = r3.y, w = r3.w, h = r3.h },
@@ -454,9 +332,7 @@ function M.Build()
             for _, hs in ipairs(S.hotspots or {}) do
                 if x >= hs.x and x <= hs.x + hs.w and y >= hs.y and y <= hs.y + hs.h then
                     Audio.Play("click", 0.75)
-                    if hs.act == "stall" then
-                        openStallModal()
-                    elseif hs.act == "upgrade" then
+                    if hs.act == "upgrade" then
                         openUpgradeModal()
                     else
                         openWarehouseBench()
@@ -479,7 +355,6 @@ function M.Build()
                 flexDirection = "row", gap = 6, pointerEvents = "box-none",
                 children = { openBtn, craftWrap, vaultBtn, mineBtn },
             },
-            stallMask,
             upgradeMask,
         },
     }
@@ -489,18 +364,19 @@ end
 
 function M.Enter(data)
     data = data or {}
+    if data.modal == "stall" then
+        App.Goto("market_hub", { view = "rough_market" }, true)
+        return
+    end
     Store.DepositHaulToWarehouse()
     Economy.EnsureDaily()
     Gfx.Set3DActive(false)
     Gfx.SetBgColor(0.028, 0.020, 0.016)
     S = { upgPage = 1, hotspots = {} }
-    if stallMask then stallMask:SetVisible(false) end
     if upgradeMask then upgradeMask:SetVisible(false) end
     refreshOpenBtn()
     Kit.RefreshChrome()
-    if data.modal == "stall" then
-        openStallModal()
-    elseif data.modal == "upgrade" then
+    if data.modal == "upgrade" then
         openUpgradeModal()
     elseif data.modal == "warehouse" then
         openWarehouseBench()
@@ -511,16 +387,21 @@ function M.Update(_)
 end
 
 function M.Exit()
-    if stallMask then stallMask:SetVisible(false) end
     if upgradeMask then upgradeMask:SetVisible(false) end
     S = nil
 end
 
 function M._GetQa()
     return {
+        S = S,
         openBtn = openBtn,
         craftBtn = craftBtn,
         vaultBtn = vaultBtn,
+        upgradeMask = upgradeMask,
+        openUpgradeModal = openUpgradeModal,
+        refreshUpgradeModal = refreshUpgradeModal,
+        upgPrevBtn = upgPrevBtn,
+        upgNextBtn = upgNextBtn,
     }
 end
 

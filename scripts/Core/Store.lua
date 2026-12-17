@@ -446,7 +446,12 @@ local function normalizeState(d)
         end
         st.pieces = clean
     end
-    st.upgrades = type(d.upgrades) == "table" and d.upgrades or {}
+    st.upgrades = {}
+    if type(d.upgrades) == "table" then
+        for k, v in pairs(d.upgrades) do
+            st.upgrades[k] = v
+        end
+    end
     local dm = type(d.mastery) == "table" and d.mastery or {}
     st.mastery = {
         round = math.max(0, math.floor(tonumber(dm.round) or 0)),
@@ -527,10 +532,40 @@ local function normalizeState(d)
     end
     st.jadeSlabs = {}
     if type(d.jadeSlabs) == "table" then
+        local cap = M.JADE_SLAB_CAP or 40
         for _, s in ipairs(d.jadeSlabs) do
-            if #st.jadeSlabs >= (M.JADE_SLAB_CAP or 30) then break end
+            if #st.jadeSlabs >= cap then break end
             local clean = sanitizeJadeSlab(s)
-            if clean then st.jadeSlabs[#st.jadeSlabs + 1] = clean end
+            if clean then
+                if not clean.usedB and not clean.usedA then
+                    local halfV = math.floor((clean.bestVal or 0) * 0.5)
+                    local remV = (clean.bestVal or 0) - halfV
+                    local sB = sanitizeJadeSlab({
+                        id = clean.id,
+                        rough = clean.rough,
+                        cut = clean.cut,
+                        bestVal = halfV,
+                        usedB = false,
+                        usedA = true,
+                        day = clean.day,
+                    })
+                    if sB then st.jadeSlabs[#st.jadeSlabs + 1] = sB end
+                    if #st.jadeSlabs < cap then
+                        local sA = sanitizeJadeSlab({
+                            id = tostring(clean.id) .. "_a",
+                            rough = clean.rough,
+                            cut = clean.cut,
+                            bestVal = remV,
+                            usedB = true,
+                            usedA = false,
+                            day = clean.day,
+                        })
+                        if sA then st.jadeSlabs[#st.jadeSlabs + 1] = sA end
+                    end
+                else
+                    st.jadeSlabs[#st.jadeSlabs + 1] = clean
+                end
+            end
         end
     end
     st.looseGems = {}
@@ -689,6 +724,19 @@ local function normalizeState(d)
         st._migratedPriceVer = true
     end
     st.priceVer = PRICE_VER
+    local legacySaw = math.max(0, math.min(2, math.floor(tonumber(st.upgrades.saw) or 0)))
+    if legacySaw > 0 then
+        local sawCosts = { 3000, 9500 }
+        for idx = 1, legacySaw do
+            st.money = st.money + (sawCosts[idx] or 0)
+        end
+        st.upgrades.saw = nil
+    end
+    local legacyLic = math.max(0, math.floor(tonumber(st.upgrades.license) or 0))
+    if legacyLic > 3 then
+        st.money = st.money + 180000
+        st.upgrades.license = 3
+    end
     return st
 end
 
@@ -1431,7 +1479,7 @@ function M.DepositHaulToWarehouse()
     return movedStones, #overflow, movedOres, movedCurios
 end
 
-M.JADE_SLAB_CAP = 30
+M.JADE_SLAB_CAP = 40
 M.LOOSE_GEM_CAP = 30
 
 function M.AddJadeSlab(rough, cut, bestVal, opts)

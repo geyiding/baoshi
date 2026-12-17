@@ -41,10 +41,10 @@ local toolBtns = {}
 local DEFAULT_BRUSH_T = 0.44
 local BRUSH_R_MIN, BRUSH_R_MAX = 0.11, 0.36
 local BRUSH_STR_MIN, BRUSH_STR_MAX = 0.82, 1.02
-local BRUSH_DEPTH_MIN, BRUSH_DEPTH_MAX = 0.58, 0.78
+local BRUSH_DEPTH_MIN, BRUSH_DEPTH_MAX = 0.38, 0.46
 local BRUSH_DUST_MIN, BRUSH_DUST_MAX = 2, 7
 local SLIDER_W, SLIDER_H, SLIDER_PAD_X = 268, 40, 44
-local RUB_HOLD_INTERVAL = 0.055
+local RUB_HOLD_INTERVAL = 0.095
 local POP_COOLDOWN = 0.28
 local POP_MIN_DELTA = 20
 local POP_DUR = 1.45
@@ -159,12 +159,14 @@ local function clearBrushState()
     if not S then return end
     S.rubbing = false
     S.brushDragging = false
+    S.rubStalled = false
     S.rubScreenX = nil
     S.rubScreenY = nil
     S.rubLastX = nil
     S.rubLastY = nil
     S.rubLastLp = nil
     S.rubLastWp = nil
+    S.rubLastSampleLp = nil
     S.rubHoldTimer = 0
     Audio.Loop("rub", 0)
 end
@@ -203,10 +205,9 @@ local function refreshToolButtons()
     end
 
     if S.sliced then
-        local costRef = max(250, S.rough.costPaid or S.rough.ask or 2500)
         local hasPartner = S.rough.partner ~= nil
         local isScrap = (S.bestVal or 0) <= 0
-        local showAlt = isScrap or hasPartner or S.fromAuction or S.publicMode or (S.bestVal or 0) >= costRef * 2.0
+        local showAlt = isScrap or hasPartner or S.fromAuction or S.publicMode
         local showStore = (not isScrap) and (not S.soldOut)
         if storeBtn then
             storeBtn:SetVisible(showStore)
@@ -214,20 +215,12 @@ local function refreshToolButtons()
         end
         if altBtn then
             altBtn:SetVisible(showAlt)
-            altBtn:SetText(hasPartner and "分红" or (S.publicMode and "出手" or (isScrap and "回收" or "卖料")))
+            altBtn:SetText(hasPartner and "分红" or (S.publicMode and "出手" or (isScrap and "回收" or "抢收")))
             altBtn:SetDisabled(S.cutting or S.soldOut or blocked)
         end
         nextBtn:SetVisible(true)
         nextBtn:SetText(hasPartner and "买断取料" or (showAlt and "取料" or "去取料"))
         nextBtn:SetDisabled(S.cutting or S.soldOut or blocked)
-    elseif S.windowOffer then
-        if storeBtn then storeBtn:SetVisible(false) end
-        if altBtn then
-            altBtn:SetVisible(true)
-            altBtn:SetText("卖半明料")
-            altBtn:SetDisabled(S.cutting or blocked)
-        end
-        nextBtn:SetVisible(false)
     else
         if storeBtn then storeBtn:SetVisible(false) end
         if altBtn then altBtn:SetVisible(false) end
@@ -236,94 +229,20 @@ local function refreshToolButtons()
         nextBtn:SetDisabled(true)
     end
     if undoBtn then
-        local canUndo = S.sliced and not S.cutting and not S.soldOut and not blocked and Config.HasAbility(Store.state, "saw") and not S.undoUsed and S.undoField ~= nil
-        undoBtn:SetVisible(canUndo)
+        undoBtn:SetVisible(false)
     end
     if halfSwitchRow and halfBtnB and halfBtnA then
         local showHalf = S.sliced and not S.cutting and not S.soldOut and ((not S.publicMode) or (S.viewMode == "closeup"))
         halfSwitchRow:SetVisible(showHalf)
         if showHalf then
             if halfSwitchRow.SetStyle then
-                halfSwitchRow:SetStyle({ top = S.publicMode and 156 or 104 })
+                halfSwitchRow:SetStyle({ top = 156 })
             end
             local cur = S.activeHalf or "B"
             halfBtnB:SetActive(cur == "B", "gold")
             halfBtnA:SetActive(cur == "A", "gold")
         end
     end
-end
-
-local function undoLastCut()
-    if not S or not S.sliced or S.cutting or S.soldOut or isInputBlocked() or S.undoUsed or not S.undoField then return end
-    Audio.Play("whoosh", 0.7)
-    Task.Cancel("jadecut_half")
-    if S.halfANode then S.halfANode:Remove(); S.halfANode = nil end
-    if S.halfBNode then S.halfBNode:Remove(); S.halfBNode = nil end
-    if S.halfA then S.halfA:Destroy(); S.halfA = nil end
-    if S.halfB then S.halfB:Destroy(); S.halfB = nil end
-    S.field = S.undoField
-    S.undoField = nil
-    S.undoUsed = true
-    S.sliced = false
-    S.cut = nil
-    S.cutA = nil
-    S.bests = nil
-    S.bestsA = nil
-    S.activeHalf = "B"
-    S.bestVal = nil
-    S.verdict = nil
-    S.buyoutCost = nil
-    S.cutTag = nil
-    S.coreShift = nil
-    S.lastTorchRead = nil
-    S.lastTorchTimer = 0
-    if S.undoSpinQ and S.spin then
-        S.spin.rotation = S.undoSpinQ
-        S.turn:SetQuaternion(S.undoSpinQ)
-    end
-    JadeMat.SetBoulderCoreReveal(S.boulderMat, S.rough, false)
-    Boulder.AttachBoulder(S.field, S.spin, S.boulderMat)
-    S.rubProtectFn = makeRubProtectFn(S.field, getBrush().maxDepth)
-    if S.publicMode then
-        S.hullPts = PublicCut.SampleFieldHull(S.field)
-    end
-    S.hintMain = "已回刀复原 · 可查裂后再切"
-    Kit.ShowToast("油青玉锯回刀 · 仅此一次机会")
-    setStudioCamLevel(false, true)
-    refreshToolButtons()
-end
-
----@type string[]
-local WINDOW_BUYERS = { "南市玉器行", "城东藏家", "茶馆古玩客", "街口银楼" }
-
-local function buildWindowOffer(winG)
-    if not S or S.windowOffer then return end
-    local r = S.rough
-    local buyer = WINDOW_BUYERS[1]
-    for _, nm in ipairs(WINDOW_BUYERS) do
-        if nm ~= r.partner then buyer = nm; break end
-    end
-    local idx = ((r.seed or 1) % #WINDOW_BUYERS) + 1
-    local cand = WINDOW_BUYERS[idx]
-    if cand and cand ~= r.partner then buyer = cand end
-
-    local avgCot = (S.windowCotSum or 0) / max(1, S.windowCarves or 1)
-    local ch = S.windowCrackHits or 0
-    local zSurf = JadeData.SurfaceZhong(r)
-    local mktVal = JadeData.EstimateWindowMarketVal(r, zSurf, winG or 0.35, avgCot, ch)
-    local jHash = (JadeField.Imul32(floor(r.seed or 1), 2246822519) ~ 0x85ebca6b) & 0xFFFFFFFF
-    local mul = 0.76 + (jHash / 4294967295.0) * 0.18
-    local offer = max(100, Config.RoundPrice(mktVal * mul))
-    local zw = JadeData.ZhongWord(zSurf, r.stone)
-    local cw = JadeData.ColorWord(r.hue, winG or 0.4, r.stone)
-    S.windowOffer = {
-        buyer = buyer,
-        offer = offer,
-        winG = winG,
-        desc = zw .. " · " .. cw,
-    }
-    Audio.Play("sparkle", 0.9)
-    refreshToolButtons()
 end
 
 local function triggerPublicOffer(offer)
@@ -350,7 +269,7 @@ end
 local TIER_RANK = { good = 1, drop = 1, drop_big = 2, mythic = 3 }
 
 local function spawnPricePop(delta, reason, lp, artKey, tier)
-    if not S or not S.publicMode or not lp then return end
+    if not S or not lp then return end
     delta = floor((delta or 0) + 0.5)
     if abs(delta) < POP_MIN_DELTA then return end
     tier = tier or (delta > 0 and "good" or "drop")
@@ -414,7 +333,7 @@ local function flushPricePop()
 end
 
 local function queuePricePop(ev, lp)
-    if not S or not S.publicMode or not ev or not ev.delta or ev.delta == 0 or not lp then return end
+    if not S or not ev or not ev.delta or ev.delta == 0 or not lp then return end
     local evTier = ev.tier or (ev.delta > 0 and "good" or "drop")
     local pend = S.popPending
     if pend and ((pend.delta > 0 and ev.delta < 0) or (pend.delta < 0 and ev.delta > 0)) then
@@ -471,33 +390,20 @@ local function sampleWindowCarve(lp)
         JadeData.RecordFoundCrack(S.rough, lp, ci, cr and cr.kind == "major")
     end
     local effCot = max(cot or 0, (dirt or 0) * 0.9, (moss or 0) * 0.75)
-    if S.publicMode and S.pub then
-        local offer, priceEv = PublicCut.OnSample(S.pub, S.rough, lp, gr, effCot, nearCrack)
+    if S.pub then
+        local offer, priceEv = PublicCut.OnSample(S.pub, S.rough, lp, gr, effCot, nearCrack, S.publicMode == true)
         if priceEv then
             queuePricePop(priceEv, lp)
         end
-        if offer then
+        if S.publicMode and offer then
             flushPricePop()
             triggerPublicOffer(offer)
         end
         return
     end
-    S.windowCarves = (S.windowCarves or 0) + 1
-    S.windowGreenSum = (S.windowGreenSum or 0) + gr
-    S.windowGreenMax = max(S.windowGreenMax or 0, gr)
-    S.windowCotSum = (S.windowCotSum or 0) + effCot
-    if nearCrack then
-        S.windowCrackHits = (S.windowCrackHits or 0) + 1
-    end
-    if not S.windowOpened and S.windowCarves >= 5 then
-        S.windowOpened = true
-        local avgG = S.windowGreenSum / max(1, S.windowCarves)
-        local winG = max(S.windowGreenMax * 0.65, avgG)
-        buildWindowOffer(winG)
-    end
 end
 
-local function rubStampAt(hit, strengthScale, emitDust)
+local function rubStampAt(hit, strengthScale, emitDust, deferRebuild)
     if not S or S.sliced or not S.field or not hit then return 0 end
     local br = getBrush()
     local lp = hit.localPos
@@ -507,8 +413,10 @@ local function rubStampAt(hit, strengthScale, emitDust)
     S.rubLastLp = lp
     S.rubLastWp = hit.worldPos
     if rem > 0 then
-        S.field:RebuildDirty(10)
-        sampleWindowCarve(lp)
+        if not deferRebuild then
+            S.field:RebuildDirty(4)
+            sampleWindowCarve(lp)
+        end
         if not S then return rem end
         if S.sliced then
             clearBrushState()
@@ -792,7 +700,6 @@ local function performSawCutPlane(n, d, cutTag)
 
     S.cutting = true
     S.cutLine = nil
-    S.windowOffer = nil
     S.lastTorchRead = nil
     S.lastTorchTimer = 0
     clearBrushState()
@@ -800,11 +707,6 @@ local function performSawCutPlane(n, d, cutTag)
     S.torching = false
     S.turning = false
     S.down = nil
-    if Config.HasAbility(Store.state, "saw") and not S.undoUsed then
-        if S.undoField then S.undoField:Destroy() end
-        S.undoField = S.field:Clone()
-        S.undoSpinQ = Quaternion(S.spin.rotation)
-    end
     setTorch(false)
     S.turn:End()
     S.turn.auto = 0
@@ -814,8 +716,7 @@ local function performSawCutPlane(n, d, cutTag)
     setStudioCamLevel(true, false)
     Audio.Loop("saw", 0.52)
 
-    local sawLv = Config.UpgradeLevel(Store.state, "saw")
-    local dur = max(0.55, 1.15 - sawLv * 0.25)
+    local dur = 0.78
 
     local cutN = V(n.x, n.y, n.z)
     local sawPlanePos = Vector3(n.x * d, n.y * d, n.z * d)
@@ -930,20 +831,24 @@ local function performSawCutPlane(n, d, cutTag)
             Audio.Play("drop", 0.75)
         end
         S.verdict = verdict
+        S.bestB = bestB
+        S.bestA = bestA
+        S.savedB = false
+        S.savedA = false
         S.bestVal = bestVal
         S.buyoutCost = S.rough.partner and floor(bestVal * 0.36) or 0
         S.sliced = true
         S.cutting = false
         if bestVal <= 0 then
-            S.hintMain = "满裂切垮 · 可回刀或碎料回收"
+            S.hintMain = "满裂切垮 · 可碎料回收"
         elseif shift and shift.label then
             S.hintMain = string.format("%s·%s·最高%s金", verdict, shift.label, Kit.FmtMoney(bestVal))
         else
             S.hintMain = string.format("%s · 最高可取 %s 金", verdict, Kit.FmtMoney(bestVal))
         end
-        if S.publicMode and S.pub then
-            local postOffer = PublicCut.OnSliced(S.pub, S.rough, bestVal)
-            if postOffer then triggerPublicOffer(postOffer) end
+        if S.pub then
+            local postOffer = PublicCut.OnSliced(S.pub, S.rough, bestVal, S.publicMode == true)
+            if S.publicMode and postOffer then triggerPublicOffer(postOffer) end
         end
         refreshToolButtons()
     end)
@@ -958,28 +863,45 @@ local function performOptimalCut()
 end
 
 local function saveSlicedSlab(silent)
-    if not S or not S.sliced or S.soldOut or S.slabSaved then return false end
-    if (S.bestVal or 0) <= 0 or not S.cut then return false end
+    if not S or not S.sliced or S.soldOut or S.slabSaved then return false, 0 end
+    if (S.bestVal or 0) <= 0 or not S.cut then return false, 0 end
     if S.rough and S.rough.partner then
-        if silent then return false end
+        if silent then return false, 0 end
         local buyout = S.buyoutCost or floor((S.bestVal or 1000) * 0.36)
         if not Economy.SpendMoney(buyout, "买断合股毛料") then
             Kit.ShowToast(string.format("买断需 %s 金，金币不足", Kit.FmtMoney(buyout)), true)
-            return false
+            return false, 0
         end
         S.rough.costPaid = (S.rough.costPaid or 0) + buyout
         S.rough.partner = nil
         Kit.RefreshChrome()
         Audio.Play("coin")
     end
-    local slab, err = Store.AddJadeSlab(S.rough, S.cut, S.bestVal)
-    if not slab then
-        if not silent then Kit.ShowToast(err or "切料库已满", true) end
-        return false
+    local first = (S.activeHalf == "A") and "A" or "B"
+    local second = (first == "A") and "B" or "A"
+    local savedCount, lastErr = 0, nil
+    for _, key in ipairs({ first, second }) do
+        local isA = (key == "A")
+        local val = isA and (S.bestA or 0) or (S.bestB or 0)
+        local already = isA and S.savedA or S.savedB
+        if val > 0 and not already then
+            local opts = isA and { usedB = true, usedA = false } or { usedB = false, usedA = true }
+            local slab, err = Store.AddJadeSlab(S.rough, S.cut, val, opts)
+            if slab then
+                savedCount = savedCount + 1
+                if isA then S.savedA = true else S.savedB = true end
+            else
+                lastErr = err
+            end
+        end
     end
-    S.slabSaved = true
-    Store.Flush()
-    return true
+    if savedCount > 0 then
+        Store.Flush()
+    elseif not silent then
+        Kit.ShowToast(lastErr or "切料库已满", true)
+    end
+    S.slabSaved = (S.savedB or (S.bestB or 0) <= 0) and (S.savedA or (S.bestA or 0) <= 0)
+    return savedCount > 0, savedCount
 end
 
 function M.Build()
@@ -1055,7 +977,7 @@ function M.Build()
     toolBtns.saw = bSaw
 
     halfBtnB = Kit.Btn {
-        text = "半料甲",
+        text = "片料甲",
         variant = "secondary",
         width = 96,
         height = 32,
@@ -1063,7 +985,7 @@ function M.Build()
         onClick = function() switchActiveHalf("B") end,
     }
     halfBtnA = Kit.Btn {
-        text = "半料乙",
+        text = "片料乙",
         variant = "secondary",
         width = 96,
         height = 32,
@@ -1074,7 +996,7 @@ function M.Build()
         position = "absolute",
         left = 0,
         right = 0,
-        top = 104,
+        top = 156,
         flexDirection = "row",
         justifyContent = "center",
         gap = 10,
@@ -1228,7 +1150,7 @@ function M.Build()
     }
 
     altBtn = Kit.Btn {
-        text = "卖半明料",
+        text = "出手",
         variant = "gold",
         flexGrow = 1,
         flexBasis = 0,
@@ -1239,14 +1161,12 @@ function M.Build()
         visible = false,
         onClick = function()
             if not S or S.cutting or S.soldOut or isInputBlocked() then return end
-            if not S.sliced and S.windowOffer then
-                finishQuickSale(S.windowOffer.offer, "转手半明料")
-            elseif S.sliced then
+            if S.sliced then
                 local askRef = max(250, S.rough.costPaid or S.rough.ask or 1000)
                 local scrapVal = max(80, Config.RoundPrice(askRef * 0.08))
                 local isScrap = (S.bestVal or 0) <= 0
                 local v = max(scrapVal, floor((S.bestVal or 0) * 0.85))
-                finishQuickSale(v, S.rough.partner and "合股分红" or (S.publicMode and "当场出手" or (isScrap and "碎料回收" or "公盘抢收")))
+                finishQuickSale(v, S.rough.partner and "合股分红" or (S.publicMode and "当场出手" or (isScrap and "碎料回收" or "当场出手")))
             end
         end,
     }
@@ -1259,7 +1179,7 @@ function M.Build()
         paddingHorizontal = 2,
         fontSize = 12,
         visible = false,
-        onClick = undoLastCut,
+        onClick = function() end,
     }
 
     storeBtn = Kit.Btn {
@@ -1274,9 +1194,10 @@ function M.Build()
         visible = false,
         onClick = function()
             if not S or not S.sliced or S.soldOut or isInputBlocked() then return end
-            if saveSlicedSlab(false) then
+            local ok, nSaved = saveSlicedSlab(false)
+            if ok then
                 Audio.Play("pop", 0.75)
-                Kit.ShowToast("已存切料，可去精工台加工")
+                Kit.ShowToast(nSaved > 1 and string.format("已存 %d 片切料，可去精工台加工", nSaved) or "已存切料，可去精工台加工")
                 App.Goto(returnDest(), {})
             end
         end,
@@ -1307,19 +1228,40 @@ function M.Build()
                 Kit.RefreshChrome()
                 Audio.Play("coin")
             end
-            local fa, fb = S.halfA, S.halfB
+            local curKey = (S.activeHalf == "A") and "A" or "B"
+            local otherKey = (curKey == "B") and "A" or "B"
+            local bestCur = (curKey == "A") and (S.bestA or 0) or (S.bestB or 0)
+            local bestOther = (otherKey == "A") and (S.bestA or 0) or (S.bestB or 0)
+            if bestCur <= 0 and bestOther > 0 then
+                curKey, otherKey = otherKey, curKey
+                bestCur, bestOther = bestOther, bestCur
+                Kit.ShowToast("当前半片满裂，已切至可用那片")
+            end
+            if bestOther > 0 then
+                local already = (otherKey == "A") and S.savedA or S.savedB
+                if not already then
+                    local opts = (otherKey == "A") and { usedB = true, usedA = false } or { usedB = false, usedA = true }
+                    if Store.AddJadeSlab(S.rough, S.cut, bestOther, opts) then
+                        if otherKey == "A" then S.savedA = true else S.savedB = true end
+                        Store.Flush()
+                        Kit.ShowToast("另一片切料已自动存库")
+                    end
+                end
+            end
+            local curField = (curKey == "A") and S.halfA or S.halfB
+            local otherField = (curKey == "A") and S.halfB or S.halfA
+            local curBests = (curKey == "A") and S.bestsA or S.bests
+            if otherField then otherField:Destroy() end
             if S.undoField then S.undoField:Destroy(); S.undoField = nil end
             S.halfA = nil
             S.halfB = nil
             S.slabSaved = true
             App.Goto("jadeplan", {
                 rough = S.rough,
-                fieldB = fb,
-                fieldA = fa,
+                halfKey = curKey,
+                field = curField,
                 cut = S.cut,
-                cutA = S.cutA,
-                bests = S.bests,
-                bestsA = S.bestsA,
+                bests = curBests,
             })
         end,
     }
@@ -1327,8 +1269,8 @@ function M.Build()
     local canvas = Kit.Canvas {
         onDraw = function(vg, _, _, w, h)
             if not S then return end
-            if S.publicMode and S.pub then
-                PublicCut.DrawHud(vg, w, h, S.pub, S.rough, S.viewMode == "closeup")
+            if S.pub then
+                PublicCut.DrawHud(vg, w, h, S.pub, S.rough, (not S.publicMode) or (S.viewMode == "closeup"), S.publicMode == true)
             end
             Draw.StepDots(vg, w * 0.5, 62, 3, 1)
             local rind = JadeData.RINDS[S.rough.rind] or JadeData.RINDS.huangsha
@@ -1337,7 +1279,7 @@ function M.Build()
             local hdrText = S.publicMode
                 and string.format("公开解石 · %s (%s)", sName, rind.name)
                 or string.format("%s开石 · %s (%s)", sName, rind.name, clue)
-            local hdrY = S.publicMode and 80 or 84
+            local hdrY = 80
             if S.publicMode then
                 Draw.TextFit(vg, w * 0.5, hdrY + 1.2, hdrText, w - 40, 13, { 6, 5, 4, 215 }, "c", "m", "serif", "bold", 0.5)
                 Draw.TextFit(vg, w * 0.5, hdrY, hdrText, w - 40, 13, C.paper, "c", "m", "serif", "bold", 0.5)
@@ -1372,14 +1314,6 @@ function M.Build()
                     subStr = tagPre .. "最高可取 " .. Kit.FmtMoney(S.bestVal or 0, true)
                 end
                 Draw.TextFit(vg, w * 0.5, plY + 42, subStr, w - 72, 12, C.paper, "c", "m", "sans", "normal")
-            elseif S.windowOffer and not S.publicMode then
-                local wo = S.windowOffer
-                Draw.PaperCard(vg, 22, h - 208, w - 44, 58, 10)
-                Draw.TextFit(vg, 38, h - 190, "擦窗见料 · " .. wo.desc, w - 76, 12.5, { 48, 32, 20, 255 }, "l", "m", "serif", "bold")
-                local actTip = S.rough.partner
-                    and string.format("%s半明料出价 %s金(五五分成)", wo.buyer, Kit.FmtMoney(wo.offer))
-                    or string.format("%s出价 %s金 · 可转手或再切一刀", wo.buyer, Kit.FmtMoney(wo.offer))
-                Draw.TextFit(vg, 38, h - 166, actTip, w - 76, 12, { 156, 34, 42, 255 }, "l", "m", "serif", "bold")
             elseif S.publicMode then
                 if S.hintMain and S.hintMain ~= "" then
                     local hintY = isBrushBarVisible() and (h - 126) or (h - 88)
@@ -1387,7 +1321,8 @@ function M.Build()
                     Draw.TextFit(vg, w * 0.5, hintY, S.hintMain, w - 32, 13.5, C.paper, "c", "m", "serif", "normal", 0.6)
                 end
             else
-                Draw.Hint(vg, w * 0.5, h - 150, S.hintMain, nil, false, 1.0)
+                local hintY = isBrushBarVisible() and (h - 126) or (h - 150)
+                Draw.Hint(vg, w * 0.5, hintY, S.hintMain, nil, false, 1.0)
             end
 
             -- 已打灯显影裂痕与实时水头读数卡
@@ -1398,7 +1333,7 @@ function M.Build()
                 local tr = S.lastTorchRead
                 local cCol = tr.hasCrack and { 168, 38, 38, 255 }
                     or (tr.blocked and { 152, 104, 34, 255 } or { 38, 108, 68, 255 })
-                local tx, ty = 12, S.publicMode and 156 or 106
+                local tx, ty = 12, 156
                 Draw.PaperCard(vg, tx, ty, 192, 44, 8)
                 Draw.TextFit(vg, tx + 10, ty + 14, string.format("打灯 · %s · %s", tr.water, tr.tone), 174, 10.5, { 40, 26, 18, 255 }, "l", "m", "serif", "bold")
                 Draw.TextFit(vg, tx + 10, ty + 31, tr.crack or "透光顺畅", 174, 10.5, cCol, "l", "m", "serif", "bold")
@@ -1443,8 +1378,8 @@ function M.Build()
                 end
             end
 
-            -- 公开解石至臻表现屏闪金晕 + 擦窗落点分级艺术字与技能艺术数字飘字
-            if S.publicMode and (S.jackpotFlash or 0) > 0.005 and nvgRadialGradient then
+            -- 擦窗至臻表现屏闪金晕 + 落点分级艺术字与技能艺术数字飘字
+            if (S.jackpotFlash or 0) > 0.005 and nvgRadialGradient then
                 local fc = S.jackpotColor or { 255, 224, 132 }
                 local fk = min(1.0, (S.jackpotFlash or 0) / 0.36)
                 local glow = nvgRadialGradient(vg, w * 0.5, h * 0.48, min(w, h) * 0.24, max(w, h) * 0.68,
@@ -1456,7 +1391,7 @@ function M.Build()
                 nvgFill(vg)
             end
 
-            if S.publicMode and S.pricePops and #S.pricePops > 0 then
+            if S.pricePops and #S.pricePops > 0 then
                 for pass = 1, 2 do
                     for _, pop in ipairs(S.pricePops) do
                         local isMythic = (pop.tier == "mythic")
@@ -1676,9 +1611,11 @@ function M.Build()
                     S.rubLastX = x
                     S.rubLastY = y
                     S.rubHoldTimer = 0
+                    S.rubStalled = false
+                    S.rubLastSampleLp = hit.localPos and Vector3(hit.localPos.x, hit.localPos.y, hit.localPos.z) or nil
                     S.brushPreviewTimer = 0
                     S.turn.auto = 0
-                    rubStampAt(hit, 1.0, true)
+                    rubStampAt(hit, 1.0, true, false)
                     if S and S.rubbing then
                         Audio.Loop("rub", 0.42)
                     end
@@ -1701,28 +1638,6 @@ function M.Build()
                 S.rubCanvasH = h
                 S.rubScreenX = x
                 S.rubScreenY = y
-                local lx = S.rubLastX or x
-                local ly = S.rubLastY or y
-                local dx, dy = x - lx, y - ly
-                local dist = sqrt(dx * dx + dy * dy)
-                local stepPx = max(8, min(20, getBrush().radius * 44))
-                local steps = max(1, min(8, floor(dist / stepPx + 0.5)))
-                for i = 1, steps do
-                    if not S or not S.rubbing or not S.field then break end
-                    local t = i / steps
-                    local ray = Kit.ScreenToRay(lx + dx * t, ly + dy * t, w, h)
-                    local hit = ray and S.field:Raycast(ray, 20) or nil
-                    if hit then
-                        rubStampAt(hit, 0.72, i == steps)
-                    else
-                        S.rubLastLp = nil
-                        S.rubLastWp = nil
-                    end
-                end
-                if S and S.rubbing then
-                    S.rubLastX = x
-                    S.rubLastY = y
-                end
                 return
             end
             if S.turning then
@@ -1821,6 +1736,7 @@ function M.Enter(data)
     local pubShadows = nil
     local overviewSc = 0.46
     local closeupSc = 1.0
+    local pub = PublicCut.CreateSession(rough)
     if publicMode then
         bench = Bench.Setup(root, { bg = { 0.028, 0.035, 0.039 }, cam = { 0, 1.0, -5.6 }, look = { 0, -0.05, 0 }, fov = 38, floor = "wood", floorY = -1.32 })
         if Gfx.cameraNode and Gfx.camera then
@@ -1834,7 +1750,6 @@ function M.Enter(data)
         closeupSc = min(1.0, 1.00 / max(0.5, r0))
         hullPts = PublicCut.SampleFieldHull(field)
         pubShadows = PublicCut.AttachTableShadow(root)
-        pub = PublicCut.CreateSession(rough)
     else
         bench = Bench.Setup(root, { bg = { 0.028, 0.035, 0.039 }, cam = { 0, 1.0, -5.6 }, look = { 0, -0.05, 0 }, fov = 38, floor = "wood", floorY = -1.32 })
         spin.position = Vector3(0, 0.05, 0)
@@ -1920,8 +1835,6 @@ function M.Enter(data)
         end
         local o = PublicCut.BuildOffer(pub, rough, max(1, min(3, floor(tonumber(data.qaPublicOffer) or 2))))
         if o then triggerPublicOffer(o) end
-    elseif (not publicMode) and data.qaWindowOffer then
-        buildWindowOffer(tonumber(data.qaWindowOffer) or 0.72)
     end
     refreshToolButtons()
     Kit.RefreshChrome()
@@ -1963,21 +1876,68 @@ function M.Update(dt)
         end
     end
     if S.rubbing and S.field and S.rubScreenX and S.rubScreenY and not S.sliced and not isInputBlocked() then
-        S.rubHoldTimer = (S.rubHoldTimer or 0) + dt
-        if S.rubHoldTimer >= RUB_HOLD_INTERVAL then
-            S.rubHoldTimer = S.rubHoldTimer - RUB_HOLD_INTERVAL
-            if S.rubHoldTimer > RUB_HOLD_INTERVAL then S.rubHoldTimer = 0 end
-            local cw = S.rubCanvasW or graphics:GetWidth()
-            local ch = S.rubCanvasH or graphics:GetHeight()
-            local ray = Kit.ScreenToRay(S.rubScreenX, S.rubScreenY, cw, ch)
-            local hit = ray and S.field:Raycast(ray, 20) or nil
-            if hit then
-                rubStampAt(hit, 0.65, true)
-            else
-                S.rubLastLp = nil
-                S.rubLastWp = nil
+        local cw = S.rubCanvasW or graphics:GetWidth()
+        local ch = S.rubCanvasH or graphics:GetHeight()
+        local sx, sy = S.rubScreenX, S.rubScreenY
+        local lx, ly = S.rubLastX or sx, S.rubLastY or sy
+        local dx, dy = sx - lx, sy - ly
+        local dist = sqrt(dx * dx + dy * dy)
+        local frameRem, lastHitLp = 0, nil
+        if dist >= 4 then
+            S.rubStalled = false
+            local stepPx = max(14, min(28, getBrush().radius * 68))
+            local steps = max(1, min(3, floor(dist / stepPx + 0.5)))
+            for i = 1, steps do
+                if not S or not S.rubbing or not S.field then break end
+                local t = i / steps
+                local ray = Kit.ScreenToRay(lx + dx * t, ly + dy * t, cw, ch)
+                local hit = ray and S.field:Raycast(ray, 20) or nil
+                if hit then
+                    local rem = rubStampAt(hit, 0.78, i == steps, true)
+                    frameRem = frameRem + rem
+                    lastHitLp = hit.localPos
+                elseif i == steps then
+                    S.rubLastLp = nil
+                    S.rubLastWp = nil
+                end
+            end
+            if S and S.rubbing then
+                S.rubLastX = sx
+                S.rubLastY = sy
+                S.rubHoldTimer = 0
+            end
+        elseif not S.rubStalled then
+            S.rubHoldTimer = (S.rubHoldTimer or 0) + dt
+            if S.rubHoldTimer >= RUB_HOLD_INTERVAL then
+                S.rubHoldTimer = 0
+                local ray = Kit.ScreenToRay(sx, sy, cw, ch)
+                local hit = ray and S.field:Raycast(ray, 20) or nil
+                if hit then
+                    local rem = rubStampAt(hit, 0.68, true, true)
+                    if rem <= 0.002 then
+                        S.rubStalled = true
+                    else
+                        frameRem = rem
+                        lastHitLp = hit.localPos
+                    end
+                else
+                    S.rubLastLp = nil
+                    S.rubLastWp = nil
+                end
             end
         end
+        if frameRem > 0 and lastHitLp and S and S.rubbing then
+            local prevLp = S.rubLastSampleLp
+            if not prevLp or (lastHitLp - prevLp):Length() >= 0.06 then
+                sampleWindowCarve(lastHitLp)
+                if S then
+                    S.rubLastSampleLp = Vector3(lastHitLp.x, lastHitLp.y, lastHitLp.z)
+                end
+            end
+        end
+    end
+    if S and S.field and S.field.dirtyList and #S.field.dirtyList > 0 then
+        S.field:RebuildDirty(S.rubbing and 3 or 6)
     end
     if S.turn and not S.cutting then S.turn:Update(dt) end
     if S.publicMode and S.viewMode == "overview" and S.pubShadows then
@@ -2023,8 +1983,11 @@ function M._GetQa()
         BrushSlider = brushSlider,
         FlushPricePop = flushPricePop,
         SpawnPricePop = spawnPricePop,
+        nextBtn = nextBtn,
+        storeBtn = storeBtn,
+        altBtn = altBtn,
         CutOptimal = performOptimalCut,
-        UndoCut = undoLastCut,
+        SaveSlab = saveSlicedSlab,
         SetTorch = setTorch,
         PerformCut = function(n, d, tag)
             if n and d ~= nil then return performSawCutPlane(n, d, tag) end

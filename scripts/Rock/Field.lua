@@ -249,6 +249,28 @@ function Field:Sample(x, y, z)
     return lerp(lerp(a00, a10, ty), lerp(a01, a11, ty), tz)
 end
 
+function Field:SampleOrig(x, y, z)
+    local D = self.origD or self.d
+    local fx = (x - self.ox) / self.cell
+    local fy = (y - self.oy) / self.cell
+    local fz = (z - self.oz) / self.cell
+    local nx, ny, nz = self.nx, self.ny, self.nz
+    if fx < 0 or fy < 0 or fz < 0 or fx >= nx - 1 or fy >= ny - 1 or fz >= nz - 1 then
+        return -1.0
+    end
+    local i, j, k = floor(fx), floor(fy), floor(fz)
+    local tx, ty, tz = fx - i, fy - j, fz - k
+    local base = 1 + i + nx * (j + ny * k)
+    local sx = 1
+    local sy = nx
+    local sz = nx * ny
+    local a00 = lerp(D[base], D[base + sx], tx)
+    local a10 = lerp(D[base + sy], D[base + sx + sy], tx)
+    local a01 = lerp(D[base + sz], D[base + sx + sz], tx)
+    local a11 = lerp(D[base + sy + sz], D[base + sx + sy + sz], tx)
+    return lerp(lerp(a00, a10, ty), lerp(a01, a11, ty), tz)
+end
+
 function Field:MarkAllDirty()
     for cz = 0, self.ncz - 1 do
         for cy = 0, self.ncy - 1 do
@@ -264,11 +286,11 @@ function Field:MarkAllDirty()
 end
 
 function Field:markBoxDirty(i0, i1, j0, j1, k0, k1)
-    local cx0 = max(0, floor((i0 - 1) / CHUNK))
+    local cx0 = max(0, floor((i0 - 3) / CHUNK))
     local cx1 = min(self.ncx - 1, floor((i1 + 1) / CHUNK))
-    local cy0 = max(0, floor((j0 - 1) / CHUNK))
+    local cy0 = max(0, floor((j0 - 3) / CHUNK))
     local cy1 = min(self.ncy - 1, floor((j1 + 1) / CHUNK))
-    local cz0 = max(0, floor((k0 - 1) / CHUNK))
+    local cz0 = max(0, floor((k0 - 3) / CHUNK))
     local cz1 = min(self.ncz - 1, floor((k1 + 1) / CHUNK))
     for cz = cz0, cz1 do
         for cy = cy0, cy1 do
@@ -286,46 +308,71 @@ end
 function Field:Carve(lx, ly, lz, radius, strength, seed, protectFn)
     strength = strength or 1.0
     seed = seed or 0
-    local r = radius / self.cell
-    local ci = (lx - self.ox) / self.cell
-    local cj = (ly - self.oy) / self.cell
-    local ck = (lz - self.oz) / self.cell
+    local cell = self.cell
+    local r = radius / cell
+    local ci = (lx - self.ox) / cell
+    local cj = (ly - self.oy) / cell
+    local ck = (lz - self.oz) / cell
+    local nx, ny = self.nx, self.ny
+    local ox = self.ox
     local i0 = max(1, floor(ci - r - 1))
-    local i1 = min(self.nx - 2, ceil(ci + r + 1))
+    local i1 = min(nx - 2, ceil(ci + r + 1))
     local j0 = max(1, floor(cj - r - 1))
-    local j1 = min(self.ny - 2, ceil(cj + r + 1))
+    local j1 = min(ny - 2, ceil(cj + r + 1))
     local k0 = max(1, floor(ck - r - 1))
     local k1 = min(self.nz - 2, ceil(ck + r + 1))
+    local maxR = r * 1.36
+    local maxR2 = maxR * maxR
     local removed = 0.0
     local d = self.d
     local denom = max(0.6, r * 0.35)
+    local strScale = strength * 1.6
+    local mi0, mi1, mj0, mj1, mk0, mk1 = i1, i0, j1, j0, k1, k0
+    local vnoise = Field.VNoise
     for k = k0, k1 do
-        local pz = self.oz + k * self.cell
+        local pz = self.oz + k * cell
         local dz = k - ck
-        for j = j0, j1 do
-            local py = self.oy + j * self.cell
-            local dy = j - cj
-            for i = i0, i1 do
-                local dx = i - ci
-                local dist = sqrt(dx * dx + dy * dy + dz * dz)
-                local nz = Field.VNoise(i * 0.55, j * 0.55, k * 0.55, seed) * 0.35 * r
-                local f = (r + nz - dist) / denom
-                if f > 0 then
-                    local px = self.ox + i * self.cell
-                    local id = 1 + i + self.nx * (j + self.ny * k)
-                    local before = d[id]
-                    if before > -0.8 then
-                        local prot = protectFn and protectFn(px, py, pz, id)
-                        if prot ~= true then
-                            local after = min(before, before - min(1.0, f) * strength * 1.6)
-                            if type(prot) == "number" and after < prot then
-                                after = prot
-                            end
-                            if after < before then
-                                if before > 0 then
-                                    removed = removed + min(before, before - after)
+        local dz2 = dz * dz
+        if dz2 < maxR2 then
+            local kOff = ny * k
+            for j = j0, j1 do
+                local py = self.oy + j * cell
+                local dy = j - cj
+                local dyz2 = dy * dy + dz2
+                if dyz2 < maxR2 then
+                    local rowBase = 1 + nx * (j + kOff)
+                    for i = i0, i1 do
+                        local dx = i - ci
+                        local d2 = dx * dx + dyz2
+                        if d2 < maxR2 then
+                            local id = rowBase + i
+                            local before = d[id]
+                            if before > -0.8 then
+                                local prot = protectFn and protectFn(ox + i * cell, py, pz, id)
+                                if prot ~= true and (type(prot) ~= "number" or before > prot + 1e-4) then
+                                    local dist = sqrt(d2)
+                                    local nz = vnoise(i * 0.55, j * 0.55, k * 0.55, seed) * 0.35 * r
+                                    local f = (r + nz - dist) / denom
+                                    if f > 0 then
+                                        local fClamped = f < 1.0 and f or 1.0
+                                        local after = before - fClamped * strScale
+                                        if type(prot) == "number" and after < prot then
+                                            after = prot
+                                        end
+                                        if after < before then
+                                            if before > 0 then
+                                                removed = removed + min(before, before - after)
+                                            end
+                                            d[id] = after
+                                            if i < mi0 then mi0 = i end
+                                            if i > mi1 then mi1 = i end
+                                            if j < mj0 then mj0 = j end
+                                            if j > mj1 then mj1 = j end
+                                            if k < mk0 then mk0 = k end
+                                            if k > mk1 then mk1 = k end
+                                        end
+                                    end
                                 end
-                                d[id] = after
                             end
                         end
                     end
@@ -333,8 +380,8 @@ function Field:Carve(lx, ly, lz, radius, strength, seed, protectFn)
             end
         end
     end
-    if removed > 0 then
-        self:markBoxDirty(i0, i1, j0, j1, k0, k1)
+    if mi0 <= mi1 then
+        self:markBoxDirty(mi0, mi1, mj0, mj1, mk0, mk1)
     end
     return removed
 end

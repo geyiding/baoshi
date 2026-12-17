@@ -521,7 +521,7 @@ local function classifySampleReason(rough, ps, green, cotton, nearCrack, delta, 
     return "kaichuangzhang", "开窗涨", "good"
 end
 
-function M.OnSample(ps, rough, lp, green, cotton, nearCrack)
+function M.OnSample(ps, rough, lp, green, cotton, nearCrack, allowOffers)
     if not ps then return nil, nil end
     local prevVal = ps.currentVal
     local prevCrackHits = ps.crackHits
@@ -539,7 +539,7 @@ function M.OnSample(ps, rough, lp, green, cotton, nearCrack)
             urgent = (tier == "mythic" or tier == "drop_big"),
         }
     end
-    if ps.activeOffer ~= nil or ps.offersShown >= 3 then
+    if allowOffers == false or ps.activeOffer ~= nil or ps.offersShown >= 3 then
         return nil, priceEvent
     end
     local ref = max(ps.lastOfferMarket, ps.baseBlind)
@@ -553,13 +553,13 @@ function M.OnSample(ps, rough, lp, green, cotton, nearCrack)
     return nil, priceEvent
 end
 
-function M.OnSliced(ps, rough, bestVal)
+function M.OnSliced(ps, rough, bestVal, allowOffers)
     if not ps then return nil end
     ps.revealPct = 1.0
     ps.currentVal = max(100, Config.RoundPrice((bestVal or 0) * 0.78))
     ps.flashTimer = 0.85
     ps.flashDir = (ps.currentVal >= ps.costRef) and 1 or -1
-    if not ps.activeOffer and ps.offersShown < 3 and ps.currentVal >= ps.costRef * 1.15 then
+    if allowOffers ~= false and not ps.activeOffer and ps.offersShown < 3 and ps.currentVal >= ps.costRef * 1.15 then
         return M.BuildOffer(ps, rough, 3, "压轴抢收")
     end
     return nil
@@ -598,17 +598,18 @@ end
 -- 顶部实时市价 HUD 绘制
 -- ---------------------------------------------------------------------------
 
-function M.DrawHud(vg, w, h, ps, rough, isCloseup)
+function M.DrawHud(vg, w, h, ps, rough, isCloseup, isPublic)
     if not ps then return end
+    isPublic = (isPublic ~= false)
     -- 边缘柔和压暗 + 顶/底遮罩，确保主体收拢与文字清晰可读
-    if not isCloseup and nvgRadialGradient then
+    if isPublic and not isCloseup and nvgRadialGradient then
         local vig = nvgRadialGradient(vg, w * 0.5, h * 0.52, w * 0.34, max(w, h) * 0.72, nvgRGBA(10, 8, 6, 0), nvgRGBA(10, 8, 6, 88))
         nvgBeginPath(vg)
         nvgRect(vg, 0, 0, w, h)
         nvgFillPaint(vg, vig)
         nvgFill(vg)
     end
-    if nvgLinearGradient then
+    if isPublic and nvgLinearGradient then
         local topH = isCloseup and 160 or 176
         local topA = isCloseup and 140 or 224
         local topG = nvgLinearGradient(vg, 0, 0, 0, topH, nvgRGBA(10, 8, 6, topA), nvgRGBA(10, 8, 6, 0))
@@ -625,7 +626,7 @@ function M.DrawHud(vg, w, h, ps, rough, isCloseup)
         nvgFillPaint(vg, botG)
         nvgFill(vg)
     end
-    if not isCloseup and nvgRadialGradient then
+    if isPublic and not isCloseup and nvgRadialGradient then
         local bandG = nvgRadialGradient(vg, w * 0.5, 76, 48, 175, nvgRGBA(8, 6, 5, 138), nvgRGBA(8, 6, 5, 0))
         nvgBeginPath(vg)
         nvgRect(vg, 0, 48, w, 54)
@@ -639,7 +640,7 @@ function M.DrawHud(vg, w, h, ps, rough, isCloseup)
     local ph = (h < 760) and 50 or 52
     Draw.PlaqueBox(vg, px, py, pw, ph, 10)
 
-    local lblText = "当前市价"
+    local lblText = isPublic and "当前市价" or "当前估价"
     local lblW = Draw.MeasureWidth(vg, lblText, 11.5, "serif", "normal")
     Draw.Text(vg, px + 14, py + 21, lblText, 11.5, C.paper2, "l", "m", "serif", "normal")
     local valCol = C.gold
@@ -683,16 +684,18 @@ function M.DrawHud(vg, w, h, ps, rough, isCloseup)
     if fillW > 0 then
         Draw.RoundRect(vg, barX, barY, fillW, 3.5, 1.75, nvgRGBA(88, 214, 152, 235))
     end
-    for _, tick in ipairs({ 0.22, 0.52, 0.82 }) do
-        local tx = barX + barW * tick
-        nvgBeginPath(vg)
-        nvgCircle(vg, tx, barY + 1.75, 3.2)
-        nvgFillColor(vg, nvgRGBA(8, 12, 10, 220))
-        nvgFill(vg)
-        nvgBeginPath(vg)
-        nvgCircle(vg, tx, barY + 1.75, 2.2)
-        nvgFillColor(vg, ps.revealPct >= tick and Theme.Nvg(C.gold, 255) or nvgRGBA(168, 158, 140, 145))
-        nvgFill(vg)
+    if isPublic then
+        for _, tick in ipairs({ 0.22, 0.52, 0.82 }) do
+            local tx = barX + barW * tick
+            nvgBeginPath(vg)
+            nvgCircle(vg, tx, barY + 1.75, 3.2)
+            nvgFillColor(vg, nvgRGBA(8, 12, 10, 220))
+            nvgFill(vg)
+            nvgBeginPath(vg)
+            nvgCircle(vg, tx, barY + 1.75, 2.2)
+            nvgFillColor(vg, ps.revealPct >= tick and Theme.Nvg(C.gold, 255) or nvgRGBA(168, 158, 140, 145))
+            nvgFill(vg)
+        end
     end
 end
 

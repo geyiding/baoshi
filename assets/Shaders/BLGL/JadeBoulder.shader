@@ -331,7 +331,7 @@ void fragment() {
     vec3 warmDust = u_rind * vec3(1.18, 1.04, 0.86) + vec3(0.005, 0.004, 0.0025);
     rind = mix(rind, warmDust, trough * 0.38);
 
-    float g0 = jadeAt(v_rp * 0.97).x;
+    float g0 = jadeAt(v_rp * 0.90).x;
     float clump = smoothstep(0.05, 0.45, jn(v_rp * 5.0, 41u));
     float dots = smoothstep(0.42, 0.62, jn(v_rp * 36.0, 57u));
     float speck = dots * clump * smoothstep(0.25, 0.65, g0) * u_flags.x;
@@ -451,7 +451,13 @@ void fragment() {
 
         float k = mix(13.5, 1.8, zz);
         float glow = exp(-dist * k) * u_torch.w * crackShadow;
-        lit += jc * glow * mix(0.75, 3.0, inner) * (0.28 + 0.82 * zz * zz);
+        vec3 torchCol = jc;
+        if (inner < 0.95 && dist < 1.6) {
+            float tCot, tRough;
+            vec3 subCol = jadeSurf(v_rp - nRaw * 0.095, bodyCol, tCot, tRough);
+            torchCol = mix(subCol, jc, inner);
+        }
+        lit += torchCol * glow * mix(0.75, 3.0, inner) * (0.28 + 0.82 * zz * zz);
         lit += vec3(1.0, 0.97, 0.9) * exp(-dist * 34.0) * u_torch.w * 0.95 * crackShadow;
         lit *= mix(1.0, 0.06, crackSeam * clamp(exp(-dist * 3.8) * u_torch.w * 2.5, 0.0, 1.0));
     }

@@ -59,45 +59,38 @@ M.UPGRADES = {
         max = 4,
         costs = { 2500, 8000, 22000, 80000 },
         reqFame = { 0, 0, 0, 150 },
-        descs = { "熟练+1·甜区+35%·瑕疵-10%", "熟练+2·甜区+70%·瑕疵-18%", "熟练+3·甜区翻倍·显甜区色带", "大师阶·甜区×2.6·极稳出精工" },
+        descs = { "甜区+12%·风险-3%", "甜区+25%·风险-6%", "甜区+38%·显甜区色带", "大师阶·甜区+50%·风险-12%" },
     },
     stripping = {
-        name = "精雕台架",
+        name = "剥皮夹具",
         max = 3,
         costs = { 1500, 4500, 14000 },
-        descs = { "震裂风险 -25%", "震裂风险 -50%", "震裂 -75%·临裂 0.5秒闪警" },
-    },
-    saw = {
-        name = "油青玉锯",
-        max = 2,
-        costs = { 3000, 9500 },
-        descs = { "切石更快", "切石快稳·每石可回刀一次" },
+        descs = { "震裂风险 -10%", "震裂风险 -20%", "震裂 -30%·临裂闪警" },
     },
     setting = {
         name = "金工锻台",
         max = 4,
         costs = { 3000, 10000, 30000, 120000 },
         reqFame = { 0, 0, 0, 150 },
-        descs = { "成件估价 +10%", "成件估价 +20%", "成件估价 +35%·解锁双层光环", "大师阶·成件估价 +55%" },
+        descs = { "成件估价 +3%", "成件估价 +6%", "成件估价 +10%·双层光环", "大师阶·成件估价 +15%" },
     },
     cabinet = {
         name = "紫檀展柜",
         max = 2,
         costs = { 4500, 15000 },
-        descs = { "展位扩至 18", "展位 36·设镇店之宝(+0.1溢价)" },
+        descs = { "展位扩至 18", "展位 36·镇店之宝(+5%溢价)" },
     },
     license = {
-        name = "老坑矿证",
-        max = 4,
-        costs = { 5000, 16000, 48000, 180000 },
-        reqFame = { 0, 0, 0, 150 },
-        descs = { "体力+4·名贵增", "体力+8·翡翠增", "体力+12·每日首下矿老矿工指路", "大师阶·体力+16·矿脉丰沛" },
+        name = "勘探资质",
+        max = 3,
+        costs = { 5000, 16000, 48000 },
+        descs = { "下矿体力 +3", "下矿体力 +6", "体力+10·每日首矿指路" },
     },
     headlamp = {
         name = "矿工头灯",
         max = 3,
         costs = { 600, 1800, 5000 },
-        descs = { "照亮+20%·微光早现", "广角强光·深层透亮", "强灯透脉·公盘每石独立6秒" },
+        descs = { "矿洞微亮·挑料灯+3次", "矿洞明亮·公盘灯更久", "广角强灯·公盘每石6秒" },
     },
     backpack = {
         name = "行囊矿篓",
@@ -116,7 +109,6 @@ M.UPGRADES = {
 M.ABILITY_LEVELS = {
     faceting = 3,
     stripping = 3,
-    saw = 2,
     setting = 3,
     cabinet = 2,
     license = 3,
@@ -146,9 +138,10 @@ function M.HasAbility(st, key)
     return math.floor(M.UpgradeLevel(st, key)) >= req
 end
 
-local FACET_MULT = { 1.0, 1.35, 1.70, 2.10, 2.60 }
-local STRIP_MULT = { 1.0, 0.75, 0.50, 0.25 }
-local SALE_MULT = { 1.0, 1.10, 1.20, 1.35, 1.55 }
+local FACET_MULT = { 1.0, 1.12, 1.25, 1.38, 1.50 }
+local STRIP_MULT = { 1.0, 0.90, 0.80, 0.70 }
+local SALE_MULT = { 1.0, 1.03, 1.06, 1.10, 1.15 }
+local STAM_BONUS = { 0, 3, 6, 10 }
 
 local MASTERY_XP = { 0, 2, 5, 10 }
 local CUT_BASE = {
@@ -175,8 +168,8 @@ function M.CutMasteryInfo(st, cutId)
     local shopLv = math.floor(M.UpgradeLevel(st, "faceting"))
     local skillLv = mLv + shopLv
     local deficit = math.max(0, meta.diff - skillLv)
-    local riskPct = math.max(0, math.min(48, meta.risk + deficit * 9 - skillLv * 7))
-    local sweetScale = (FACET_MULT[shopLv + 1] or 2.60) * meta.sweet * (1.0 + mLv * 0.12)
+    local riskPct = math.max(4, math.min(48, meta.risk + deficit * 6 - skillLv * 3))
+    local sweetScale = (FACET_MULT[shopLv + 1] or 1.50) * meta.sweet * (1.0 + mLv * 0.06)
     local riskText
     if riskPct <= 6 then riskText = "稳妥"
     elseif riskPct <= 18 then riskText = string.format("微险 %d%%", riskPct)
@@ -196,28 +189,28 @@ end
 
 function M.FacetWindow(st)
     local lv = math.floor(M.UpgradeLevel(st, "faceting"))
-    return FACET_MULT[lv + 1] or 2.60
+    return FACET_MULT[lv + 1] or 1.50
 end
 
 function M.StripChipScale(st)
     local lv = math.floor(M.UpgradeLevel(st, "stripping"))
-    return STRIP_MULT[lv + 1] or 0.25
+    return STRIP_MULT[lv + 1] or 0.70
 end
 
 function M.MineStamina(st)
-    local lv = math.floor(M.UpgradeLevel(st, "license"))
-    return M.BASE_STAMINA + lv * 4
+    local lv = math.max(0, math.min(3, math.floor(M.UpgradeLevel(st, "license"))))
+    return M.BASE_STAMINA + (STAM_BONUS[lv + 1] or 10)
 end
 
-function M.MineRareBonus(st)
-    return M.UpgradeLevel(st, "license")
+function M.MineRareBonus(_)
+    return 0
 end
 
 local HEADLAMP_TIERS = {
     [0] = { lv = 0, fov = 64, brightness = 6.2, range = 28, ambientMul = 1.00, keyI = 0.36, rimI = 0.56, seepExp = 0.06 },
-    [1] = { lv = 1, fov = 72, brightness = 7.4, range = 30, ambientMul = 1.22, keyI = 0.44, rimI = 0.65, seepExp = 0.04 },
-    [2] = { lv = 2, fov = 80, brightness = 8.6, range = 32, ambientMul = 1.45, keyI = 0.52, rimI = 0.74, seepExp = 0.025 },
-    [3] = { lv = 3, fov = 88, brightness = 9.8, range = 36, ambientMul = 1.68, keyI = 0.62, rimI = 0.84, seepExp = 0.015 },
+    [1] = { lv = 1, fov = 70, brightness = 6.8, range = 30, ambientMul = 1.08, keyI = 0.40, rimI = 0.60, seepExp = 0.04 },
+    [2] = { lv = 2, fov = 76, brightness = 7.4, range = 32, ambientMul = 1.16, keyI = 0.44, rimI = 0.64, seepExp = 0.025 },
+    [3] = { lv = 3, fov = 82, brightness = 8.0, range = 35, ambientMul = 1.24, keyI = 0.48, rimI = 0.68, seepExp = 0.015 },
 }
 
 function M.MineHeadlamp(st)
@@ -227,7 +220,7 @@ end
 
 function M.SaleMultiplier(st)
     local lv = math.floor(M.UpgradeLevel(st, "setting"))
-    local base = SALE_MULT[lv + 1] or 1.55
+    local base = SALE_MULT[lv + 1] or 1.15
     local amber = (st and st.curios and math.min(3, math.max(0, math.floor(tonumber(st.curios.amber_fossil) or 0)))) or 0
     return base + amber * 0.05
 end

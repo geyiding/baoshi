@@ -546,7 +546,7 @@ local function triggerAction()
                 Pack.InitRoughShape(sl.rough)
                 local sName = JadeData.StoneName(sl.rough.stone)
                 local zw = JadeData.ZhongWord(sl.rough.zhong or 0.6, sl.rough.stone)
-                local halfLeft = (not sl.usedB and not sl.usedA) and "双半齐全" or "余1半"
+                local halfLeft = "单片切料"
                 pickItems[#pickItems + 1] = {
                     key = sl.id,
                     label = string.format("%s · %s", sName, zw),

@@ -450,7 +450,7 @@ function M.Build()
             local pillW, pillH = 68, 20
             local pillX, pillY = px + pw - 12 - pillW, ly.stamY + 8
             Draw.NineSlice(vg, "Textures/UI/btn_gold.png", pillX, pillY, pillW, pillH, GOLD_PILL_SLICE, 0.95)
-            local statusTxt = (licLv >= 3) and "指路就绪" or (licLv > 0 and string.format("矿证+%d", licLv * 4) or "状态饱满")
+            local statusTxt = (licLv >= 3) and "指路就绪" or (licLv > 0 and string.format("资质+%d", max(0, maxStam - Config.BASE_STAMINA)) or "状态饱满")
             Draw.TextFit(vg, pillX + pillW * 0.5, pillY + pillH * 0.5, statusTxt, pillW - 10, 10, { 24, 28, 24, 255 }, "c", "m", "serif", "normal")
 
             local barX, barY, barW, barH = px + 14, ly.stamY + ly.stamH - 17, pw - 28, 8

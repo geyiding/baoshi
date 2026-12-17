@@ -45,8 +45,12 @@ function M.BuildBoulderField(rough)
     end
     f.origD = origD
     if type(rough.preWindows) == "table" then
+        local function preWinProtect(_, _, _, id)
+            local od = id and origD[id]
+            return od ~= nil and (od - 0.42) or false
+        end
         for i, w in ipairs(rough.preWindows) do
-            f:Carve(w.x or 0, w.y or 0, w.z or -0.8, w.r or 0.24, 0.92, ((rough.seed or 7) + i * 17) % 97)
+            f:Carve(w.x or 0, w.y or 0, w.z or -0.8, w.r or 0.24, 0.92, ((rough.seed or 7) + i * 17) % 97, preWinProtect)
         end
     end
     f.R0 = r0
@@ -56,18 +60,35 @@ end
 
 function M.AttachBoulder(field, parentNode, mat)
     local depthFn = field.depthFn
+    local useOrig = (field.origD ~= nil and field.SampleOrig ~= nil)
+    local lastX, lastY, lastZ, lastD = nil, nil, nil, 0.0
+    local function sampleDepth(x, y, z)
+        if x == lastX and y == lastY and z == lastZ then
+            return lastD
+        end
+        local d
+        if useOrig then
+            d = field:SampleOrig(x, y, z) * 0.25
+        elseif depthFn then
+            d = depthFn(x, y, z)
+        else
+            d = 0.0
+        end
+        lastX, lastY, lastZ, lastD = x, y, z, d
+        return d
+    end
     return field:Attach(
         parentNode,
         mat,
         function() return 1.0, 1.0, 1.0 end,
         function(x, y, z)
-            if not depthFn then return 0.5 end
-            return max(0.0, min(1.0, depthFn(x, y, z)))
+            if not useOrig and not depthFn then return 0.5 end
+            return max(0.0, min(1.0, sampleDepth(x, y, z)))
         end,
         0.55,
         function(x, y, z)
-            if not depthFn then return 0.0 end
-            return max(0.0, min(1.0, (depthFn(x, y, z) - 0.025) / 0.05))
+            if not useOrig and not depthFn then return 0.0 end
+            return max(0.0, min(1.0, (sampleDepth(x, y, z) - 0.018) / 0.042))
         end
     )
 end

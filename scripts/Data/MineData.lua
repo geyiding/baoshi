@@ -648,7 +648,7 @@ function M.MakeFloorRough(seed, floorNum, rareBonus, opts)
     local rng = JadeField.Rng((seed * 131 + floorNum * 977 + 19) & 0xFFFFFFFF)
     for _ = 1, 3 do rng() end
 
-    local rb = max(0, floor(tonumber(rareBonus) or 0))
+    local rb = max(0, min(1.0, tonumber(rareBonus) or 0))
     local jadeOdd = min(0.84, st.jadeChance + rb * 0.03)
     local isJade = opts.forceKind == "jade" or (opts.forceKind ~= "gem" and rng() < jadeOdd)
 
