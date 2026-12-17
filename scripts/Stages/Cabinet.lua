@@ -83,12 +83,16 @@ end
 
 local function vaultFilteredList()
     local all = Store.VaultPieces()
-    if not S or S.vaultFilter ~= "craftable" then
+    local pickSlot = (S and S.pickTargetSlot) ~= nil
+    local craftOnly = (S and S.vaultFilter == "craftable")
+    if not pickSlot and not craftOnly then
         return all
     end
     local out = {}
     for _, p in ipairs(all) do
-        if Store.CanCarvePiece(p) or Store.CanMountPiece(p) then
+        local passCraft = (not craftOnly) or Store.CanCarvePiece(p) or Store.CanMountPiece(p)
+        local passPick = (not pickSlot) or Store.CanDisplayInCabinet(p)
+        if passCraft and passPick then
             out[#out + 1] = p
         end
     end
@@ -272,16 +276,20 @@ local function openInspect(piece)
     else
         certSellBtn:SetText("售出")
         certSellBtn:SetDisabled(false)
-        local canVip = (piece.grade or 0) >= 3 or piece.unique == true or piece.phenomName ~= nil
+        local canDisp = Store.CanDisplayInCabinet(piece)
+        local canVip = canDisp and ((piece.grade or 0) >= 3 or piece.unique == true or piece.phenomName ~= nil)
         if certVipBtn then certVipBtn:SetVisible(canVip) end
         if certMoveBtn then
-            certMoveBtn:SetVisible(true)
             if inCab then
+                certMoveBtn:SetVisible(true)
                 certMoveBtn:SetText("入库")
                 certMoveBtn:SetVisualState("ink", { 228, 222, 208, 255 }, 1.0)
-            else
+            elseif canDisp then
+                certMoveBtn:SetVisible(true)
                 certMoveBtn:SetText("上架")
                 certMoveBtn:SetVisualState("gold", { 24, 28, 24, 255 }, 1.0)
+            else
+                certMoveBtn:SetVisible(false)
             end
         end
         if certShowcaseBtn then
@@ -682,7 +690,7 @@ function M.Build()
         if not p then return end
         local tag, fillCol, borderCol
         if Store.CanCarvePiece(p) then
-            tag = "可雕"
+            tag = "半成品"
             fillCol = nvgRGBA(34, 128, 86, 238)
             borderCol = nvgRGBA(182, 238, 206, 210)
         elseif Store.CanMountPiece(p) then
@@ -691,7 +699,7 @@ function M.Build()
             borderCol = nvgRGBA(248, 224, 166, 220)
         end
         if not tag then return end
-        local tw, th = 30, 16
+        local tw, th = (tag == "半成品") and 38 or 30, 16
         local tx = isShowcase and (cx + cellW - 56) or (cx + cellW - tw - 4)
         local ty = cy + 4
         Draw.RoundRect(vg, tx, ty, tw, th, 4, fillCol, borderCol, 0.9)
@@ -702,7 +710,14 @@ function M.Build()
         onDraw = function(vg, _, _, w, h)
             if not S then return end
             if S.inspectPiece then
-                local locHint = Store.IsInVault(S.inspectPiece) and "库存 · 未上架 · 拖动细赏" or string.format("展柜 · 第%d位 · 拖动细赏", S.inspectPiece.slot or 1)
+                local locHint
+                if Store.IsInVault(S.inspectPiece) then
+                    locHint = Store.CanDisplayInCabinet(S.inspectPiece)
+                        and "库存 · 未上架 · 拖动细赏"
+                        or "库存 · 半成品（精雕后可上架）· 拖动细赏"
+                else
+                    locHint = string.format("展柜 · 第%d位 · 拖动细赏", S.inspectPiece.slot or 1)
+                end
                 Draw.Text(vg, w * 0.5, 66, locHint, 12, C.text2, "c", "m", "serif", "normal")
                 return
             end

@@ -84,7 +84,7 @@ end
 function TabBtnCls:SetActive(active, _, showDot)
     self._active = (active == true)
     self._dot = (showDot == true)
-    self.props.textColor = self._active and { 248, 238, 214, 255 } or { 190, 178, 156, 208 }
+    self.props.textColor = self._active and { 255, 246, 222, 255 } or { 228, 218, 196, 238 }
 end
 
 function TabBtnCls:RenderFullBackground(nvg, _)
@@ -92,8 +92,12 @@ function TabBtnCls:RenderFullBackground(nvg, _)
     if w <= 0 or h <= 0 then return end
     if self._active then
         nvgBeginPath(nvg)
-        nvgRect(nvg, x + 14, y + h - 2.5, max(14, w - 28), 2.2)
-        nvgFillColor(nvg, nvgRGBA(223, 193, 134, 245))
+        nvgRect(nvg, x + 3, y + 3, max(8, w - 6), max(8, h - 6))
+        nvgFillColor(nvg, nvgRGBA(223, 193, 134, 34))
+        nvgFill(nvg)
+        nvgBeginPath(nvg)
+        nvgRect(nvg, x + 12, y + h - 3, max(14, w - 24), 2.5)
+        nvgFillColor(nvg, nvgRGBA(240, 210, 148, 255))
         nvgFill(nvg)
     end
     if self._dot then
@@ -101,6 +105,9 @@ function TabBtnCls:RenderFullBackground(nvg, _)
         nvgCircle(nvg, x + w * 0.5 + 22, y + 10, 3.0)
         nvgFillColor(nvg, nvgRGBA(218, 96, 76, 240))
         nvgFill(nvg)
+        nvgStrokeColor(nvg, nvgRGBA(14, 18, 16, 220))
+        nvgStrokeWidth(nvg, 1.0)
+        nvgStroke(nvg)
     end
 end
 
@@ -462,6 +469,7 @@ local function launchJadeEntry(entry, rec)
         usedB = slab.usedB,
         usedA = slab.usedA,
         preferKind = rec.key,
+        lockProduct = true,
         returnStage = "crafthub",
         returnTab = "jade",
     })
@@ -473,6 +481,7 @@ local function launchMountEntry(lg, rec)
     App.Goto("setting", {
         looseGemId = lg.id,
         kind = rec.key,
+        lockProduct = true,
         metal = Store.BestOwnedMetal(1),
         returnStage = "crafthub",
         returnTab = "mount",
@@ -610,11 +619,11 @@ local function triggerAction()
             onSelect = function(it) MountHelper.Open(it.data, { onDone = refreshSelection }) end,
         })
     elseif rec.cat == "alloy" then
-        App.Goto("forge", { tab = "smelt", returnStage = "crafthub", returnTab = "metal" })
+        App.Goto("forge", { tab = "smelt", lockTab = true, returnStage = "crafthub", returnTab = "metal" })
     elseif rec.cat == "metal" then
-        App.Goto("forge", { tab = "craft", mode = "hand", product = rec.key, metal = ev.bestMetal or "gold", returnStage = "crafthub", returnTab = "metal" })
+        App.Goto("forge", { tab = "craft", mode = "hand", product = rec.key, lockProduct = true, metal = ev.bestMetal or "gold", returnStage = "crafthub", returnTab = "metal" })
     elseif rec.cat == "multi" then
-        App.Goto("multiset", { style = rec.key, metal = ev.bestMetal or "gold", returnStage = "crafthub", returnTab = "multi" })
+        App.Goto("multiset", { style = rec.key, lockProduct = true, metal = ev.bestMetal or "gold", returnStage = "crafthub", returnTab = "multi" })
     end
 end
 
@@ -645,10 +654,11 @@ function M.Build()
     local tabRow = UI.Panel {
         id = "craftHubTabRow",
         position = "absolute",
-        left = 18,
-        right = 18,
-        top = 56,
-        height = 34,
+        left = 14,
+        right = 14,
+        top = 54,
+        height = 38,
+        paddingHorizontal = 4,
         flexDirection = "row",
         pointerEvents = "box-none",
         children = tabs,
@@ -667,41 +677,74 @@ function M.Build()
     local canvas = Kit.Canvas {
         onDraw = function(vg, _, _, w, h)
             if not S then return end
-            Draw.ImageCover(vg, "Textures/Scenes/workshop_bench_bg.png", 0, 0, w, h, 0.5)
+            Draw.ImageCover(vg, "Textures/Scenes/workshop_bench_bg.png", 0, 0, w, h, 0.90)
             nvgBeginPath(vg)
             nvgRect(vg, 0, 0, w, h)
-            nvgFillColor(vg, nvgRGBA(10, 9, 8, 178))
+            nvgFillColor(vg, nvgRGBA(18, 15, 11, 68))
             nvgFill(vg)
 
-            local topGrad = nvgLinearGradient(vg, 0, 0, 0, 128, nvgRGBA(8, 7, 6, 220), nvgRGBA(8, 7, 6, 0))
+            local topGrad = nvgLinearGradient(vg, 0, 0, 0, 128, nvgRGBA(14, 12, 9, 108), nvgRGBA(14, 12, 9, 0))
             nvgBeginPath(vg)
             nvgRect(vg, 0, 0, w, 128)
             nvgFillPaint(vg, topGrad)
+            nvgFill(vg)
+
+            local tbX, tbY, tbW, tbH = 14, 54, w - 28, 38
+            Draw.NineSlice(vg, "Textures/UI/card_jade_item.png", tbX, tbY, tbW, tbH, { dstX = 12, dstY = 12, srcX = 24, srcY = 24 }, 0.98)
+            nvgBeginPath(vg)
+            nvgRect(vg, tbX + 4, tbY + 4, tbW - 8, tbH - 8)
+            nvgFillColor(vg, nvgRGBA(64, 94, 82, 162))
+            nvgFill(vg)
+            for i = 1, 3 do
+                local dx = floor(tbX + (tbW * i) / 4) + 0.5
+                nvgBeginPath(vg)
+                nvgMoveTo(vg, dx, tbY + 10)
+                nvgLineTo(vg, dx, tbY + tbH - 10)
+                nvgStrokeColor(vg, nvgRGBA(218, 192, 136, 68))
+                nvgStrokeWidth(vg, 1.0)
+                nvgStroke(vg)
+            end
+
+            local dockH = 176
+            local dockY = h - 194
+            local frameX = 14
+            local frameW = w - 28
+            local maxAvailH = max(250, dockY - 10 - 100)
+            local cs = min(98, floor((frameW - 48) / 3), floor((maxAvailH - 116) / 2))
+            cs = max(66, cs)
+            local rowStride = cs + 28
+            local totalGridH = rowStride + cs + 18
+            local frameH = min(maxAvailH, 48 + totalGridH + 22)
+            local frameY = floor(100 + (maxAvailH - frameH) * 0.42)
+            Draw.NineSlice(vg, "Textures/UI/panel_jade_modal.png", frameX, frameY, frameW, frameH, { dstX = 22, dstY = 22, srcX = 46, srcY = 46 }, 0.94)
+            nvgBeginPath(vg)
+            nvgRect(vg, frameX + 8, frameY + 8, frameW - 16, frameH - 16)
+            nvgFillColor(vg, nvgRGBA(68, 98, 86, 156))
             nvgFill(vg)
 
             local ord = S.focusOrder or (Store.state.orders and Store.state.orders[1]) or nil
             if ord then
                 local sum = Economy.OrderSpecSummary(ord)
                 local ordStr = "当前委托 · " .. (sum.itemName or "定制件")
-                Draw.TextFit(vg, w * 0.5, 108, ordStr, w - 40, 12, { 214, 198, 168, 225 }, "c", "m", "serif", "normal")
-                S.orderBannerRect = { x = 24, y = 94, w = w - 48, h = 28 }
+                Draw.TextFit(vg, w * 0.5, frameY + 22, ordStr, frameW - 32, 12.5, { 248, 234, 198, 250 }, "c", "m", "serif", "normal")
+                S.orderBannerRect = { x = frameX + 12, y = frameY + 6, w = frameW - 24, h = 30 }
             else
-                Draw.TextFit(vg, w * 0.5, 108, "精加工台 · 选品类直达制作", w - 40, 12, C.text2, "c", "m", "serif", "normal")
+                Draw.TextFit(vg, w * 0.5, frameY + 22, "精加工台 · 选品类直达制作", frameW - 32, 12.5, { 248, 234, 198, 240 }, "c", "m", "serif", "normal")
                 S.orderBannerRect = nil
             end
+            nvgBeginPath(vg)
+            nvgMoveTo(vg, frameX + 18, frameY + 38)
+            nvgLineTo(vg, frameX + frameW - 18, frameY + 38)
+            nvgStrokeColor(vg, nvgRGBA(218, 192, 136, 85))
+            nvgStrokeWidth(vg, 1.0)
+            nvgStroke(vg)
 
-            local dockH = 176
-            local dockY = h - 194
-            local gridTop = 128
-            local availH = max(210, dockY - gridTop)
-            local cs = min(96, floor((w - 64) / 3), floor((availH - 64) / 2))
-            cs = max(68, cs)
-            local gapX = min(18, max(8, floor((w - cs * 3 - 36) / 2)))
+            local gridTop = frameY + 46
+            local innerH = max(totalGridH, (frameY + frameH - 12) - gridTop)
+            local gapX = min(14, max(8, floor((frameW - cs * 3 - 28) / 2)))
             local gw = cs * 3 + gapX * 2
             local x0 = floor((w - gw) * 0.5)
-            local rowStride = cs + 30
-            local totalGridH = rowStride + cs + 22
-            local y0 = floor(gridTop + max(4, (availH - totalGridH) * 0.5))
+            local y0 = floor(gridTop + max(4, (innerH - totalGridH) * 0.5))
 
             S.cellRects = {}
             local list = RECIPES[S.tab] or {}
@@ -720,7 +763,11 @@ function M.Build()
                     local skinPath = isSel and "Textures/UI/btn_ink_active.png" or "Textures/UI/card_jade_item.png"
                     local slice = isSel and { dstX = 14, dstY = 12, srcX = 40, srcY = 36 } or { dstX = 12, dstY = 12, srcX = 24, srcY = 24 }
                     local unready = (ev and not ev.ready) == true
-                    Draw.NineSlice(vg, skinPath, sx, sy, cs, cs, slice, unready and 0.78 or 0.96)
+                    Draw.NineSlice(vg, skinPath, sx, sy, cs, cs, slice, 1.0)
+                    nvgBeginPath(vg)
+                    nvgRect(vg, sx + 4, sy + 4, cs - 8, cs - 8)
+                    nvgFillColor(vg, nvgRGBA(72, 104, 90, isSel and 168 or 132))
+                    nvgFill(vg)
 
                     local icx, icy = sx + cs * 0.5, sy + cs * 0.5
                     if rec.icon then
@@ -731,7 +778,7 @@ function M.Build()
                     if unready then
                         nvgBeginPath(vg)
                         nvgRect(vg, sx + 5, sy + 5, cs - 10, cs - 10)
-                        nvgFillColor(vg, nvgRGBA(14, 20, 18, 145))
+                        nvgFillColor(vg, nvgRGBA(20, 30, 26, 46))
                         nvgFill(vg)
                     end
 
@@ -747,13 +794,16 @@ function M.Build()
                         nvgStroke(vg)
                     end
 
-                    local capCol = isSel and C.gold or (unready and { 188, 178, 158, 195 } or C.paper)
+                    local capCol = isSel and { 252, 226, 162, 255 } or (unready and { 222, 214, 198, 232 } or { 250, 244, 232, 255 })
                     Draw.TextFit(vg, icx, sy + cs + 14, rec.name, cs + 10, 12.5, capCol, "c", "m", "serif", "normal")
                 else
                     nvgBeginPath(vg)
                     nvgRect(vg, sx + 2, sy + 2, cs - 4, cs - 4)
-                    nvgFillColor(vg, nvgRGBA(16, 22, 19, 105))
+                    nvgFillColor(vg, nvgRGBA(30, 46, 40, 132))
                     nvgFill(vg)
+                    nvgStrokeColor(vg, nvgRGBA(198, 174, 122, 62))
+                    nvgStrokeWidth(vg, 1.0)
+                    nvgStroke(vg)
                 end
             end
 

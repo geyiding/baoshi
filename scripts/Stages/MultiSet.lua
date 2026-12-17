@@ -133,6 +133,7 @@ refreshUI = function()
     local md = METAL_BY_KEY[S.metal] or METALS[1]
     if trigStyle then
         trigStyle:SetValue(stDef.name or "网球手链")
+        trigStyle:SetVisible(not S.lockProduct)
     end
     if trigMetal then
         trigMetal:SetValue(md.short, { dotCol = md.col, warn = (ownIng <= 0) })
@@ -253,7 +254,7 @@ local function finishPiece()
 end
 
 local function openStylePicker()
-    if not S or S.phase ~= "choose" then return end
+    if not S or S.phase ~= "choose" or S.lockProduct then return end
     local items = {}
     for _, sk in ipairs(MultiData.STYLE_ORDER) do
         local sd = MultiData.StyleDef(sk)
@@ -598,6 +599,7 @@ function M.Enter(data)
         style = initStyle,
         metal = initMetal,
         accessory = data.qaAcc or data.accessory,
+        lockProduct = (data.lockProduct == true),
         returnStage = data.returnStage,
         returnTab = data.returnTab,
         phase = "choose",

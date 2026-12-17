@@ -285,7 +285,7 @@ local FINISH_RELIEF = {
     feather = 0.38,
 }
 
-local function finishMod(finish, t, v, e)
+local function appendFinishMod(finish, t, v, e)
     if finish == "hammer" then
         return 1.0 + 0.068 * e * sin(t * 14.0 * PI) * cos(v * 3.0 + t * 5.0)
     elseif finish == "twist" then
@@ -309,9 +309,10 @@ local function appendCap(cg, ring, segV, center, nDir)
     end
 end
 
-local function appendArcTube(cg, R, r0, segU, segV, morph, shape, finish, rxDeg)
+local function appendArcTube(cg, R, r0, segU, segV, morph, shape, finish, rxDeg, reliefScale)
     local m = max(0.0, min(1.0, morph ~= nil and morph or 1.0))
     local e = m * m * (3.0 - 2.0 * m)
+    local relSc = reliefScale ~= nil and reliefScale or 1.0
     local wScale = max(0.75, min(1.35, tonumber(shape and shape.widthScale) or 1.0))
     local cScale = max(0.75, min(1.35, tonumber(shape and shape.curveScale) or 1.0))
     local bins = shape and shape.bins or nil
@@ -337,7 +338,7 @@ local function appendArcTube(cg, R, r0, segU, segV, morph, shape, finish, rxDeg)
         for j = 0, segV do
             local v = (j / segV) * PI * 2.0
             local cv, sv = cos(v), sin(v)
-            local fm = finishMod(finish, u01, v, e)
+            local fm = appendFinishMod(finish, u01, v, e * relSc)
             local rRad = r0 * cMul * fm
             local rH = r0 * wMul * fm
             local pLocal = Vector3(cx, 0, cz) + radOut * (rRad * cv) + upVec * (rH * sv)
@@ -361,17 +362,29 @@ local function appendArcTube(cg, R, r0, segU, segV, morph, shape, finish, rxDeg)
     end
 end
 
-local function buildGeometry(cg, prod, morph, shape, inlay)
+local function buildGeometry(cg, prod, morph, shape, inlay, parts, reliefScale)
     local m = max(0.0, min(1.0, morph ~= nil and morph or 1.0))
     local e = m * m * (3.0 - 2.0 * m)
+    local relSc = reliefScale ~= nil and reliefScale or 1.0
     local wScale = max(0.75, min(1.35, tonumber(shape and shape.widthScale) or 1.0))
     local cScale = max(0.75, min(1.35, tonumber(shape and shape.curveScale) or 1.0))
     local defaultFin = (prod == "band" and "ridge") or (prod == "bangle" and "hammer") or "smooth"
     local finish = (shape and shape.finish) or defaultFin
+    local bodyOnly = (type(parts) == "table" and parts.bodyOnly == true)
+    local showPending = (type(parts) == "table" and parts.showPending == true)
+
+    local function partOffset(key)
+        if type(parts) ~= "table" then return 1.0, 0.0, true end
+        if bodyOnly then return 0.0, 0.0, false end
+        local p = max(0.0, min(1.0, tonumber(parts[key]) or 0.0))
+        if p >= 0.999 then return 1.0, 0.0, true end
+        if showPending then return p, (1.0 - p) * 0.28, true end
+        return p, 0.0, (p > 0.01)
+    end
 
     if prod == "bangle" then
-        appendArcTube(cg, 1.02, 0.19, 44, 16, m, shape, finish, 0)
-        if e > 0.90 then
+        appendArcTube(cg, 1.02, 0.19, 44, 16, m, shape, finish, 0, relSc)
+        if e > 0.90 and not bodyOnly then
             local k = (e - 0.90) / 0.10
             local beadR = 0.042 * k
             local edgeY = 0.17 * wScale
@@ -383,79 +396,95 @@ local function buildGeometry(cg, prod, morph, shape, inlay)
             appendSphere(cg, 0.23 * k, 0, 0, -1.03 * cScale, 1.15, 0.85 * wScale, 0.72)
         end
     elseif prod == "band" then
-        appendArcTube(cg, 0.96, 0.135, 44, 14, m, shape, finish, 90)
-        if e > 0.90 then
+        appendArcTube(cg, 0.96, 0.135, 44, 14, m, shape, finish, 90, relSc)
+        if e > 0.90 and not bodyOnly then
             local k = (e - 0.90) / 0.10
             appendSphere(cg, 0.22 * k, 0, 1.04, 0, 1.15 * wScale, 0.72, 0.95, 12, 8)
         end
     elseif prod == "lock" then
-        local bodySx = (1.12 - 0.02 * e) * wScale
-        local bodySy = 0.42 + 0.42 * e
-        local bodySz = 0.72 - 0.30 * e
-        appendSphere(cg, 0.66, 0, -0.05 * e, 0, bodySx, bodySy, bodySz, 22, 14)
-        if e > 0.25 then
-            local k = (e - 0.25) / 0.75
-            local dxS = 0.48 * wScale * (0.65 + 0.35 * cScale)
-            appendSphere(cg, 0.28 * k, -dxS, 0.22 * k, 0, 1.0, 0.92, 0.56, 12, 10)
-            appendSphere(cg, 0.28 * k, dxS, 0.22 * k, 0, 1.0, 0.92, 0.56, 12, 10)
-            appendTorus(cg, 0.62 * wScale, 0.052 * k, 32, 10, 0, -0.05, 0, 90, 0, 0)
-        end
-        if e > 0.55 then
-            local k = (e - 0.55) / 0.45
-            appendTorus(cg, 0.22 * k, 0.052 * k, 22, 8, 0, 0.64 * k, 0, 90, 0, 0)
-            for _, dx in ipairs({ -0.34 * wScale, 0.0, 0.34 * wScale }) do
-                appendTorus(cg, 0.06 * k, 0.022 * k, 12, 6, dx, -0.64 * k, 0, 90, 0, 0)
-                appendSphere(cg, 0.095 * k, dx, -0.82 * k, 0, 0.88, 1.25, 0.88, 10, 8)
+        local bodySx = 1.10 * wScale
+        local bodySy = 0.84
+        local bodySz = 0.42
+        appendSphere(cg, 0.66, 0, -0.05, 0, bodySx, bodySy, bodySz, 22, 14)
+        appendTorus(cg, 0.62 * wScale, 0.052, 32, 10, 0, -0.05, 0, 90, 0, 0)
+        if finish == "ruyi" and relSc > 0.05 then
+            local kr = relSc
+            appendTorus(cg, 0.36 * kr, 0.032 * kr, 24, 8, 0, -0.05, -0.22, 90, 0, 0)
+            for _, ang in ipairs({ 0, 90, 180, 270 }) do
+                local radA = math.rad(ang)
+                appendSphere(cg, 0.055 * kr, cos(radA) * 0.48, -0.05 + sin(radA) * 0.36, -0.22, 1, 1, 1, 8, 6)
             end
-            if finish == "ruyi" then
-                appendTorus(cg, 0.36 * k, 0.032 * k, 24, 8, 0, -0.05, -0.22, 90, 0, 0)
-                for _, ang in ipairs({ 0, 90, 180, 270 }) do
-                    local radA = math.rad(ang)
-                    appendSphere(cg, 0.055 * k, cos(radA) * 0.48, -0.05 + sin(radA) * 0.36, -0.22, 1, 1, 1, 8, 6)
+        end
+        if not bodyOnly then
+            local _, offSh, visSh = partOffset("shoulders")
+            if visSh then
+                local dxS = 0.48 * wScale + offSh
+                appendSphere(cg, 0.28, -dxS, 0.22, 0, 1.0, 0.92, 0.56, 12, 10)
+                appendSphere(cg, 0.28, dxS, 0.22, 0, 1.0, 0.92, 0.56, 12, 10)
+            end
+            local _, offBail, visBail = partOffset("bail")
+            if visBail then
+                appendTorus(cg, 0.24, 0.054, 24, 8, 0, 0.50 + offBail, 0, 90, 0, 0)
+            end
+            local _, offBells, visBells = partOffset("bells")
+            if visBells then
+                for _, dx in ipairs({ -0.34 * wScale, 0.0, 0.34 * wScale }) do
+                    local span = min(0.95, abs(dx) / (0.72 * wScale))
+                    local rimY = -0.05 - 0.55 * sqrt(max(0.05, 1.0 - span * span))
+                    appendTorus(cg, 0.058, 0.022, 14, 7, dx, rimY - 0.035 - offBells, 0, 90, 90, 0)
+                    appendSphere(cg, 0.095, dx, rimY - 0.155 - offBells, 0, 0.90, 1.18, 0.90, 10, 8)
                 end
             end
         end
-        if inlay and e > 0.70 then
-            local k = (e - 0.70) / 0.30
-            appendTorus(cg, 0.22 * k, 0.036 * k, 20, 8, 0, -0.05, -0.25, 90, 0, 0)
+        if inlay and not bodyOnly then
+            appendTorus(cg, 0.22, 0.036, 20, 8, 0, -0.05, -0.25, 90, 0, 0)
         end
     else
-        -- 流苏耳环（双滴金胚 -> 压扁展牌 -> 弯耳钩 + 拉三股流苏）
+        -- 流苏耳环（圆牌体 + 互锁焊环与弯钩 + 底部无缝三股流苏）
+        local _, offHook, visHook = partOffset("hook")
+        local _, offCtr, visCtr = partOffset("center")
+        local _, offSide, visSide = partOffset("sides")
         for _, sx in ipairs({ -0.52, 0.52 }) do
-            local discSz = 0.42 + 0.50 * (1.0 - e)
-            local discSy = (0.72 + 0.33 * e) * cScale
-            local discSx = (0.76 + 0.29 * e) * wScale
-            appendSphere(cg, 0.24, sx, 0.14, 0, discSx, discSy, discSz, 14, 10)
-            if e > 0.35 then
-                local k = (e - 0.35) / 0.65
-                appendTorus(cg, 0.16 * k, 0.028 * k, 18, 8, sx, 0.14 + 0.54 * k, 0, 90, 0, 0)
-                appendSphere(cg, 0.075 * k, sx, 0.14 + 0.30 * k, 0, 1.0, 1.0, 1.0, 10, 8)
-                appendTorus(cg, 0.19 * k * wScale, 0.030 * k, 20, 8, sx, 0.14, 0, 90, 0, 0)
+            appendSphere(cg, 0.24, sx, 0.14, 0, 1.05 * wScale, 1.05 * cScale, 0.42, 16, 12)
+            appendTorus(cg, 0.23 * wScale, 0.036, 24, 8, sx, 0.14, 0, 90, 0, 0)
+            if finish == "feather" and relSc > 0.05 then
+                local kf = relSc
+                appendLathe(cg, { { 0.002, 0.06 }, { 0.024 * kf, 0.06 }, { 0.016 * kf, 0.34 }, { 0.002, 0.34 } }, 8, sx - 0.16, 0, -0.06)
+                appendLathe(cg, { { 0.002, 0.06 }, { 0.024 * kf, 0.06 }, { 0.016 * kf, 0.34 }, { 0.002, 0.34 } }, 8, sx + 0.16, 0, -0.06)
             end
-            if e > 0.55 then
-                local k = (e - 0.55) / 0.45
+            if not bodyOnly and visHook then
+                appendTorus(cg, 0.055, 0.020, 16, 8, sx, 0.39 + offHook, 0, 90, 90, 0)
+                appendSphere(cg, 0.072, sx, 0.465 + offHook, 0, 1.0, 1.0, 1.0, 12, 8)
+                appendTorus(cg, 0.155, 0.028, 22, 8, sx, 0.655 + offHook, 0, 90, 0, 0)
+            end
+            if not bodyOnly then
+                local rimR = 0.23 * wScale
                 for _, dx in ipairs({ -0.14 * wScale, 0.0, 0.14 * wScale }) do
-                    local dropY = ((dx == 0) and -0.44 or -0.34) * k - 0.10 * (1.0 - k)
-                    appendLathe(cg, {
-                        { 0.002, dropY + 0.22 * k },
-                        { 0.028 * k, dropY + 0.22 * k },
-                        { 0.032 * k, dropY },
-                        { 0.002, dropY },
-                    }, 10, sx + dx, 0, 0)
-                    appendSphere(cg, 0.068 * k, sx + dx, dropY - 0.05 * k, 0, 0.9, 1.15, 0.9, 10, 8)
-                end
-                if finish == "feather" then
-                    appendLathe(cg, { { 0.002, 0.06 }, { 0.024 * k, 0.06 }, { 0.016 * k, 0.34 }, { 0.002, 0.34 } }, 8, sx - 0.16, 0, -0.06)
-                    appendLathe(cg, { { 0.002, 0.06 }, { 0.024 * k, 0.06 }, { 0.016 * k, 0.34 }, { 0.002, 0.34 } }, 8, sx + 0.16, 0, -0.06)
+                    local visT = (dx == 0) and visCtr or visSide
+                    local offT = (dx == 0) and offCtr or offSide
+                    if visT then
+                        local rimY = 0.14 - sqrt(max(0.01, rimR * rimR - dx * dx))
+                        local topY = rimY - 0.045 - offT
+                        local botY = ((dx == 0) and -0.44 or -0.34) - offT
+                        appendTorus(cg, 0.042, 0.017, 14, 7, sx + dx, rimY - 0.032 - offT, 0, 90, 90, 0)
+                        appendLathe(cg, {
+                            { 0.002, topY },
+                            { 0.024, topY },
+                            { 0.025, botY },
+                            { 0.002, botY },
+                        }, 10, sx + dx, 0, 0)
+                        appendSphere(cg, 0.036, sx + dx, (topY + botY) * 0.5, 0, 1.0, 1.0, 1.0, 8, 6)
+                        appendSphere(cg, 0.066, sx + dx, botY - 0.045, 0, 0.88, 1.22, 0.88, 10, 8)
+                    end
                 end
             end
         end
     end
 
-    return FINISH_RELIEF[finish] or 0.0
+    return (FINISH_RELIEF[finish] or 0.0) * relSc
 end
 
--- 四款 3D 纯金/银首饰（支持实时变形 morph 0..1、手打轮廓、7 种肌理与热辉扫光）
+-- 四款 3D 纯金/银首饰（支持实时变形 morph 0..1、手打轮廓、部件装配、7 种肌理与热辉扫光）
 function M.CreatePiece(parent, spec, opts)
     opts = opts or {}
     spec = spec or {}
@@ -468,6 +497,8 @@ function M.CreatePiece(parent, spec, opts)
     local cabinet = opts.cabinet or 0.0
     local morph = opts.morph ~= nil and opts.morph or 1.0
     local shape = opts.shape or spec.shape or {}
+    local parts = opts.parts
+    local reliefScale = opts.reliefScale ~= nil and opts.reliefScale or 1.0
 
     local root = (parent or Gfx.scene):CreateChild("PureMetal_" .. prod)
     local mat = Gfx.MatMetal(mDef.color, rough, { envI = envI, light = light, cabinet = cabinet })
@@ -477,7 +508,7 @@ function M.CreatePiece(parent, spec, opts)
 
     local gems = {}
     local inlay = (spec.inlay and spec.inlay ~= "none") and spec.inlay or nil
-    local relief = buildGeometry(cg, prod, morph, shape, inlay)
+    local relief = buildGeometry(cg, prod, morph, shape, inlay, parts, reliefScale)
 
     cg:Commit()
     cg:SetMaterial(mat)
@@ -518,19 +549,32 @@ function M.CreatePiece(parent, spec, opts)
         relief = relief,
         flash = 0.0,
         flashPhase = 0.0,
+        parts = parts,
+        reliefScale = reliefScale,
         inlayBaseScale = (prod == "earring" and 0.13) or (prod == "lock" and 0.20) or (prod == "band" and 0.17) or 0.18,
     }
     h.mat:SetShaderParameter("u_forge", Variant(Vector4(h.heat, h.relief, 0.0, 0.0)))
 
-    function h:Rebuild(newMorph, newShape)
+    function h:Rebuild(newMorph, newShape, newParts, newRel)
         if not self.cg then return end
         if newMorph ~= nil then self.morph = newMorph end
         if newShape ~= nil then self.shape = newShape end
+        if newParts ~= nil then self.parts = (newParts == false) and nil or newParts end
+        if newRel ~= nil then self.reliefScale = newRel end
         self.cg:BeginGeometry(0, TRIANGLE_LIST)
-        self.relief = buildGeometry(self.cg, self.prod, self.morph, self.shape, self.inlay)
+        self.relief = buildGeometry(self.cg, self.prod, self.morph, self.shape, self.inlay, self.parts, self.reliefScale)
         self.cg:Commit()
         self.cg:SetMaterial(self.mat)
         self.mat:SetShaderParameter("u_forge", Variant(Vector4(self.heat, self.relief, self.flash, self.flashPhase)))
+    end
+
+    function h:SetParts(newParts)
+        self:Rebuild(nil, nil, (newParts == nil) and false or newParts, nil)
+    end
+
+    function h:SetReliefScale(sc)
+        self.reliefScale = max(0.0, min(1.0, tonumber(sc) or 1.0))
+        self:Rebuild(nil, nil, nil, self.reliefScale)
     end
 
     function h:SetForge(heat, rel, flash, phase)
@@ -585,6 +629,124 @@ function M.CreatePiece(parent, spec, opts)
         if self.node then self.node:Remove(); self.node = nil end
     end
 
+    return h
+end
+
+-- 铁砧冷锻真实金胚（条胚 / 锁片 / 双耳片，底面严密贴合本地 y=0，冷金属零橘红自发光）
+function M.CreateBlank(parent, kind, metalKey)
+    local mKey = metalKey or "gold"
+    local mDef = Species.METALS[mKey] or Species.METALS.gold
+    local root = (parent or Gfx.scene):CreateChild("MetalBlank_" .. (kind or "bar"))
+    local mat = Gfx.MatMetal(mDef.color, 0.42, { envI = 1.65 })
+    mat:SetShaderParameter("u_forge", Variant(Vector4(0.0, 0.0, 0.0, 0.0)))
+    local cg = root:CreateComponent("CustomGeometry")
+    cg:SetNumGeometries(1)
+    cg:BeginGeometry(0, TRIANGLE_LIST)
+
+    local blankKind = kind or "bar"
+    local prog = 0.0
+
+    local function buildBlank(t)
+        t = max(0.0, min(1.0, t or 0.0))
+        local e = t * t * (3.0 - 2.0 * t)
+        cg:BeginGeometry(0, TRIANGLE_LIST)
+        local topY = 0.24
+        if blankKind == "earring_sheet" then
+            local h = 0.09 + 0.13 * e
+            local rad = 0.25 + 0.03 * e
+            for _, sx in ipairs({ -0.52, 0.52 }) do
+                local prof = {
+                    { 0.002, 0.0 },
+                    { rad, 0.0 },
+                    { rad * 1.03, 0.035 },
+                    { rad * 0.96, 0.075 },
+                    { rad * 0.72 * (1.0 - 0.18 * e), 0.075 + (h - 0.075) * 0.65 },
+                    { 0.002, h },
+                }
+                appendLathe(cg, prof, 22, sx, 0, 0, 0, 0, 0)
+            end
+            topY = h
+        elseif blankKind == "lock_sheet" then
+            local dome = 0.04 + 0.30 * e
+            local rx = 0.64 + 0.06 * e
+            local rz = 0.46 + 0.02 * e
+            local hBase = 0.08
+            -- 底部平贴 y=0，上方鼓起成为空心隆起锁片
+            local nx, nz = 20, 14
+            local topP, topN = {}, {}
+            for i = 0, nx do
+                topP[i], topN[i] = {}, {}
+                local u = (i / nx) * PI * 2.0
+                for j = 0, nz do
+                    local rf = j / nz
+                    local px = cos(u) * rx * rf
+                    local pz = sin(u) * rz * rf
+                    local py = hBase + dome * max(0.0, 1.0 - rf * rf)
+                    topP[i][j] = Vector3(px, py, pz)
+                    topN[i] = topN[i] or {}
+                    local dpx = cos(u) * (-2.0 * dome * rf / max(0.1, rx))
+                    local dpz = sin(u) * (-2.0 * dome * rf / max(0.1, rz))
+                    local nnx, nny, nnz = norm(-dpx, 1.0, -dpz)
+                    topN[i][j] = Vector3(nnx, nny, nnz)
+                end
+            end
+            for i = 0, nx - 1 do
+                local i2 = i + 1
+                for j = 0, nz - 1 do
+                    emitTri(cg, topP[i][j], topN[i][j], topP[i][j + 1], topN[i][j + 1], topP[i2][j], topN[i2][j])
+                    emitTri(cg, topP[i2][j], topN[i2][j], topP[i][j + 1], topN[i][j + 1], topP[i2][j + 1], topN[i2][j + 1])
+                end
+                local p0t = Vector3(cos((i / nx) * PI * 2) * rx, hBase, sin((i / nx) * PI * 2) * rz)
+                local p1t = Vector3(cos((i2 / nx) * PI * 2) * rx, hBase, sin((i2 / nx) * PI * 2) * rz)
+                local p0b = Vector3(p0t.x, 0.0, p0t.z)
+                local p1b = Vector3(p1t.x, 0.0, p1t.z)
+                local mid = ((i + 0.5) / nx) * PI * 2
+                local nOut = Vector3(cos(mid), 0, sin(mid))
+                emitTri(cg, p0t, nOut, p0b, nOut, p1t, nOut)
+                emitTri(cg, p1t, nOut, p0b, nOut, p1b, nOut)
+                emitTri(cg, Vector3(0, 0, 0), Vector3(0, -1, 0), p1b, Vector3(0, -1, 0), p0b, Vector3(0, -1, 0))
+            end
+            topY = hBase + dome
+        else
+            -- 条胚：延展拉长为细长金条
+            local wHalf = 0.56 + 0.90 * e
+            local h = 0.34 - 0.16 * e
+            local dHalf = 0.23 - 0.11 * e
+            appendBevelBar(cg, wHalf * 0.93, dHalf * 0.88, wHalf, dHalf, h, 0, h * 0.5, 0)
+            topY = h
+        end
+        cg:Commit()
+        cg:SetMaterial(mat)
+        return topY
+    end
+
+    local topY = buildBlank(0.0)
+    local h = {
+        node = root,
+        cg = cg,
+        mat = mat,
+        kind = blankKind,
+        prog = prog,
+        topY = topY,
+        heat = 0.0,
+    }
+    function h:SetProgress(t)
+        self.prog = max(0.0, min(1.0, t or 0.0))
+        self.topY = buildBlank(self.prog)
+    end
+    function h:SetHeat(ht)
+        self.heat = max(0.0, min(1.2, ht or 0.0))
+        self.mat:SetShaderParameter("u_forge", Variant(Vector4(self.heat, 0.0, 0.0, 0.0)))
+    end
+    function h:SetRoughness(r)
+        self.mat:SetShaderParameter("u_params", Variant(Vector4(r or 0.42, 1.65, 1.0, 0.0)))
+    end
+    function h:TopY()
+        return self.topY or 0.20
+    end
+    function h:Destroy()
+        if self.node then self.node:Remove(); self.node = nil end
+    end
     return h
 end
 

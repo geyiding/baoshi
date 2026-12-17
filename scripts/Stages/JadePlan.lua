@@ -221,6 +221,7 @@ local function refreshProdLabels()
         local info = JadeData.PRODUCTS[k]
         local v = b and b.e and b.e.value or 0
         if btn and info then
+            btn:SetVisible((not S.lockProduct) or (k == S.preferKind))
             if v > 0 then
                 local star = (k == bestKind) and "★" or ""
                 btn:SetText(string.format("%s%s%s", info.name, star, shortVal(v)))
@@ -252,6 +253,7 @@ end
 
 local function selectProduct(kind)
     if not S then return end
+    if S.lockProduct and S.preferKind and kind ~= S.preferKind then return end
     local idx = S.sel or 1
     local it = S.items[idx]
     if not it then
@@ -295,10 +297,14 @@ local function addPiece()
     end
     local spot, pickKind = nil, nil
     local tryOrder = {}
-    for _, k in ipairs(S.prodOrder or { "bangle", "buckle", "cabochon" }) do
-        if k ~= "bangle" and k ~= "carving" then tryOrder[#tryOrder + 1] = k end
+    if S.lockProduct and S.preferKind then
+        tryOrder[1] = S.preferKind
+    else
+        for _, k in ipairs(S.prodOrder or { "bangle", "buckle", "cabochon" }) do
+            if k ~= "bangle" and k ~= "carving" then tryOrder[#tryOrder + 1] = k end
+        end
+        tryOrder[#tryOrder + 1] = "bangle"
     end
-    tryOrder[#tryOrder + 1] = "bangle"
     for _, k in ipairs(tryOrder) do
         local res = Pick.FindFreeSpot(S.rough, S.fieldB, S.cut, k, S.items)
         if res then
@@ -801,6 +807,7 @@ function M.Enter(data)
     local prodOrder = JadeData.PlanProductsForStone(rough.stone)
 
     local preferKind = data.preferKind
+    local lockProduct = (data.lockProduct == true and preferKind ~= nil)
     local function makeHalf(halfKey, label, nameKey, field, cut, bests)
         local node = root:CreateChild(nameKey)
         local outNorm = Vector3(-cut.n.x, -cut.n.y, -cut.n.z)
@@ -815,7 +822,7 @@ function M.Enter(data)
                 defKind = preferKind
             end
         end
-        if not defKind then
+        if not defKind and not lockProduct then
             for _, k in ipairs(prodOrder) do
                 local b = bests[k]
                 if k ~= "carving" and b and b.e and b.e.value > bestV and not b.e.outOfBounds and not b.e.crackBlocked then
@@ -875,6 +882,8 @@ function M.Enter(data)
         root = root,
         rough = rough,
         slabId = data.slabId,
+        preferKind = preferKind,
+        lockProduct = lockProduct,
         origCut = cutB,
         usedB = usedB,
         usedA = usedA,

@@ -423,6 +423,11 @@ local function normalizeState(d)
             if p.product == "cabochon" and not p.metal and type(p.name) == "string" and p.name:sub(-3) == "戒" then
                 p.metal = "gold"
             end
+            if not p.master and p.product == "plaque" and p.stored ~= true then
+                p.stored = true
+                p.slot = nil
+                if st.showcasePieceId == p.id then st.showcasePieceId = nil end
+            end
         end
     end
     for _, r in ipairs(st.haul) do
@@ -494,7 +499,7 @@ local function normalizeState(d)
     st.showcasePieceId = nil
     if type(d.showcasePieceId) == "string" then
         for _, p in ipairs(st.pieces) do
-            if p.id == d.showcasePieceId then
+            if p.id == d.showcasePieceId and M.IsInCabinet(p) then
                 st.showcasePieceId = d.showcasePieceId
                 break
             end
@@ -1425,6 +1430,14 @@ function M.CanCarvePiece(p)
     return type(p) == "table" and not p.master and p.kind == "jade" and p.product == "plaque"
 end
 
+function M.CanDisplayInCabinet(p)
+    if type(p) ~= "table" then return false, "无效藏品" end
+    if M.CanCarvePiece(p) then
+        return false, "素面无事牌为半成品，精雕后方可上架展柜"
+    end
+    return true
+end
+
 function M.CanMountPiece(p)
     return type(p) == "table" and not p.master and p.kind == "jade" and p.product == "cabochon" and not p.metal
 end
@@ -1506,7 +1519,7 @@ function M.AddPiece(piece, opts)
     end
     piece.id = piece.id or M.NewId()
     M.state.pieces = M.state.pieces or {}
-    if opts and opts.toVault then
+    if (opts and opts.toVault) or (not M.CanDisplayInCabinet(piece)) then
         piece.stored = true
         piece.slot = nil
     else
@@ -1563,6 +1576,8 @@ end
 function M.MoveToCabinet(id, targetSlot)
     local p = M.FindPiece(id)
     if not p then return false, "未找到藏品" end
+    local canDisp, reason = M.CanDisplayInCabinet(p)
+    if not canDisp then return false, reason end
     if p.stored ~= true then return true, p.slot end
     local cap = Config.CabinetCapacity(M.state)
     local used = {}
@@ -1598,9 +1613,13 @@ function M.ReplacePiece(oldId, newPiece)
             local old = ps[i]
             newPiece.stored = old.stored
             newPiece.slot = old.slot
+            if not M.CanDisplayInCabinet(newPiece) then
+                newPiece.stored = true
+                newPiece.slot = nil
+            end
             ps[i] = newPiece
             if M.state.showcasePieceId == oldId then
-                M.state.showcasePieceId = newPiece.id
+                M.state.showcasePieceId = M.IsInCabinet(newPiece) and newPiece.id or nil
             end
             M.MarkDirty()
             M.Flush()

@@ -29,15 +29,36 @@ local S = nil
 ---@type table|nil
 local page, topbar, tabRow, tabSmeltBtn, tabCraftBtn, smeltPanel, craftPanel, smeltBtn, craftBtn, hintLbl
 ---@type table|nil
-local handDock, finishCraftBtn, moldDock, moldActBtn, craftCostLbl
+local stepDock, stepActBtn, chaseDock, chaseActBtn, moldDock, moldActBtn, craftCostLbl
 ---@type table|nil
 local trigMode, trigProd, trigMetal, trigInlay
 local recipeBtns = {}
-local toolBtns, finishBtns = {}, {}
+local finishBtns = {}
 
-local MODE_CHIPS = {
-    { key = "hand", label = "手工锻打" },
-    { key = "mold", label = "模具浇铸" },
+local function isBarProduct(prod)
+    return prod == "band" or prod == "bangle"
+end
+
+local function roadMapFor(mode, prod)
+    if mode == "mold" then
+        return "流程：备锭 › 熔液浇注 › 脱模修整 › 抛光"
+    elseif isBarProduct(prod) then
+        return "流程：备锭 › 压条锻胚 › 绕芯弯圆 › 錾纹 › 抛光"
+    end
+    return "流程：备锭 › 起胎锻胚 › 錾纹 › 焊枪装配 › 抛光"
+end
+
+local SOLDER_TARGETS = {
+    earring = {
+        { key = "hook",   label = "耳钩",   pts = { Vector3(-0.52,  0.44, -0.04), Vector3(0.52,  0.44, -0.04) } },
+        { key = "center", label = "中流苏", lblPos = "b", pts = { Vector3(-0.52, -0.34, -0.04), Vector3(0.52, -0.34, -0.04) } },
+        { key = "sides",  label = "侧流苏", pts = { Vector3(-0.68, -0.10, -0.04), Vector3(0.68, -0.10, -0.04) } },
+    },
+    lock = {
+        { key = "shoulders", label = "双肩", pts = { Vector3(-0.48,  0.22, -0.06), Vector3(0.48, 0.22, -0.06) } },
+        { key = "bail",      label = "挂环", pts = { Vector3(0.0,    0.50, -0.06) } },
+        { key = "bells",     label = "三铃", lblPos = "b", pts = { Vector3(0.0,   -0.58, -0.06) } },
+    },
 }
 
 local PROD_SHORT = {
@@ -127,6 +148,11 @@ local function clearStageActors()
     if S.anvil then S.anvil:Destroy(); S.anvil = nil end
     if S.hammer then S.hammer:Destroy(); S.hammer = nil end
     if S.moldRig then S.moldRig:Destroy(); S.moldRig = nil end
+    if S.ingotStack then S.ingotStack:Destroy(); S.ingotStack = nil end
+    if S.moldPrev then S.moldPrev:Destroy(); S.moldPrev = nil end
+    if S.blank then S.blank:Destroy(); S.blank = nil end
+    if S.mandrel then S.mandrel:Destroy(); S.mandrel = nil end
+    if S.torch then S.torch:Destroy(); S.torch = nil end
 end
 
 local function refundConsumed(silent)
@@ -175,7 +201,6 @@ local function rebuildStage3D()
     clearStageActors()
     S.holder.position = Vector3(0, 0, 0)
     S.holder.scale = Vector3(1, 1, 1)
-    S.holder.scale = Vector3(1, 1, 1)
 
     if S.tab == "smelt" then
         S.crucible = ForgeProps.CreateRefineryRig(S.holder, "rose")
@@ -188,44 +213,135 @@ local function rebuildStage3D()
         S.bench:SetFloorVisible(true)
         S.camTo = { Vector3(0, 1.55, -6.8), Vector3(0.05, -0.30, 0) }
     elseif S.phase == "prep" then
-        local sh = (S.mode == "mold") and { finish = MetalData.MoldForProduct(S.product).finish } or { finish = defaultFinishFor(S.product) }
-        S.piece3D = PureMetal.CreatePiece(S.holder, {
-            product = S.product,
-            metal = S.metal,
-            inlay = S.inlay,
-            shape = sh,
-        }, { morph = 1.0 })
-        S.turn.auto = 0.0
-        if S.product == "bangle" then
-            S.turn:SetQuaternion(Quaternion(-38, Vector3.RIGHT) * Quaternion(10, Vector3.UP))
+        local pd = MetalData.ProductDef(S.product)
+        S.ingotStack = ForgeProps.CreateIngotStack(S.holder, S.metal, pd.ingots or 1)
+        if S.mode == "mold" then
+            local unlocked = Store.HasMold(MetalData.MoldForProduct(S.product).id)
+            S.ingotStack.node.position = Vector3(-0.46, -0.68, 0.02)
+            S.moldPrev = ForgeProps.CreateMoldPreviewSlab(S.holder, S.product, unlocked)
+            S.moldPrev.node.position = Vector3(0.72, -0.24, 0.12)
+            S.moldPrev.node.rotation = Quaternion(-42, -16, 0)
         else
-            S.turn:SetQuaternion(Quaternion(-12, Vector3.RIGHT) * Quaternion(8, Vector3.UP))
+            S.ingotStack.node.position = Vector3(0, -0.68, 0.02)
         end
-        S.bench:SetFloorY(-1.45)
+        S.turn.auto = 0.0
+        S.turn:SetQuaternion(Quaternion(-14, Vector3.UP))
+        S.bench:SetFloorY(-0.685)
         S.bench:SetFloorVisible(true)
-        S.camTo = { Vector3(0, 1.08, -7.35), Vector3(0, -0.36, 0) }
-    elseif S.phase == "shape_hand" then
+        S.camTo = { Vector3(0, 1.35, -5.2), Vector3(0, -0.24, 0) }
+    elseif S.phase == "quick" then
+        local qk = S.quick and S.quick.key or ""
+        if qk == "melt_pour" or qk == "melt_roll" then
+            S.crucible = ForgeProps.CreateRefineryRig(S.holder, S.metal)
+            S.crucible:SetOrePreview(false)
+            S.crucible:SetSlag(0.0)
+            S.crucible:SetHeat(0.32)
+            S.turn.auto = 0.0
+            S.turn:SetQuaternion(Quaternion(-14, Vector3.RIGHT) * Quaternion(-12, Vector3.UP))
+            S.bench:SetFloorY(-0.82)
+            S.bench:SetFloorVisible(true)
+            S.camTo = { Vector3(0, 1.55, -6.6), Vector3(0.05, -0.28, 0) }
+        elseif qk == "trim_sprue" or qk == "pickle_clean" then
+            S.piece3D = PureMetal.CreatePiece(S.holder, {
+                product = S.product,
+                metal = S.metal,
+                inlay = S.inlay,
+                shape = S.shape,
+            }, {
+                morph = 1.0,
+                rough = (qk == "pickle_clean") and 0.62 or 0.72,
+                envI = 1.25,
+                light = 0.90,
+                heat = 0.0,
+                hideInlay = true,
+                reliefScale = 1.0,
+            })
+            S.turn.auto = 0.0
+            S.turn:SetQuaternion(Quaternion(S.product == "bangle" and -34 or -12, Vector3.RIGHT) * Quaternion(10, Vector3.UP))
+            S.bench:SetFloorY(-1.45)
+            S.bench:SetFloorVisible(true)
+            S.camTo = { Vector3(0, 1.08, -7.1), Vector3(0, -0.10, 0) }
+        end
+    elseif S.phase == "forge_shape" then
         S.anvil = ForgeProps.CreateAnvil(S.root)
         S.hammer = ForgeProps.CreateHammer(S.root)
+        local bk = (S.product == "lock" and "lock_sheet") or (S.product == "earring" and "earring_sheet") or "bar"
+        S.blank = PureMetal.CreateBlank(S.holder, bk, S.metal)
+        S.blank:SetProgress(S.forgeProg or 0.0)
+        S.holder.position = Vector3(0, -0.38, -0.02)
+        S.holder.scale = Vector3(0.82, 0.82, 0.82)
+        S.turn.auto = 0.0
+        S.turn:SetQuaternion(Quaternion(0, Vector3.UP))
+        S.bench:SetFloorY(-1.45)
+        S.bench:SetFloorVisible(true)
+        S.camTo = { Vector3(0, 1.40, -6.35), Vector3(0, -0.20, 0) }
+    elseif S.phase == "bend_ring" then
+        local vert = (S.product == "bangle")
+        S.mandrel = ForgeProps.CreateMandrel(S.root, { vertical = vert })
         S.piece3D = PureMetal.CreatePiece(S.holder, {
             product = S.product,
             metal = S.metal,
             inlay = S.inlay,
             shape = S.shape,
         }, {
-            morph = S.morph or 0.0,
-            rough = 0.56,
-            envI = 1.25,
-            light = 0.88,
-            heat = S.heat or 0.88,
+            morph = S.bendProg or 0.0,
+            rough = 0.44,
+            envI = 1.45,
+            light = 0.95,
+            heat = 0.0,
             hideInlay = true,
+            reliefScale = 0.0,
         })
-        S.holder.scale = Vector3(0.74, 0.74, 0.74)
         S.turn.auto = 0.0
-        syncHandPose()
+        S.turn:SetQuaternion(Quaternion(0, Vector3.UP))
         S.bench:SetFloorY(-1.45)
         S.bench:SetFloorVisible(true)
-        S.camTo = { Vector3(0, 1.60, -8.35), Vector3(0, -0.38, 0) }
+        S.camTo = vert and { Vector3(0, 3.25, -8.15), Vector3(0, -0.05, 0) } or { Vector3(0, 0.90, -6.4), Vector3(0, 0.0, 0) }
+    elseif S.phase == "chase" then
+        local bar = isBarProduct(S.product)
+        S.piece3D = PureMetal.CreatePiece(S.holder, {
+            product = S.product,
+            metal = S.metal,
+            inlay = S.inlay,
+            shape = S.shape,
+        }, {
+            morph = 1.0,
+            rough = 0.48,
+            envI = 1.38,
+            light = 0.94,
+            heat = 0.0,
+            hideInlay = true,
+            parts = (not bar) and { bodyOnly = true } or nil,
+            reliefScale = S.chaseProg or 0.0,
+        })
+        S.turn.auto = 0.0
+        S.turn:SetQuaternion(Quaternion(S.product == "bangle" and -36 or -14, Vector3.RIGHT) * Quaternion(10, Vector3.UP))
+        S.bench:SetFloorY(-1.45)
+        S.bench:SetFloorVisible(true)
+        S.camTo = { Vector3(0, 1.05, -6.9), Vector3(0, -0.08, 0) }
+    elseif S.phase == "solder_parts" then
+        S.torch = ForgeProps.CreateTorch(S.root)
+        S.piece3D = PureMetal.CreatePiece(S.holder, {
+            product = S.product,
+            metal = S.metal,
+            inlay = S.inlay,
+            shape = S.shape,
+        }, {
+            morph = 1.0,
+            rough = 0.44,
+            envI = 1.42,
+            light = 0.96,
+            heat = 0.0,
+            hideInlay = true,
+            parts = S.weldParts,
+            reliefScale = 1.0,
+        })
+        S.holder.position = Vector3(0, 0.06, 0)
+        S.turn.auto = 0.0
+        S.turn:SetQuaternion(Quaternion(-10, Vector3.RIGHT))
+        S.bench:SetFloorY(-1.45)
+        S.bench:SetFloorVisible(true)
+        S.camTo = { Vector3(0, 0.98, -6.9), Vector3(0, -0.06, 0) }
     elseif S.phase == "shape_mold" then
         S.moldRig = ForgeProps.CreateMoldRig(S.root, S.metal, S.product)
         S.turn:SetQuaternion(Quaternion(0, Vector3.UP))
@@ -240,18 +356,15 @@ local function rebuildStage3D()
             shape = S.shape,
         }, {
             morph = 1.0,
-            rough = 0.80,
-            envI = 1.05,
-            light = 0.72,
-            heat = 0.14,
+            rough = 0.78,
+            envI = 1.08,
+            light = 0.78,
+            heat = 0.0,
             hideInlay = true,
+            reliefScale = 1.0,
         })
         S.turn.auto = 0.0
-        if S.product == "bangle" then
-            S.turn:SetQuaternion(Quaternion(-36, Vector3.RIGHT) * Quaternion(12, Vector3.UP))
-        else
-            S.turn:SetQuaternion(Quaternion(-14, Vector3.RIGHT) * Quaternion(10, Vector3.UP))
-        end
+        S.turn:SetQuaternion(Quaternion(S.product == "bangle" and -36 or -14, Vector3.RIGHT) * Quaternion(12, Vector3.UP))
         S.bench:SetFloorY(-1.45)
         S.bench:SetFloorVisible(true)
         S.camTo = { Vector3(0, 1.02, -7.0), Vector3(0, -0.10, 0) }
@@ -261,14 +374,18 @@ end
 local function refreshUI()
     if not S or not page then return end
     local isSmelt = (S.tab == "smelt")
-    local showTabs = isSmelt or (S.phase == "prep")
+    local showTabs = (not S.lockProduct) and (not S.lockTab) and (isSmelt or (S.phase == "prep"))
     if tabRow then tabRow:SetVisible(showTabs) end
     tabSmeltBtn:SetActive(isSmelt, "gold")
     tabCraftBtn:SetActive(not isSmelt, "gold")
 
     smeltPanel:SetVisible(isSmelt and not S.smelting)
     craftPanel:SetVisible((not isSmelt) and (S.phase == "prep"))
-    if handDock then handDock:SetVisible((not isSmelt) and (S.phase == "shape_hand")) end
+    if stepDock then
+        local showStep = (not isSmelt) and (S.phase == "forge_shape" or S.phase == "bend_ring" or S.phase == "solder_parts")
+        stepDock:SetVisible(showStep)
+    end
+    if chaseDock then chaseDock:SetVisible((not isSmelt) and (S.phase == "chase")) end
     if moldDock then moldDock:SetVisible((not isSmelt) and (S.phase == "shape_mold")) end
 
     for _, mk in ipairs(MetalData.SMELT_ORDER) do
@@ -287,6 +404,7 @@ local function refreshUI()
         local pdCur = MetalData.ProductDef(S.product)
         local locked = (S.mode == "mold") and (not Store.HasMold(MetalData.MoldForProduct(S.product).id))
         trigProd:SetValue((PROD_SHORT[S.product] or pdCur.name) .. (locked and "·锁" or ""), { warn = locked })
+        trigProd:SetVisible(not S.lockProduct)
     end
     if trigMetal then
         local mc = METAL_BY_KEY[S.metal] or METAL_CHIPS[1]
@@ -298,12 +416,6 @@ local function refreshUI()
         trigInlay:SetValue(ic.label, { dotCol = ic.col or false })
     end
 
-    for _, tc in ipairs(TOOL_CHIPS) do
-        local b = toolBtns[tc.key]
-        if b then
-            b:SetActive(S.tool == tc.key, "gold")
-        end
-    end
     for _, fk in ipairs(MetalData.FINISH_ORDER) do
         local b = finishBtns[fk]
         if b then
@@ -369,7 +481,7 @@ local function refreshUI()
                 if mold then
                     hintLbl:SetText(string.format("%s · %s · 约%.1f克", mold.name, mold.patternName, pd.grams))
                 else
-                    hintLbl:SetText(string.format("%s · 约 %.1fg · %s", pd.name, pd.grams, (S.inlay == "none") and "素工" or (MultiData.SHORT[S.inlay] or "")))
+                    hintLbl:SetText(string.format("目标：%s · 约 %.1fg · %s", pd.name, pd.grams, (S.inlay == "none") and "素工" or (MultiData.SHORT[S.inlay] or "")))
                 end
             end
         elseif (Store.state.money or 0) < needGold then
@@ -387,23 +499,66 @@ local function refreshUI()
                 hintLbl:SetText(string.format("%s · 约 %.1fg · 耗%d锭", pd.name, pd.grams, pd.ingots))
             end
         end
-    elseif S.phase == "shape_hand" then
-        local pct = floor(clamp(S.morph or 0, 0, 1) * 100 + 0.5)
-        if finishCraftBtn then
-            if (S.morph or 0) >= 0.999 then
-                finishCraftBtn:SetText("定型抛光")
-                finishCraftBtn:SetDisabled(false)
+    elseif S.phase == "quick" then
+        if hintLbl and S.quick then
+            hintLbl:SetText(string.format("%s · %s", S.quick.title or "工序中", S.quick.sub or ""))
+        end
+    elseif S.phase == "forge_shape" then
+        local pct = floor(clamp(S.forgeProg or 0, 0, 1) * 100 + 0.5)
+        local bar = isBarProduct(S.product)
+        local mWord = (S.metal == "silver") and "银" or ((S.metal == "platinum") and "铂" or "金")
+        if stepActBtn then
+            stepActBtn:SetText(string.format("%s (%d%%)", bar and "落锤锻条" or "落锤起胎", pct))
+            stepActBtn:SetDisabled(S.forgeAdvancing == true)
+        end
+        if hintLbl then
+            hintLbl:SetText(string.format("点击%s胚%s · %d%%", mWord, bar and "延展拉条" or "捶打出胚", pct))
+        end
+    elseif S.phase == "bend_ring" then
+        local pct = floor(clamp(S.bendProg or 0, 0, 1) * 100 + 0.5)
+        local mWord = (S.metal == "silver") and "银" or ((S.metal == "platinum") and "铂" or "金")
+        if stepActBtn then
+            stepActBtn:SetText(string.format("绕芯弯圆 (%d%%)", pct))
+            stepActBtn:SetDisabled(S.bendAdvancing == true)
+        end
+        if hintLbl then
+            hintLbl:SetText(string.format("划动将%s条紧贴芯棒弯圆 · %d%%", mWord, pct))
+        end
+    elseif S.phase == "chase" then
+        local fin = (S.shape and S.shape.finish) or "smooth"
+        local pct = floor(clamp(S.chaseProg or 0, 0, 1) * 100 + 0.5)
+        if chaseActBtn then
+            if fin == "smooth" then
+                chaseActBtn:SetText("保持素面")
+            elseif (S.chaseProg or 0) >= 0.999 then
+                chaseActBtn:SetText("完成錾刻")
             else
-                finishCraftBtn:SetText(string.format("塑形中 %d%%", pct))
-                finishCraftBtn:SetDisabled(true)
+                chaseActBtn:SetText(string.format("敲錾纹饰 (%d%%)", pct))
             end
         end
         if hintLbl then
-            if (S.morph or 0) >= 0.999 then
-                hintLbl:SetText("坯体已成 · 可继续雕微形或点「定型抛光」")
+            if fin == "smooth" then
+                hintLbl:SetText("选下方肌理并点击胚身錾纹，或直接保持素面")
             else
-                hintLbl:SetText(string.format("点击或划动砧上金胚锻打塑形 · %d%%", pct))
+                hintLbl:SetText(string.format("点击胚身錾刻「%s」· %d%%", MetalData.FinishName(fin), pct))
             end
+        end
+    elseif S.phase == "solder_parts" then
+        local targets = SOLDER_TARGETS[S.product] or SOLDER_TARGETS.earring
+        local doneCnt, nextLbl = 0, nil
+        for _, tg in ipairs(targets) do
+            if (S.weldParts and S.weldParts[tg.key] or 0) >= 0.999 then
+                doneCnt = doneCnt + 1
+            elseif not nextLbl then
+                nextLbl = tg.label
+            end
+        end
+        if stepActBtn then
+            stepActBtn:SetText(nextLbl and string.format("焊枪点焊·%s (%d/%d)", nextLbl, doneCnt, #targets) or "装配完成")
+            stepActBtn:SetDisabled(S.weldBusy == true or not nextLbl)
+        end
+        if hintLbl then
+            hintLbl:SetText(string.format("点击部件焊点装配 · %d/%d", doneCnt, #targets))
         end
     elseif S.phase == "shape_mold" then
         if moldActBtn then
@@ -423,7 +578,7 @@ local function refreshUI()
         end
         if hintLbl then
             if S.moldSub == "pour" then
-                hintLbl:SetText(string.format("按住注满金液(%d%%) · 90~100%%满模无泡", floor(clamp(S.fillProg or 0, 0, 1) * 100 + 0.5)))
+                hintLbl:SetText(string.format("按住注满金液(%d%%) · 90~100%%满模", floor(clamp(S.fillProg or 0, 0, 1) * 100 + 0.5)))
             elseif S.moldSub == "quench" then
                 hintLbl:SetText("急冷定型 · 金液凝成毛坯")
             elseif S.moldSub == "crack" then
@@ -453,11 +608,14 @@ local function enterPolish()
     if S.anvil then S.anvil:Destroy(); S.anvil = nil end
     if S.hammer then S.hammer:Destroy(); S.hammer = nil end
     if S.moldRig then S.moldRig:Destroy(); S.moldRig = nil end
+    if S.mandrel then S.mandrel:Destroy(); S.mandrel = nil end
+    if S.blank then S.blank:Destroy(); S.blank = nil end
+    if S.torch then S.torch:Destroy(); S.torch = nil end
 
     if S.piece3D then
-        S.piece3D:Rebuild(1.0, S.shape)
-        S.piece3D:SetParams(0.80, 1.05, 0.72)
-        S.piece3D:SetForge(0.14, S.piece3D.relief, 0.0, 0.0)
+        S.piece3D:Rebuild(1.0, S.shape, false, 1.0)
+        S.piece3D:SetParams(0.78, 1.08, 0.78)
+        S.piece3D:SetForge(0.0, S.piece3D.relief, 0.0, 0.0)
         S.piece3D:SetInlayVisible(false)
     else
         rebuildStage3D()
@@ -559,6 +717,26 @@ local function finishForgedPiece()
     end)
 end
 
+local function runQuickStep(subKey, title, sub, dur, onTick, onDone)
+    if not S then return end
+    Task.Cancel("forge_quick")
+    S.phase = "quick"
+    S.quick = { key = subKey, title = title, sub = sub, p = 0.0, onTick = onTick, onDone = onDone }
+    rebuildStage3D()
+    refreshUI()
+    Task.Run("forge_quick", function()
+        Task.Tween(dur or 0.85, function(k)
+            if not S or S.phase ~= "quick" or not S.quick then return end
+            S.quick.p = k
+            if onTick then onTick(k) end
+        end)
+        if not S or S.phase ~= "quick" or not S.quick then return end
+        local doneCb = S.quick.onDone
+        S.quick = nil
+        if doneCb then doneCb() end
+    end)
+end
+
 local function crackMold()
     if not S or S.phase ~= "shape_mold" or S.moldSub ~= "crack" then return end
     S.moldSub = "open"
@@ -571,10 +749,10 @@ local function crackMold()
         shape = S.shape,
     }, {
         morph = 1.0,
-        rough = 0.80,
-        envI = 1.05,
-        light = 0.74,
-        heat = 0.36,
+        rough = 0.76,
+        envI = 1.15,
+        light = 0.82,
+        heat = 0.25,
         hideInlay = true,
     })
     S.holder.position = Vector3(0, -0.18, 0.12)
@@ -592,12 +770,12 @@ local function crackMold()
             S.moldRig:SetDemold(e)
             S.holder.position = Vector3(0, -0.18 * (1 - e), 0.12 * (1 - e))
             if S.piece3D then
-                S.piece3D:SetForge(0.36 - 0.22 * e, S.piece3D.relief, 0, 0)
+                S.piece3D:SetForge(0.25 * (1 - e), S.piece3D.relief, 0, 0)
             end
         end)
         if not S then return end
         if S.moldRig then S.moldRig:Destroy(); S.moldRig = nil end
-        enterPolish()
+        runQuickStep("trim_sprue", "剪水口修整", "去除浇道毛刺", 0.75, nil, enterPolish)
     end)
 end
 
@@ -632,53 +810,230 @@ local function finishPourAndQuench()
     end)
 end
 
-local function applyHammerStrike(nx, ny)
-    if not S or S.phase ~= "shape_hand" then return end
-    nx = clamp(nx or 0, -1, 1)
-    ny = clamp(ny or 0, -1, 1)
-    local hitPos = Vector3(clamp(nx * 1.25, -1.02, 1.02), -0.18 + clamp(-ny * 0.40, -0.22, 0.22), -0.14)
-    if S.hammer then S.hammer:Strike(hitPos) end
-    if S.sparks then
-        S.sparks:Emit(hitPos, 10, { speed = 2.8, up = 1.6, life = 0.52 })
-    end
-    Audio.Play(S.tool == "chase" and "chisel" or "tink", 0.78)
-    S.heat = min(0.78, (S.heat or 0.55) + 0.10)
-    S.shake = 0.045
-
-    local sh = S.shape
-    local binIdx = floor(((atan(-ny, nx) + PI) / (2 * PI)) * 8) % 8 + 1
-    if S.tool == "extend" then
-        S.morph = clamp((S.morph or 0) + 0.115, 0, 1)
-        sh.widthScale = clamp(sh.widthScale + 0.032, 0.80, 1.28)
-        sh.curveScale = clamp(sh.curveScale - 0.014, 0.80, 1.28)
-        sh.bins[binIdx] = clamp((sh.bins[binIdx] or 0) + 0.024, -0.14, 0.16)
-    elseif S.tool == "bend" then
-        S.morph = clamp((S.morph or 0) + 0.135, 0, 1)
-        sh.curveScale = clamp(sh.curveScale + 0.032, 0.80, 1.28)
-        sh.widthScale = clamp(sh.widthScale - 0.012, 0.80, 1.28)
-        sh.bins[binIdx] = clamp((sh.bins[binIdx] or 0) - 0.018, -0.14, 0.16)
-    else
-        S.morph = clamp((S.morph or 0) + 0.045, 0, 1)
-        if sh.finish == "smooth" then
-            sh.finish = "hammer"
-        end
-        S.chaseHits = (S.chaseHits or 0) + 1
-        sh.bins[binIdx] = clamp((sh.bins[binIdx] or 0) + 0.015, -0.14, 0.16)
-    end
-
-    local wasDone = S.handReadyToast == true
-    if (S.morph or 0) >= 0.999 and not wasDone then
-        S.handReadyToast = true
-        Audio.Play("sparkle", 0.75)
-        Kit.ShowToast("器型已成 · 可点「定型抛光」")
-    end
-
-    if S.piece3D then
-        S.piece3D:Rebuild(S.morph, S.shape)
-        S.piece3D:SetForge(S.heat, S.piece3D.relief, 0, 0)
-    end
-    syncHandPose()
+local function enterChasePhase()
+    if not S then return end
+    S.phase = "chase"
+    S.chaseProg = 0.0
+    S.chaseHits = 0
+    rebuildStage3D()
     refreshUI()
+end
+
+local function enterSolderPhase()
+    if not S then return end
+    S.phase = "solder_parts"
+    S.weldBusy = false
+    if S.product == "earring" then
+        S.weldParts = { showPending = true, hook = 0.0, center = 0.0, sides = 0.0 }
+    else
+        S.weldParts = { showPending = true, shoulders = 0.0, bail = 0.0, bells = 0.0 }
+    end
+    rebuildStage3D()
+    refreshUI()
+end
+
+local function finishColdForgeToNext()
+    if not S or S.forgeAdvancing then return end
+    S.forgeAdvancing = true
+    local bar = isBarProduct(S.product)
+    if S.hammer then S.hammer:SetVisible(false) end
+    if not S.torch then S.torch = ForgeProps.CreateTorch(S.root) end
+    S.torch:Burst(Vector3(0, -0.24, -0.06), 0.88)
+    Audio.Play("whoosh", 0.7)
+    -- 快速退火软化（不销毁当前冷坯，热辉闪烁一下即入下道）
+    Task.Cancel("forge_quick")
+    S.phase = "quick"
+    S.quick = {
+        key = "anneal_cut",
+        title = bar and "退火软化" or "退火剪型",
+        sub = bar and "火枪回软 · 准备弯圆" or "回软金胚 · 裁剪配件",
+        p = 0.0,
+        onTick = function(k)
+            if S and S.blank then S.blank:SetHeat(sin(k * PI) * 0.82) end
+        end,
+        onDone = function()
+            if not S then return end
+            S.forgeAdvancing = false
+            if bar then
+                S.phase = "bend_ring"
+                S.bendProg = 0.0
+                S.bendAdvancing = false
+                rebuildStage3D()
+                refreshUI()
+            else
+                enterChasePhase()
+            end
+        end,
+    }
+    refreshUI()
+    Task.Run("forge_quick", function()
+        Task.Tween(0.90, function(k)
+            if not S or S.phase ~= "quick" or not S.quick then return end
+            S.quick.p = k
+            if S.quick.onTick then S.quick.onTick(k) end
+        end)
+        if not S or S.phase ~= "quick" or not S.quick then return end
+        local cb = S.quick.onDone
+        S.quick = nil
+        if cb then cb() end
+    end)
+end
+
+local function applyColdForgeHit(nx)
+    if not S or S.phase ~= "forge_shape" or S.forgeAdvancing then return end
+    S.forgeHits = (S.forgeHits or 0) + 1
+    local hitX = clamp((nx or ((S.forgeHits % 2 == 0) and 0.42 or -0.42)) * 0.65, -0.58, 0.58)
+    if S.product == "earring" then
+        hitX = (hitX >= 0) and 0.42 or -0.42
+    end
+    local topY = S.blank and S.blank:TopY() or 0.22
+    local hitPos = Vector3(hitX, -0.38 + topY * 0.82, -0.02)
+    if S.hammer then S.hammer:Strike(hitPos) end
+    if S.sparks then S.sparks:Emit(hitPos, 8, { speed = 2.2, up = 1.4, life = 0.45 }) end
+    Audio.Play("tink", 0.78)
+    S.shake = 0.036
+
+    S.forgeProg = min(1.0, (S.forgeProg or 0) + 0.17)
+    if S.blank then S.blank:SetProgress(S.forgeProg) end
+    refreshUI()
+    if S.forgeProg >= 1.0 then
+        finishColdForgeToNext()
+    end
+end
+
+local function finishBendToNext()
+    if not S or S.bendAdvancing then return end
+    S.bendAdvancing = true
+    if not S.torch then S.torch = ForgeProps.CreateTorch(S.root) end
+    local seamPos = (S.product == "bangle") and Vector3(0, 0, -1.0) or Vector3(0, 0.96, 0)
+    S.torch:Burst(seamPos, 0.60)
+    if S.sparks then S.sparks:Emit(seamPos, 14, { speed = 2.5, up = 1.0, life = 0.48 }) end
+    Audio.Play("whoosh", 0.72)
+    Task.Cancel("forge_quick")
+    S.phase = "quick"
+    S.quick = {
+        key = "weld_seam",
+        title = "合口点焊",
+        sub = "接缝瞬焊 · 浑然一体",
+        p = 0.0,
+        onDone = function()
+            if not S then return end
+            S.bendAdvancing = false
+            enterChasePhase()
+        end,
+    }
+    refreshUI()
+    Task.Run("forge_quick", function()
+        Task.Tween(0.65, function(k)
+            if S and S.phase == "quick" and S.quick then S.quick.p = k end
+        end)
+        if not S or S.phase ~= "quick" or not S.quick then return end
+        local cb = S.quick.onDone
+        S.quick = nil
+        if cb then cb() end
+    end)
+end
+
+local function advanceBend(delta)
+    if not S or S.phase ~= "bend_ring" or S.bendAdvancing then return end
+    S.bendProg = min(1.0, (S.bendProg or 0) + (delta or 0.22))
+    if S.piece3D then S.piece3D:Rebuild(S.bendProg, S.shape, false, 0.0) end
+    Audio.Play("tink", 0.55)
+    refreshUI()
+    if S.bendProg >= 1.0 then
+        finishBendToNext()
+    end
+end
+
+local function applyChaseHit(nx, ny)
+    if not S or S.phase ~= "chase" then return end
+    if S.shape and S.shape.finish == "smooth" then
+        S.shape.finish = defaultFinishFor(S.product)
+        if S.shape.finish == "smooth" then S.shape.finish = "hammer" end
+    end
+    S.chaseHits = (S.chaseHits or 0) + 1
+    S.chaseProg = min(1.0, (S.chaseProg or 0) + 0.22)
+    if S.piece3D then
+        S.piece3D:SetReliefScale(S.chaseProg)
+    end
+    if S.sparks then
+        S.sparks:Emit(Vector3(clamp((nx or 0) * 0.6, -0.6, 0.6), clamp(-(ny or 0) * 0.4, -0.5, 0.5), -0.35), 4, { speed = 1.6, up = 0.8, life = 0.35 })
+    end
+    Audio.Play("chisel", 0.72)
+    refreshUI()
+end
+
+local function completeChase()
+    if not S or S.phase ~= "chase" then return end
+    local fin = (S.shape and S.shape.finish) or "smooth"
+    if fin ~= "smooth" and (S.chaseProg or 0) < 0.999 then
+        applyChaseHit(0, 0)
+        return
+    end
+    if isBarProduct(S.product) then
+        runQuickStep("pickle_clean", "酸洗修金", "去除火痕 · 准备抛光", 0.75, nil, enterPolish)
+    else
+        enterSolderPhase()
+    end
+end
+
+local function solderPart(key)
+    if not S or S.phase ~= "solder_parts" or S.weldBusy or not S.weldParts then return end
+    if (S.weldParts[key] or 0) >= 0.999 then return end
+    local targets = SOLDER_TARGETS[S.product] or SOLDER_TARGETS.earring
+    local found = nil
+    for _, tg in ipairs(targets) do
+        if tg.key == key then found = tg; break end
+    end
+    if not found then return end
+    S.weldBusy = true
+    local pt0 = found.pts[1]
+    local wp = S.holder.position + (S.holder.rotation * pt0)
+    if S.torch then S.torch:Burst(wp, 0.36) end
+    if S.sparks then
+        for _, pt in ipairs(found.pts) do
+            local pWorld = S.holder.position + (S.holder.rotation * pt)
+            S.sparks:Emit(pWorld, 10, { speed = 2.2, up = 1.0, life = 0.42 })
+        end
+    end
+    Audio.Play("whoosh", 0.65)
+    Audio.Play("tink", 0.78)
+    refreshUI()
+
+    Task.Run("forge", function()
+        Task.Tween(0.26, function(k)
+            if not S or not S.weldParts or not S.piece3D then return end
+            S.weldParts[key] = k
+            S.piece3D:SetParts(S.weldParts)
+        end)
+        if not S or not S.weldParts then return end
+        S.weldParts[key] = 1.0
+        if S.piece3D then S.piece3D:SetParts(S.weldParts) end
+        S.weldBusy = false
+        local allDone = true
+        for _, tg in ipairs(targets) do
+            if (S.weldParts[tg.key] or 0) < 0.999 then allDone = false; break end
+        end
+        refreshUI()
+        if allDone then
+            Audio.Play("sparkle", 0.75)
+            Task.Sleep(0.25)
+            if S and S.phase == "solder_parts" then
+                runQuickStep("pickle_clean", "酸洗修金", "洗净焊痕 · 准备抛光", 0.75, nil, enterPolish)
+            end
+        end
+    end)
+end
+
+local function solderNextPart()
+    if not S or S.phase ~= "solder_parts" or S.weldBusy then return end
+    local targets = SOLDER_TARGETS[S.product] or SOLDER_TARGETS.earring
+    for _, tg in ipairs(targets) do
+        if (S.weldParts and S.weldParts[tg.key] or 0) < 0.999 then
+            solderPart(tg.key)
+            return
+        end
+    end
 end
 
 local function doSmelt()
@@ -701,7 +1056,7 @@ local function doSmelt()
             end
         end)
         if not S then return end
-        local yield = tonumber(def.alloyYield) or 2
+        local yield = tonumber(def.alloyYield) or 4
         if S.crucible then
             S.crucible:SetIngotVisible(true, 1.0, yield)
         end
@@ -772,19 +1127,43 @@ local function beginCraftOrUnlockMold()
 
     S.shape = makeFreshShape(S.mode, S.product)
     S.morph = (S.mode == "mold") and 1.0 or 0.0
-    S.heat = 0.68
+    S.heat = 0.0
+    S.forgeProg = 0.0
+    S.forgeHits = 0
+    S.forgeAdvancing = false
+    S.bendProg = 0.0
+    S.bendAdvancing = false
+    S.chaseProg = 0.0
     S.chaseHits = 0
-    S.handReadyToast = false
+    S.weldParts = nil
+    S.weldBusy = false
     S.pourScore = 0.92
     S.fillProg = 0
     S.pouring = false
     S.pourHold = 0
     S.moldSub = "pour"
-    S.phase = (S.mode == "mold") and "shape_mold" or "shape_hand"
 
     Audio.Play("prong", 0.85)
-    rebuildStage3D()
-    refreshUI()
+    if S.mode == "mold" then
+        runQuickStep("melt_pour", "熔金入坩", "金锭化液 · 准备浇注", 0.90, function(k)
+            if S and S.crucible then S.crucible:SetHeat(0.32 + 0.68 * k) end
+        end, function()
+            if not S then return end
+            S.phase = "shape_mold"
+            rebuildStage3D()
+            refreshUI()
+        end)
+    else
+        local bar = isBarProduct(S.product)
+        runQuickStep("melt_roll", bar and "熔金压条" or "熔金压片", bar and "金锭化液轧条 · 略过空等" or "金锭化液轧片 · 略过空等", 0.90, function(k)
+            if S and S.crucible then S.crucible:SetHeat(0.32 + 0.68 * k) end
+        end, function()
+            if not S then return end
+            S.phase = "forge_shape"
+            rebuildStage3D()
+            refreshUI()
+        end)
+    end
 end
 
 function M.Build()
@@ -851,7 +1230,7 @@ function M.Build()
 
     -- 1. 合金熔配区（1纯金锭 + 1精银锭 → 2玫瑰金锭；原矿提纯前往坊市精炼金铺）
     local alloyBadge = Kit.Btn {
-        text = "1金+1银→2玫",
+        text = "3金+1银→4玫",
         variant = "secondary",
         flexGrow = 1.15,
         flexBasis = 0,
@@ -907,28 +1286,20 @@ function M.Build()
     -- 2. 塑形准备区（2×2 统一选择键 + 耗材汇总 + 主操作键，绝不铺陈 (0) 缺货项）
     local function openModePicker()
         if not S or S.phase ~= "prep" then return end
+        local curMold = MetalData.MoldForProduct(S.product)
+        local mUnlocked = Store.HasMold(curMold.id)
+        local moldSub = curMold.name .. (mUnlocked and " · 已解锁" or (" · 需" .. Kit.FmtMoney(curMold.price) .. "金解锁"))
         OwnedPicker.Open({
             title = "选择做法",
             items = {
-                { key = "hand", label = "手工锻打", sub = "锤打塑形 · 任选肌理纹", icon = "Textures/Metal/metal_bangle.png", active = true },
-                { key = "mold", label = "模具浇铸", sub = "需已解锁模具 · 浇注成型", icon = "Textures/Metal/forge_crucible.png", active = true },
+                { key = "hand", label = "手工锻打", sub = "真金实打 · 锻条弯圆錾纹", icon = "Textures/Metal/metal_bangle.png", active = true },
+                { key = "mold", label = "模具浇铸", sub = moldSub, icon = "Textures/Metal/forge_crucible.png", active = true },
             },
             selectedKey = S.mode,
             confirmText = "选用做法",
             onSelect = function(it)
                 S.mode = it.key
-                if S.mode == "mold" then
-                    local curMold = MetalData.MoldForProduct(S.product)
-                    if not Store.HasMold(curMold.id) then
-                        for _, pk in ipairs(MetalData.PRODUCT_ORDER) do
-                            local mld = MetalData.MoldForProduct(pk)
-                            if Store.HasMold(mld.id) then
-                                S.product = pk
-                                break
-                            end
-                        end
-                    end
-                end
+                -- 绝不擅自改动玩家已选定的目标款式 S.product
                 rebuildStage3D()
                 refreshUI()
             end,
@@ -936,7 +1307,7 @@ function M.Build()
     end
 
     local function openProdPicker()
-        if not S or S.phase ~= "prep" then return end
+        if not S or S.phase ~= "prep" or S.lockProduct then return end
         local items = {}
         for _, pk in ipairs(MetalData.PRODUCT_ORDER) do
             local pd = MetalData.ProductDef(pk)
@@ -1098,40 +1469,56 @@ function M.Build()
         },
     }
 
-    -- 3. 手工自由锻打栏（工具 + 4 种表面肌理 + 定型抛光）
-    local tRow, fRow = {}, {}
-    for _, tc in ipairs(TOOL_CHIPS) do
-        local b = Kit.Btn {
-            text = tc.label,
-            variant = "secondary",
-            flexGrow = 1,
-            flexBasis = 0,
-            height = 32,
-            paddingHorizontal = 4,
-            fontSize = 12,
-            onClick = function()
-                if not S or S.phase ~= "shape_hand" then return end
-                S.tool = tc.key
-                Audio.Play("click", 0.65)
-                refreshUI()
-            end,
-        }
-        toolBtns[tc.key] = b
-        tRow[#tRow + 1] = b
-    end
+    -- 3. 工序单键操作栏（冷锻 / 绕芯弯圆 / 焊枪点焊 共用）
+    stepActBtn = Kit.Btn {
+        id = "forgeStepActBtn",
+        text = "落锤锻打",
+        variant = "gold",
+        width = "100%",
+        height = 46,
+        fontSize = 14,
+        onClick = function()
+            if not S then return end
+            if S.phase == "forge_shape" then
+                applyColdForgeHit(nil)
+            elseif S.phase == "bend_ring" then
+                advanceBend(0.22)
+            elseif S.phase == "solder_parts" then
+                solderNextPart()
+            end
+        end,
+    }
+    stepDock = UI.Panel {
+        id = "forgeStepDock",
+        position = "absolute",
+        left = 20,
+        right = 20,
+        bottom = 18,
+        visible = false,
+        pointerEvents = "box-none",
+        children = { stepActBtn },
+    }
+
+    -- 4. 表面錾纹栏（1 行 4 肌理 + 1 确认键）
+    local fRow = {}
     for _, fk in ipairs(MetalData.FINISH_ORDER) do
         local b = Kit.Btn {
             text = MetalData.FinishName(fk),
             variant = "secondary",
             flexGrow = 1,
             flexBasis = 0,
-            height = 30,
+            height = 32,
             paddingHorizontal = 2,
             fontSize = 11,
             onClick = function()
-                if not S or S.phase ~= "shape_hand" or not S.shape then return end
+                if not S or S.phase ~= "chase" or not S.shape then return end
                 S.shape.finish = fk
-                if S.piece3D then S.piece3D:Rebuild(S.morph, S.shape) end
+                if fk == "smooth" then
+                    S.chaseProg = 0.0
+                elseif (S.chaseProg or 0) < 0.25 then
+                    S.chaseProg = 0.25
+                end
+                if S.piece3D then S.piece3D:Rebuild(1.0, S.shape, nil, S.chaseProg) end
                 Audio.Play("click", 0.65)
                 refreshUI()
             end,
@@ -1139,31 +1526,29 @@ function M.Build()
         finishBtns[fk] = b
         fRow[#fRow + 1] = b
     end
-    finishCraftBtn = Kit.Btn {
-        text = "定型抛光",
+    chaseActBtn = Kit.Btn {
+        id = "forgeChaseActBtn",
+        text = "完成錾刻",
         variant = "gold",
         width = "100%",
-        height = 40,
+        height = 42,
         fontSize = 13.5,
-        onClick = function()
-            if not S or S.phase ~= "shape_hand" or (S.morph or 0) < 0.999 then return end
-            enterPolish()
-        end,
+        onClick = completeChase,
     }
-    handDock = Kit.SkinPanel {
+    chaseDock = Kit.SkinPanel {
+        id = "forgeChaseDock",
         skin = "dock",
         position = "absolute",
-        left = 12,
-        right = 12,
-        bottom = 14,
+        left = 14,
+        right = 14,
+        bottom = 16,
         padding = 8,
-        gap = 4,
+        gap = 6,
         visible = false,
         pointerEvents = "auto",
         children = {
-            UI.Panel { width = "100%", flexDirection = "row", gap = 6, children = tRow },
             UI.Panel { width = "100%", flexDirection = "row", gap = 4, children = fRow },
-            finishCraftBtn,
+            chaseActBtn,
         },
     }
 
@@ -1216,12 +1601,13 @@ function M.Build()
             local sIng = Store.IngotCount("silver")
             local rIng = Store.IngotCount("rose")
             local pIng = Store.IngotCount("platinum")
-            if S.tab == "smelt" or S.phase == "prep" then
-                Draw.PlaqueBox(vg, px, 98, pw, 28, 8)
+            S.solderScreenPts = nil
+
+            local function drawStockDots(ry)
                 local items = {
                     { txt = string.format("足金 %d", gIng), col = { 246, 206, 98, 255 } },
                     { txt = string.format("足银 %d", sIng), col = { 232, 236, 242, 255 } },
-                    { txt = string.format("玫瑰金 %d", rIng), col = { 238, 152, 128, 255 } },
+                    { txt = string.format("玫金 %d", rIng), col = { 238, 152, 128, 255 } },
                     { txt = string.format("铂金 %d", pIng), col = { 206, 214, 224, 255 } },
                 }
                 local segW = floor((pw - 16) / 4)
@@ -1230,29 +1616,116 @@ function M.Build()
                     local tw = min(segW - 12, Draw.MeasureWidth(vg, it.txt, 10.5, "sans", "bold"))
                     local gx = sx + floor((segW - tw - 11) * 0.5)
                     nvgBeginPath(vg)
-                    nvgCircle(vg, gx + 3.5, 112, 3.5)
+                    nvgCircle(vg, gx + 3.5, ry, 3.5)
                     nvgFillColor(vg, nvgRGBA(it.col[1], it.col[2], it.col[3], 255))
                     nvgFill(vg)
-                    Draw.TextFit(vg, gx + 10, 112, it.txt, segW - 12, 10.5, C.paper, "l", "m", "sans", "bold")
+                    Draw.TextFit(vg, gx + 10, ry, it.txt, segW - 12, 10.5, C.paper, "l", "m", "sans", "bold")
                 end
-                local capY = (S.tab == "craft") and (h - 266) or (h - 144)
+            end
+
+            if S.tab == "smelt" then
+                Draw.PlaqueBox(vg, px, 98, pw, 28, 8)
+                drawStockDots(112)
                 local ht = hintLbl and hintLbl.props and hintLbl.props.text or ""
                 if ht ~= "" then
-                    Draw.TextFit(vg, w * 0.5, capY, ht, w - 32, 12.5, C.paper, "c", "m", "serif", "bold")
+                    Draw.TextFit(vg, w * 0.5, h - 144, ht, w - 32, 12.5, C.paper, "c", "m", "serif", "bold")
                 end
+            elseif S.phase == "prep" then
+                local topY = (S.lockProduct or S.lockTab) and 56 or 98
+                Draw.PlaqueBox(vg, px, topY, pw, 72, 8)
+                local pd = MetalData.ProductDef(S.product)
+                local icoPath = PROD_ICONS[S.product] or pd.icon
+                if icoPath then
+                    Draw.ImageBox(vg, icoPath, px + 20, topY + 15, 22, 22, 0, 0.96, nil, 1.0)
+                end
+                Draw.TextFit(vg, px + 34, topY + 15, string.format("目标 · %s（约%.1fg）", pd.name, pd.grams), pw - 46, 12.5, C.gold, "l", "m", "serif", "bold")
+                nvgBeginPath(vg)
+                nvgMoveTo(vg, px + 10, topY + 28)
+                nvgLineTo(vg, px + pw - 10, topY + 28)
+                nvgStrokeColor(vg, nvgRGBA(218, 192, 136, 70))
+                nvgStrokeWidth(vg, 1.0)
+                nvgStroke(vg)
+                drawStockDots(topY + 41)
+                Draw.TextFit(vg, w * 0.5, topY + 58, roadMapFor(S.mode, S.product), pw - 16, 10, C.text2, "c", "m", "serif", "normal")
             else
                 Draw.PlaqueBox(vg, px, 56, pw, 44, 8)
                 Draw.TextFit(
                     vg, w * 0.5, 69,
-                    string.format("足金:%d  足银:%d  玫瑰金:%d  铂金:%d", gIng, sIng, rIng, pIng),
+                    string.format("足金:%d  足银:%d  玫金:%d  铂金:%d", gIng, sIng, rIng, pIng),
                     pw - 18, 10.5, C.paper, "c", "m", "sans", "bold"
                 )
                 local ht = hintLbl and hintLbl.props and hintLbl.props.text or ""
                 Draw.TextFit(vg, w * 0.5, 88, ht, pw - 18, 11.5, C.gold, "c", "m", "serif", "bold")
             end
 
-            -- 模具浇铸注液百分比弧环（清晰呈现 90%..100% 满模区）
-            if S.tab == "craft" and S.phase == "shape_mold" and (S.moldSub == "pour" or S.moldSub == "quench") then
+            -- 模具浇铸注液百分比 / 快速过场 / 冷锻 / 弯圆 / 錾纹进度条 / 点焊靶标
+            if S.tab == "craft" and S.phase == "quick" and S.quick then
+                local gy = h - 104
+                local gw = min(w - 56, 280)
+                local gx = floor((w - gw) * 0.5)
+                Draw.PlaqueBox(vg, gx - 10, gy - 32, gw + 20, 56, 8)
+                Draw.TextFit(vg, w * 0.5, gy - 15, string.format("%s · %s", S.quick.title or "", S.quick.sub or ""), gw, 12, C.gold, "c", "m", "serif", "bold")
+                nvgBeginPath(vg)
+                nvgRoundedRect(vg, gx, gy, gw, 10, 5)
+                nvgFillColor(vg, nvgRGBA(12, 16, 15, 220))
+                nvgFill(vg)
+                local qp = clamp(S.quick.p or 0, 0, 1)
+                if qp > 0.01 then
+                    nvgBeginPath(vg)
+                    nvgRoundedRect(vg, gx + 1, gy + 1, max(4, (gw - 2) * qp), 8, 4)
+                    nvgFillColor(vg, nvgRGBA(246, 206, 98, 245))
+                    nvgFill(vg)
+                end
+            elseif S.tab == "craft" and (S.phase == "forge_shape" or S.phase == "bend_ring" or S.phase == "chase") then
+                local prog = (S.phase == "forge_shape" and (S.forgeProg or 0))
+                    or (S.phase == "bend_ring" and (S.bendProg or 0))
+                    or (S.chaseProg or 0)
+                local gy = (S.phase == "chase") and (h - 118) or (h - 86)
+                local gw = min(w - 64, 240)
+                local gx = floor((w - gw) * 0.5)
+                Draw.PlaqueBox(vg, gx - 8, gy - 6, gw + 16, 22, 6)
+                nvgBeginPath(vg)
+                nvgRoundedRect(vg, gx, gy, gw, 10, 5)
+                nvgFillColor(vg, nvgRGBA(12, 16, 15, 220))
+                nvgFill(vg)
+                if prog > 0.01 then
+                    nvgBeginPath(vg)
+                    nvgRoundedRect(vg, gx + 1, gy + 1, max(4, (gw - 2) * clamp(prog, 0, 1)), 8, 4)
+                    nvgFillColor(vg, nvgRGBA(246, 206, 98, 245))
+                    nvgFill(vg)
+                end
+            elseif S.tab == "craft" and S.phase == "solder_parts" and S.holder then
+                local targets = SOLDER_TARGETS[S.product] or SOLDER_TARGETS.earring
+                local pulse = 0.5 + 0.5 * sin((S.time or 0) * 5.0)
+                local hitList = {}
+                for _, tg in ipairs(targets) do
+                    if (S.weldParts and S.weldParts[tg.key] or 0) < 0.999 then
+                        for _, pt in ipairs(tg.pts) do
+                            local wp = S.holder.position + (S.holder.rotation * pt)
+                            local sx, sy = Kit.WorldToCanvas(wp, w, h)
+                            if sx and sy then
+                                hitList[#hitList + 1] = { key = tg.key, x = sx, y = sy }
+                                local rad = 14 + pulse * 3
+                                nvgBeginPath(vg)
+                                nvgCircle(vg, sx, sy, rad)
+                                nvgFillColor(vg, nvgRGBA(72, 204, 232, 34))
+                                nvgFill(vg)
+                                nvgStrokeColor(vg, nvgRGBA(128, 232, 255, floor(175 + 75 * pulse)))
+                                nvgStrokeWidth(vg, 1.8)
+                                nvgStroke(vg)
+                                local lblY = (tg.lblPos == "b") and (sy + rad + 10) or (sy - rad - 9)
+                                local lblW = 46
+                                nvgBeginPath(vg)
+                                nvgRoundedRect(vg, sx - lblW * 0.5, lblY - 7.5, lblW, 15, 5)
+                                nvgFillColor(vg, nvgRGBA(10, 16, 15, 212))
+                                nvgFill(vg)
+                                Draw.TextFit(vg, sx, lblY, tg.label, 52, 10.5, C.paper, "c", "m", "serif", "bold")
+                            end
+                        end
+                    end
+                end
+                S.solderScreenPts = hitList
+            elseif S.tab == "craft" and S.phase == "shape_mold" and (S.moldSub == "pour" or S.moldSub == "quench") then
                 local gy = h - 98
                 local gw = min(w - 64, 240)
                 local gx = floor((w - gw) * 0.5)
@@ -1296,15 +1769,31 @@ function M.Build()
             end
         end,
         onDown = function(x, y, w, h)
-            if not S or S.smelting or S.phase == "showcase" then return end
+            if not S or S.smelting or S.phase == "showcase" or S.phase == "quick" then return end
             S.down = { x = x, y = y, lastX = x, lastY = y, hitCooldown = 0 }
-            if S.tab == "craft" and S.phase == "shape_hand" then
+            if S.tab == "craft" and S.phase == "forge_shape" then
+                local cw = max(1, w or graphics:GetWidth() / max(1, graphics:GetDPR()))
+                local nx = (x - cw * 0.5) / (cw * 0.42)
+                applyColdForgeHit(nx)
+                S.down.hitCooldown = 0.14
+            elseif S.tab == "craft" and S.phase == "bend_ring" then
+                S.down.bendAccum = 0
+            elseif S.tab == "craft" and S.phase == "chase" then
                 local cw = max(1, w or graphics:GetWidth() / max(1, graphics:GetDPR()))
                 local ch = max(1, h or graphics:GetHeight() / max(1, graphics:GetDPR()))
-                local nx = (x - cw * 0.5) / (cw * 0.42)
-                local ny = (y - ch * 0.44) / (ch * 0.28)
-                applyHammerStrike(nx, ny)
-                S.down.hitCooldown = 0.14
+                applyChaseHit((x - cw * 0.5) / (cw * 0.4), (y - ch * 0.45) / (ch * 0.3))
+                if S.turn then S.turn:Start() end
+            elseif S.tab == "craft" and S.phase == "solder_parts" then
+                local bestKey, bestD = nil, 40
+                for _, sp in ipairs(S.solderScreenPts or {}) do
+                    local d = sqrt((x - sp.x) ^ 2 + (y - sp.y) ^ 2)
+                    if d < bestD then bestD, bestKey = d, sp.key end
+                end
+                if bestKey then
+                    solderPart(bestKey)
+                elseif S.turn then
+                    S.turn:Start()
+                end
             elseif S.tab == "craft" and S.phase == "shape_mold" then
                 if S.moldSub == "pour" then
                     S.pouring = true
@@ -1318,17 +1807,22 @@ function M.Build()
             end
         end,
         onMove = function(x, y, w, h)
-            if not S or not S.down or S.smelting or S.phase == "showcase" then return end
+            if not S or not S.down or S.smelting or S.phase == "showcase" or S.phase == "quick" then return end
             local dx, dy = x - S.down.lastX, y - S.down.lastY
-            if S.tab == "craft" and S.phase == "shape_hand" then
+            if S.tab == "craft" and S.phase == "forge_shape" then
                 local dist = sqrt(dx * dx + dy * dy)
-                if dist >= 14 and (S.down.hitCooldown or 0) <= 0 then
+                if dist >= 16 and (S.down.hitCooldown or 0) <= 0 then
                     local cw = max(1, w or graphics:GetWidth() / max(1, graphics:GetDPR()))
-                    local ch = max(1, h or graphics:GetHeight() / max(1, graphics:GetDPR()))
                     local nx = (x - cw * 0.5) / (cw * 0.42)
-                    local ny = (y - ch * 0.44) / (ch * 0.28)
-                    applyHammerStrike(nx, ny)
+                    applyColdForgeHit(nx)
                     S.down.hitCooldown = 0.17
+                end
+            elseif S.tab == "craft" and S.phase == "bend_ring" then
+                local dist = abs(dx) + abs(dy) * 0.5
+                S.down.bendAccum = (S.down.bendAccum or 0) + dist
+                if S.down.bendAccum >= 26 then
+                    S.down.bendAccum = 0
+                    advanceBend(0.14)
                 end
             elseif S.tab == "craft" and S.phase == "polish" then
                 local dist = sqrt(dx * dx + dy * dy)
@@ -1367,7 +1861,7 @@ function M.Build()
                         return
                     end
                 end
-            elseif S.turn and S.phase == "prep" then
+            elseif S.turn and (S.phase == "prep" or S.phase == "chase" or S.phase == "solder_parts") then
                 S.turn:Move(dx, dy)
             end
             S.down.lastX, S.down.lastY = x, y
@@ -1395,7 +1889,7 @@ function M.Build()
         height = "100%",
         visible = false,
         pointerEvents = "box-none",
-        children = { canvas, topbar, tabRow, smeltPanel, craftPanel, handDock, moldDock },
+        children = { canvas, topbar, tabRow, smeltPanel, craftPanel, stepDock, chaseDock, moldDock },
     }
     M.page = page
     return page
@@ -1429,7 +1923,8 @@ function M.Enter(data)
         tab = (data.tab == "smelt") and "smelt" or "craft",
         phase = "prep",
         mode = (data.mode == "mold") and "mold" or "hand",
-        tool = "extend",
+        lockProduct = (data.lockProduct == true),
+        lockTab = (data.lockTab == true),
         recipe = "rose",
         product = initProd,
         metal = initMetal,
@@ -1439,6 +1934,13 @@ function M.Enter(data)
         shape = makeFreshShape("hand", initProd),
         morph = 1.0,
         heat = 0.0,
+        forgeProg = 0.0,
+        forgeHits = 0,
+        bendProg = 0.0,
+        chaseProg = 0.0,
+        chaseHits = 0,
+        weldParts = nil,
+        weldBusy = false,
         shake = 0.0,
         smelting = false,
         pouring = false,
@@ -1467,12 +1969,9 @@ function M.Update(dt)
         S.down.hitCooldown = max(0, S.down.hitCooldown - dt)
     end
     if S.hammer then S.hammer:Update(dt) end
+    if S.torch then S.torch:Update(dt) end
 
-    if S.phase == "shape_hand" and S.piece3D then
-        -- 保持炽红煅打工作温热（轻微缓慢余温波动，不强制停工退火）
-        S.heat = max(0.38, (S.heat or 0.60) - dt * 0.08)
-        S.piece3D:SetForge(S.heat, S.piece3D.relief, 0, 0)
-    elseif S.phase == "shape_mold" and S.moldRig then
+    if S.phase == "shape_mold" and S.moldRig then
         S.moldRig:UpdateAnim(S.time)
         if S.moldSub == "pour" then
             if S.pouring then
@@ -1504,7 +2003,7 @@ function M.Update(dt)
         S.turn.auto = 0.55
     end
 
-    if S.turn and S.phase ~= "shape_hand" and S.phase ~= "shape_mold" and not S.smelting then
+    if S.turn and S.phase ~= "forge_shape" and S.phase ~= "bend_ring" and S.phase ~= "shape_mold" and not S.smelting then
         S.turn:Update(dt)
     end
     if S.piece3D then S.piece3D:Update(Gfx.cameraNode) end
@@ -1524,6 +2023,7 @@ end
 
 function M.Exit()
     OwnedPicker.Close()
+    Task.Cancel("forge_quick")
     Audio.Loop("rub", 0)
     if Gfx.keyNode then
         Gfx.keyNode.position = Vector3(-3.5, 6.5, -4.5)
@@ -1542,18 +2042,46 @@ end
 -- 自动化验证与调试接口
 function M.GetState() return S end
 function M.SelectMode(m) if S and S.phase == "prep" then S.mode = m; rebuildStage3D(); refreshUI() end end
-function M.SelectProduct(p) if S and S.phase == "prep" then S.product = p; rebuildStage3D(); refreshUI() end end
-function M.SelectTool(t) if S and S.phase == "shape_hand" then S.tool = t; refreshUI() end end
+function M.SelectProduct(p) if S and S.phase == "prep" and not S.lockProduct then S.product = p; rebuildStage3D(); refreshUI() end end
 function M.SelectFinish(f)
-    if S and S.phase == "shape_hand" and S.shape then
+    if S and S.phase == "chase" and S.shape then
         S.shape.finish = f
-        if S.piece3D then S.piece3D:Rebuild(S.morph, S.shape) end
+        if S.piece3D then S.piece3D:Rebuild(1.0, S.shape, nil, S.chaseProg) end
         refreshUI()
     end
 end
 function M.BeginCraft() beginCraftOrUnlockMold() end
-function M.StrikeAt(nx, ny) applyHammerStrike(nx, ny) end
+function M.StrikeAt(nx, _) applyColdForgeHit(nx) end
 function M.EnterPolish() enterPolish() end
+function M.DebugSkipQuick()
+    if not S or S.phase ~= "quick" or not S.quick then return end
+    Task.Cancel("forge_quick")
+    local q = S.quick
+    S.quick = nil
+    if q.onTick then q.onTick(1.0) end
+    if q.onDone then q.onDone() end
+end
+function M.DebugSetForgeProg(p)
+    if not S or S.phase ~= "forge_shape" then return end
+    S.forgeProg = clamp(p or 0.5, 0, 1)
+    if S.blank then S.blank:SetProgress(S.forgeProg) end
+    refreshUI()
+    if S.forgeProg >= 1.0 then finishColdForgeToNext() end
+end
+function M.DebugSetBendProg(p)
+    if not S or S.phase ~= "bend_ring" then return end
+    S.bendProg = clamp(p or 0.5, 0, 1)
+    if S.piece3D then S.piece3D:Rebuild(S.bendProg, S.shape, false, 0.0) end
+    refreshUI()
+    if S.bendProg >= 1.0 then finishBendToNext() end
+end
+function M.DebugSetChaseProg(p)
+    if not S or S.phase ~= "chase" then return end
+    S.chaseProg = clamp(p or 1.0, 0, 1)
+    if S.piece3D then S.piece3D:SetReliefScale(S.chaseProg) end
+    refreshUI()
+end
+function M.DebugSolderNext() solderNextPart() end
 function M.DebugSetMoldPour(fill, crackNow)
     if not S or S.phase ~= "shape_mold" then return end
     S.fillProg = clamp(fill or 0.95, 0, 1)
@@ -1594,8 +2122,13 @@ function M._GetQa()
     return {
         S = S,
         topbar = topbar,
+        tabRow = tabRow,
         smeltPanel = smeltPanel,
         craftPanel = craftPanel,
+        stepDock = stepDock,
+        stepActBtn = stepActBtn,
+        chaseDock = chaseDock,
+        chaseActBtn = chaseActBtn,
         hintLbl = hintLbl,
         craftCostLbl = craftCostLbl,
         craftBtn = craftBtn,

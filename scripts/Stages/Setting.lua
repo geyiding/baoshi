@@ -160,6 +160,7 @@ local function refreshOptUI()
     local md = METAL_BY_KEY[S.opt.metal] or METAL_OPTS[1]
     if trigKind then
         trigKind:SetValue(KIND_NAMES[S.opt.kind or "ring"] or "戒指")
+        trigKind:SetVisible(not S.lockProduct)
     end
     if trigMetal then
         trigMetal:SetValue(ownIng > 0 and md.short or "无金锭", { dotCol = ownIng > 0 and md.col or { 212, 92, 82 }, warn = (ownIng < 1) })
@@ -476,7 +477,7 @@ function M.Build()
     }
 
     local function openKindPicker()
-        if not S or S.phase ~= "choose" then return end
+        if not S or S.phase ~= "choose" or S.lockProduct then return end
         local items = {}
         for _, ko in ipairs(KIND_OPTS) do
             items[#items + 1] = { key = ko.key, label = ko.label, sub = ko.sub, icon = ko.icon, active = true }
@@ -897,6 +898,7 @@ function M.Enter(data)
         root = root,
         sess = sess,
         sourceLooseGemId = data and data.looseGemId or nil,
+        lockProduct = (data and data.lockProduct == true),
         returnStage = data and data.returnStage or nil,
         returnTab = data and data.returnTab or nil,
         qaSkipMeleeGate = (data and data.qaPhase == "pave") == true,
@@ -919,7 +921,9 @@ function M.Enter(data)
             halo = (data and data.halo) or false,
         },
         closed = 0,
-        hintMain = "选好款式与金料 · 拖动可看细节",
+        hintMain = (data and data.lockProduct)
+            and ("定制" .. (KIND_NAMES[data.kind or "ring"] or "首饰") .. " · 选好金料与工艺")
+            or "选好款式与金料 · 拖动可看细节",
     }
     if topbar and topbar.backBtn then
         topbar.backBtn:SetText(S.returnStage == "crafthub" and "精工台" or "工坊")

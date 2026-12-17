@@ -20,7 +20,7 @@ local min, max, floor = math.min, math.max, math.floor
 ---@type table|nil
 local S = nil
 ---@type table|nil
-local page, topbar, sellBtn, collectBtn, vipBtn, nameBtn, lightBtn, toolTopBar, actionRow, prevPieceBtn, nextPieceBtn, navRow
+local page, topbar, sellBtn, collectBtn, carveNowBtn, vipBtn, nameBtn, lightBtn, toolTopBar, actionRow, prevPieceBtn, nextPieceBtn, navRow
 ---@type table|nil
 local nameMask, nameInput
 
@@ -60,11 +60,20 @@ end
 
 local function refreshCollectLabel()
     if not S or not collectBtn then return end
-    local vCnt = 0
+    local dispCnt, semiCnt = 0, 0
     for _, p in ipairs(S.pieces or {}) do
-        if Store.IsInVault(p) then vCnt = vCnt + 1 end
+        if Store.IsInVault(p) then
+            if Store.CanDisplayInCabinet(p) then
+                dispCnt = dispCnt + 1
+            else
+                semiCnt = semiCnt + 1
+            end
+        end
     end
-    if vCnt == 0 then
+    if dispCnt == 0 and semiCnt > 0 then
+        collectBtn:SetText("存入库存")
+        return
+    elseif dispCnt == 0 then
         collectBtn:SetText("查看展柜")
         return
     end
@@ -72,7 +81,7 @@ local function refreshCollectLabel()
     local free = max(0, cap - Store.CabinetCount())
     if free <= 0 then
         collectBtn:SetText("去库存")
-    elseif vCnt > 1 then
+    elseif dispCnt > 1 then
         collectBtn:SetText("全部上架")
     else
         collectBtn:SetText("上架展柜")
@@ -82,9 +91,11 @@ end
 local function refreshPieceButtons()
     if not S or not S.piece then return end
     local p = S.piece
+    local canCarve = Store.CanCarvePiece(p)
     local isTop = (p.grade or 0) >= 3 or p.unique == true or p.phenomName ~= nil
     local multi = #(S.pieces or {}) > 1
-    if vipBtn then vipBtn:SetVisible(isTop) end
+    if carveNowBtn then carveNowBtn:SetVisible(canCarve) end
+    if vipBtn then vipBtn:SetVisible(isTop and not canCarve) end
     if nameBtn then
         nameBtn:SetVisible(isTop)
     end
@@ -170,33 +181,65 @@ function M.Build()
         fontSize = 13,
         onClick = function()
             if not S or not S.pieces or #S.pieces == 0 or S.resolved then return end
-            local vList = {}
+            local dispList, semiList = {}, {}
             for _, p in ipairs(S.pieces) do
-                if Store.IsInVault(p) then vList[#vList + 1] = p end
+                if Store.IsInVault(p) then
+                    if Store.CanDisplayInCabinet(p) then
+                        dispList[#dispList + 1] = p
+                    else
+                        semiList[#semiList + 1] = p
+                    end
+                end
             end
-            if #vList == 0 then
+            if #dispList == 0 then
                 S.resolved = true
-                App.Goto("cabinet", { tab = 1 })
+                Audio.Play("pop")
+                if #semiList > 0 then
+                    Kit.ShowToast("素面无事牌已存入库存，精雕后可上架")
+                    App.Goto("cabinet", { tab = 2 })
+                else
+                    App.Goto("cabinet", { tab = 1 })
+                end
                 return
             end
             local moved = 0
-            for _, p in ipairs(vList) do
+            for _, p in ipairs(dispList) do
                 local ok = Store.MoveToCabinet(p.id)
                 if ok then moved = moved + 1 end
             end
-            local left = #vList - moved
+            local leftDisp = #dispList - moved
             S.resolved = true
             Audio.Play("pop")
             if moved == 0 then
-                Kit.ShowToast("展柜已满，已自动存入库存")
+                Kit.ShowToast(#semiList > 0 and "已自动存入库存（含半成品）" or "展柜已满，已自动存入库存")
                 App.Goto("cabinet", { tab = 2 })
-            elseif left > 0 then
-                Kit.ShowToast(string.format("已上架%d件，余%d件存库存", moved, left))
+            elseif leftDisp > 0 or #semiList > 0 then
+                if leftDisp > 0 then
+                    Kit.ShowToast(string.format("已上架%d件，余%d件存库存", moved, leftDisp + #semiList))
+                else
+                    Kit.ShowToast(string.format("已上架%d件 · 半成品%d件存库存", moved, #semiList))
+                end
                 App.Goto("cabinet", { tab = 1 })
             else
                 Kit.ShowToast(moved > 1 and string.format("%d件均已上架展柜", moved) or "已上架展柜")
                 App.Goto("cabinet", { tab = 1 })
             end
+        end,
+    }
+
+    carveNowBtn = Kit.Btn {
+        text = "去精雕",
+        variant = "jade",
+        flexGrow = 1,
+        flexBasis = 0,
+        height = 46,
+        paddingHorizontal = 4,
+        fontSize = 13,
+        visible = false,
+        onClick = function()
+            if not S or not S.piece or not Store.CanCarvePiece(S.piece) or S.resolved then return end
+            S.resolved = true
+            App.Goto("jadecarve", { sourcePiece = S.piece, returnStage = "cabinet", returnData = { tab = 2 } })
         end,
     }
 
@@ -356,7 +399,7 @@ function M.Build()
         flexDirection = "row",
         gap = 8,
         visible = false,
-        children = { collectBtn, vipBtn, sellBtn },
+        children = { collectBtn, carveNowBtn, vipBtn, sellBtn },
     }
 
     local canvas = Kit.Canvas {
@@ -410,7 +453,9 @@ function M.Build()
             local cap = Config.CabinetCapacity(Store.state)
             local curN = Store.CabinetCount()
             local footLine
-            if cert.originName then
+            if Store.CanCarvePiece(S.piece) then
+                footLine = "半成品 · 已存库存，精雕后可上架"
+            elseif cert.originName then
                 local cost = floor(cert.costPaid or 0)
                 if cost > 0 then
                     local mult = math.floor((cert.price / cost) * 10 + 0.5) / 10
@@ -599,6 +644,7 @@ function M._GetQa()
         S = S,
         topbar = topbar,
         collectBtn = collectBtn,
+        carveNowBtn = carveNowBtn,
         vipBtn = vipBtn,
         sellBtn = sellBtn,
         lightBtn = lightBtn,

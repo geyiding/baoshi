@@ -27,6 +27,20 @@ local JADE_SPRITES = {
     seal     = "Textures/Cabinet/jade_seal.png",
 }
 
+local CARVE_SPRITES = {
+    leaf   = "Textures/Cabinet/carve_leaf.png",
+    bamboo = "Textures/Cabinet/carve_bamboo.png",
+    gourd  = "Textures/Cabinet/carve_gourd.png",
+    fish   = "Textures/Cabinet/carve_fish.png",
+}
+
+local CARVE_CORD_X = {
+    leaf   =  0.10,
+    bamboo = -0.05,
+    gourd  =  0.02,
+    fish   =  0.14,
+}
+
 local function to255(c, a)
     return floor(min(1, max(0, c)) * 255 + 0.5)
 end
@@ -226,10 +240,23 @@ function M.Draw(vg, piece, cx, cy, boxW, boxH, opts)
         local jTint = jadeColor(piece, locked)
 
         if prod == "carving" then
-            local cTint = (not locked and (piece.hue == nil or piece.hue == "green")) and nil or jTint
-            if not Draw.ImageBox(vg, "Textures/Cabinet/jade_carving.png", cx, cy, sz * 0.90, sz * 0.90, 0, alpha, cTint) then
-                Draw.ImageBox(vg, "Textures/Cabinet/silk_cord.png", cx, cy - sz * 0.30, sz * 0.40, sz * 0.46, 0, locked and 0.35 or 0.96, locked and nvgRGBA(88, 72, 74, 140) or nil)
-                drawCarvingIcon(vg, piece, cx, cy + sz * 0.07, sz * 0.80, locked, jTint)
+            local did = piece.design
+            local cspr = did and CARVE_SPRITES[did] or nil
+            if cspr then
+                local mirror = (piece.place and piece.place.mirror) == true
+                local cordDx = (CARVE_CORD_X[did] or 0) * (mirror and -1 or 1) * sz
+                Draw.ImageBox(vg, "Textures/Cabinet/silk_cord.png", cx + cordDx, cy - sz * 0.27, sz * 0.36, sz * 0.42, 0, locked and 0.35 or 0.96, locked and nvgRGBA(88, 72, 74, 140) or nil)
+                nvgSave(vg)
+                nvgTranslate(vg, cx, cy + sz * 0.06)
+                if mirror then nvgScale(vg, -1, 1) end
+                Draw.ImageBox(vg, cspr, 0, 0, sz * 0.80, sz * 0.80, 0, alpha, jTint)
+                nvgRestore(vg)
+            else
+                local cTint = (not locked and (piece.hue == nil or piece.hue == "green")) and nil or jTint
+                if not Draw.ImageBox(vg, "Textures/Cabinet/jade_carving.png", cx, cy, sz * 0.90, sz * 0.90, 0, alpha, cTint) then
+                    Draw.ImageBox(vg, "Textures/Cabinet/silk_cord.png", cx, cy - sz * 0.30, sz * 0.40, sz * 0.46, 0, locked and 0.35 or 0.96, locked and nvgRGBA(88, 72, 74, 140) or nil)
+                    drawCarvingIcon(vg, piece, cx, cy + sz * 0.07, sz * 0.80, locked, jTint)
+                end
             end
         elseif prod == "buckle" or prod == "plaque" then
             -- 先绘背面微露朱红挂绳，再叠前方玉牌/平安扣

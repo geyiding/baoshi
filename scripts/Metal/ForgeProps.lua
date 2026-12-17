@@ -286,8 +286,8 @@ function M.CreateHammer(parent)
     function h:Strike(hitPos)
         self.striking = true
         self.t = 0.0
-        local hp = hitPos or Vector3(0, -0.16, -0.15)
-        self.targetPos = Vector3(hp.x + 0.98, hp.y + 0.30, hp.z)
+        local hp = hitPos or Vector3(0, -0.18, -0.02)
+        self.targetPos = Vector3(hp.x + 0.98, hp.y + 0.27, hp.z)
     end
 
     function h:SetVisible(vis)
@@ -306,11 +306,11 @@ function M.CreateHammer(parent)
             elseif p < 0.34 then
                 local k = (p / 0.34) ^ 2
                 self.node.position = self.idlePos:Lerp(self.targetPos, k)
-                self.node.rotation = Quaternion(8 * (1 - k), -14 * (1 - k), idlePitch + (3.0 - idlePitch) * k)
+                self.node.rotation = Quaternion(8 * (1 - k), -14 * (1 - k), idlePitch + (0.0 - idlePitch) * k)
             else
                 local k = 1 - (1 - (p - 0.34) / 0.66) ^ 2
                 self.node.position = self.targetPos:Lerp(self.idlePos, k)
-                self.node.rotation = Quaternion(8 * k, -14 * k, 3.0 + (idlePitch - 3.0) * k)
+                self.node.rotation = Quaternion(8 * k, -14 * k, 0.0 + (idlePitch - 0.0) * k)
             end
         else
             local bob = sin((os.clock() or 0) * 2.4) * 0.025
@@ -1106,6 +1106,211 @@ function M.CreateRefineryRig(parent, metalKey)
     end
 
     h:SetHeat(0.28)
+    return h
+end
+
+-- 5. 备料台 1..3 枚冷铸金银锭堆（底面贴合 y=0，冷金属真色）
+function M.CreateIngotStack(parent, metalKey, count)
+    local mKey = metalKey or "gold"
+    local mDef = Species.METALS[mKey] or Species.METALS.gold
+    local n = max(1, min(3, floor(tonumber(count) or 1)))
+    local root = (parent or Gfx.scene):CreateChild("IngotStack_" .. mKey)
+    local mat = Gfx.MatMetal(mDef.color, 0.14, { envI = 2.05 })
+    mat:SetShaderParameter("u_forge", Variant(Vector4(0.0, 0.0, 0.0, 0.0)))
+    local cg = root:CreateComponent("CustomGeometry")
+    cg:SetNumGeometries(1)
+    cg:BeginGeometry(0, TRIANGLE_LIST)
+
+    local bh = 0.24
+    local slots
+    if n == 1 then
+        slots = { { 0.0, bh * 0.5, 0.0, -18 } }
+    elseif n == 2 then
+        slots = {
+            { -0.34, bh * 0.5,  0.04, -12 },
+            {  0.34, bh * 0.5, -0.04,  14 },
+        }
+    else
+        slots = {
+            { -0.34, bh * 0.5,  0.04, -8 },
+            {  0.34, bh * 0.5, -0.04,  8 },
+            {  0.00, bh * 1.5,  0.00, -14 },
+        }
+    end
+    for _, sl in ipairs(slots) do
+        appendBevelBox(cg, 0.21, 0.50, 0.30, 0.64, bh, sl[1], sl[2], sl[3], 0, sl[4], 0)
+    end
+    cg:Commit()
+    cg:SetMaterial(mat)
+
+    local h = { node = root, mat = mat }
+    function h:SetHeat(ht)
+        self.mat:SetShaderParameter("u_forge", Variant(Vector4(clamp(ht or 0, 0, 1.2), 0.0, 0.0, 0.0)))
+    end
+    function h:Destroy()
+        if self.node then self.node:Remove(); self.node = nil end
+    end
+    return h
+end
+
+-- 6. 钢制手镯/戒圈芯棒（垂直放置绕制手镯 / 水平前倾绕制戒指）
+function M.CreateMandrel(parent, opts)
+    opts = opts or {}
+    local vertical = (opts.vertical == true)
+    local root = (parent or Gfx.scene):CreateChild("SteelMandrel")
+    local mat = makeStoneMat({ scale = 12.0, bump = 0.06, rough = 0.32, metallic = 0.85, sparkle = 0.14 })
+    local cg = root:CreateComponent("CustomGeometry")
+    cg:SetNumGeometries(1)
+    cg:BeginGeometry(0, TRIANGLE_LIST)
+    local col = Color(0.56, 0.58, 0.62, 1.0)
+    local uv = Vector2(0, 0)
+    if vertical then
+        appendLathe(cg, {
+            { 0.002, -0.78 },
+            { 0.88,  -0.78 },
+            { 0.80,  -0.52 },
+            { 0.66,   0.00 },
+            { 0.56,   0.68 },
+            { 0.50,   0.82 },
+            { 0.002,  0.84 },
+        }, 28, 0, 0, 0, 0, 0, 0, col, uv)
+    else
+        appendLathe(cg, {
+            { 0.002, -0.78 },
+            { 0.84,  -0.78 },
+            { 0.74,  -0.38 },
+            { 0.64,   0.00 },
+            { 0.54,   0.72 },
+            { 0.46,   0.88 },
+            { 0.002,  0.90 },
+        }, 28, 0, 0, 0, 90, 0, 0, col, uv)
+    end
+    cg:Commit()
+    cg:SetMaterial(mat)
+
+    local h = { node = root, mat = mat }
+    function h:Destroy()
+        if self.node then self.node:Remove(); self.node = nil end
+    end
+    return h
+end
+
+-- 7. 宝石匠精密微型焊枪（平时隐藏，退火/点焊瞬间现身喷射青金蓝焰）
+function M.CreateTorch(parent)
+    local root = (parent or Gfx.scene):CreateChild("JewelerTorch")
+    local brassMat = Gfx.MatMetal({ 0.84, 0.68, 0.30 }, 0.24, { envI = 1.7 })
+    local gripMat = Gfx.MatPBR({ 0.24, 0.14, 0.09 }, 0.62, 0.0)
+    local flameMat = Gfx.MatPBR({ 0.38, 0.86, 1.0 }, 0.2, 0.0)
+    flameMat:SetShaderParameter("MatEmissiveColor", Variant(Color(0.55, 1.35, 1.85)))
+
+    local bodyNode = root:CreateChild("TorchBody")
+    local bcg = bodyNode:CreateComponent("CustomGeometry")
+    bcg:SetNumGeometries(1)
+    bcg:BeginGeometry(0, TRIANGLE_LIST)
+    appendTubeSegment(bcg, Vector3(0.45, 0.20, -0.25), Vector3(0.88, 0.42, -0.46), 0.042, 0.058, 12)
+    bcg:Commit()
+    bcg:SetMaterial(gripMat)
+
+    local nozNode = root:CreateChild("TorchNozzle")
+    local ncg = nozNode:CreateComponent("CustomGeometry")
+    ncg:SetNumGeometries(1)
+    ncg:BeginGeometry(0, TRIANGLE_LIST)
+    appendTubeSegment(ncg, Vector3(0.14, 0.06, -0.08), Vector3(0.45, 0.20, -0.25), 0.022, 0.036, 12)
+    ncg:Commit()
+    ncg:SetMaterial(brassMat)
+
+    local flameNode = root:CreateChild("TorchFlame")
+    local fcg = flameNode:CreateComponent("CustomGeometry")
+    fcg:SetNumGeometries(1)
+    fcg:BeginGeometry(0, TRIANGLE_LIST)
+    appendTubeSegment(fcg, Vector3(0.0, 0.0, 0.0), Vector3(0.14, 0.06, -0.08), 0.004, 0.034, 10)
+    fcg:Commit()
+    fcg:SetMaterial(flameMat)
+
+    root:SetDeepEnabled(false)
+    local h = { node = root, timer = 0.0 }
+    function h:Burst(worldPos, dur)
+        if not self.node then return end
+        self.node.position = worldPos or Vector3(0, 0, -0.1)
+        self.timer = dur or 0.35
+        self.node:SetDeepEnabled(true)
+    end
+    function h:Update(dt)
+        if not self.node or self.timer <= 0 then return end
+        self.timer = self.timer - dt
+        if self.timer <= 0 then
+            self.node:SetDeepEnabled(false)
+        end
+    end
+    function h:Destroy()
+        if self.node then self.node:Remove(); self.node = nil end
+    end
+    return h
+end
+
+-- 8. 备料阶段迷你石墨阴模预览块（旁置金银锭旁，不直接提前展示成品）
+function M.CreateMoldPreviewSlab(parent, prodKey, unlocked)
+    local root = (parent or Gfx.scene):CreateChild("MoldPreview_" .. (prodKey or "band"))
+    local prod = prodKey or "bangle"
+    local mat = makeStoneMat({
+        scale = 8.5,
+        bump = 0.22,
+        rough = unlocked and 0.72 or 0.86,
+        metallic = unlocked and 0.16 or 0.08,
+        sparkle = unlocked and 0.45 or 0.18,
+    })
+    local W, D, N = 1.24, 1.32, 36
+    local hw, hd = W * 0.5, D * 0.5
+    local yTop, yBot = 0.22, 0.0
+    local pts, cols, uvs = {}, {}, {}
+    local colRim = unlocked and Color(0.36, 0.35, 0.32, 1.0) or Color(0.24, 0.24, 0.26, 1.0)
+    local colCav = Color(0.11, 0.11, 0.13, 1.0)
+    for ix = 0, N do
+        pts[ix], cols[ix], uvs[ix] = {}, {}, {}
+        local x = -hw + (ix / N) * W
+        for iz = 0, N do
+            local z = -hd + (iz / N) * D
+            local sd = cavitySDF(x * 1.48, z * 1.48, prod)
+            local c01 = clamp((0.08 - sd) / 0.16, 0.0, 1.0)
+            local cav = c01 * c01 * (3.0 - 2.0 * c01)
+            pts[ix][iz] = Vector3(x, yTop - 0.12 * cav, z)
+            cols[ix][iz] = (cav > 0.45) and colCav or colRim
+            uvs[ix][iz] = Vector2(cav, 0)
+        end
+    end
+    local cg = root:CreateComponent("CustomGeometry")
+    cg:SetNumGeometries(1)
+    cg:BeginGeometry(0, TRIANGLE_LIST)
+    local nUp = Vector3(0, 1, 0)
+    for ix = 0, N - 1 do
+        for iz = 0, N - 1 do
+            emitTri(cg, pts[ix][iz], nUp, pts[ix + 1][iz], nUp, pts[ix][iz + 1], nUp, cols[ix][iz], uvs[ix][iz], cols[ix + 1][iz], uvs[ix + 1][iz], cols[ix][iz + 1], uvs[ix][iz + 1])
+            emitTri(cg, pts[ix][iz + 1], nUp, pts[ix + 1][iz], nUp, pts[ix + 1][iz + 1], nUp, cols[ix][iz + 1], uvs[ix][iz + 1], cols[ix + 1][iz], uvs[ix + 1][iz], cols[ix + 1][iz + 1], uvs[ix + 1][iz + 1])
+        end
+    end
+    local sideUv = Vector2(0, 0)
+    local nF, nB, nL, nR = Vector3(0, 0, -1), Vector3(0, 0, 1), Vector3(-1, 0, 0), Vector3(1, 0, 0)
+    for i = 0, N - 1 do
+        local a0, a1 = pts[i][0], pts[i + 1][0]
+        emitTri(cg, a0, nF, Vector3(a0.x, yBot, a0.z), nF, a1, nF, colRim, sideUv, colRim, sideUv, colRim, sideUv)
+        emitTri(cg, a1, nF, Vector3(a0.x, yBot, a0.z), nF, Vector3(a1.x, yBot, a1.z), nF, colRim, sideUv, colRim, sideUv, colRim, sideUv)
+        local c0, c1 = pts[i][N], pts[i + 1][N]
+        emitTri(cg, c0, nB, c1, nB, Vector3(c0.x, yBot, c0.z), nB, colRim, sideUv, colRim, sideUv, colRim, sideUv)
+        emitTri(cg, c1, nB, Vector3(c1.x, yBot, c1.z), nB, Vector3(c0.x, yBot, c0.z), nB, colRim, sideUv, colRim, sideUv, colRim, sideUv)
+        local l0, l1 = pts[0][i], pts[0][i + 1]
+        emitTri(cg, l0, nL, l1, nL, Vector3(l0.x, yBot, l0.z), nL, colRim, sideUv, colRim, sideUv, colRim, sideUv)
+        emitTri(cg, l1, nL, Vector3(l1.x, yBot, l1.z), nL, Vector3(l0.x, yBot, l0.z), nL, colRim, sideUv, colRim, sideUv, colRim, sideUv)
+        local r0, r1 = pts[N][i], pts[N][i + 1]
+        emitTri(cg, r0, nR, Vector3(r0.x, yBot, r0.z), nR, r1, nR, colRim, sideUv, colRim, sideUv, colRim, sideUv)
+        emitTri(cg, r1, nR, Vector3(r0.x, yBot, r0.z), nR, Vector3(r1.x, yBot, r1.z), nR, colRim, sideUv, colRim, sideUv, colRim, sideUv)
+    end
+    cg:Commit()
+    cg:SetMaterial(mat)
+
+    local h = { node = root, mat = mat }
+    function h:Destroy()
+        if self.node then self.node:Remove(); self.node = nil end
+    end
     return h
 end
 
