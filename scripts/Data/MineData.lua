@@ -131,28 +131,41 @@ M.STRATA = {
 ---@type string[]
 M.DISTRICT_ORDER = { "local_pit", "hpakant", "mogok", "muzo", "kimberlite" }
 
+---@type string[]
+M.PERMIT_ORDER = { "local_pit", "muzo", "mogok", "hpakant", "kimberlite" }
+
 ---@type table<string, table>
 M.DISTRICTS = {
     local_pit = {
         id = "local_pit",
         name = "本地老坑",
+        short = "老坑",
         pin = { 0.28, 0.72 },
         unlockFame = 0,
         unlockCost = 0,
         leaseCost = 12000,
         leaseBatch = 2,
+        permitCost = 2000,
+        oddsTag = "玉44% · 宝56% · 异象9%",
+        bigTag = "大料34%",
+        riskTag = "平稳",
         fragileMul = 1.0,
         specialty = "和田·田黄·入门料",
-        icon = "Textures/Compare/jade.png",
+        icon = "Textures/Compare/hetian.png",
     },
     hpakant = {
         id = "hpakant",
         name = "帕敢场口",
+        short = "帕敢",
         pin = { 0.28, 0.50 },
         unlockFame = 20,
         unlockCost = 25000,
         leaseCost = 45000,
         leaseBatch = 2,
+        permitCost = 20000,
+        oddsTag = "名场翡翠78% · 异象18%",
+        bigTag = "大料44%",
+        riskTag = "平稳",
         fragileMul = 1.0,
         specialty = "莫西沙·木那·帝王绿",
         icon = "Textures/Compare/jade.png",
@@ -160,11 +173,16 @@ M.DISTRICTS = {
     mogok = {
         id = "mogok",
         name = "抹谷红宝",
+        short = "抹谷",
         pin = { 0.71, 0.54 },
         unlockFame = 60,
         unlockCost = 68000,
         leaseCost = 95000,
         leaseBatch = 2,
+        permitCost = 14000,
+        oddsTag = "彩宝86% · 红蓝宝58% · 异象18%",
+        bigTag = "大料42%",
+        riskTag = "平稳",
         fragileMul = 1.05,
         specialty = "鸽血红·矢车菊·星光",
         icon = "Textures/Compare/ruby.png",
@@ -172,11 +190,16 @@ M.DISTRICTS = {
     muzo = {
         id = "muzo",
         name = "木佐矿崖",
+        short = "木佐",
         pin = { 0.29, 0.28 },
         unlockFame = 120,
         unlockCost = 140000,
         leaseCost = 180000,
         leaseBatch = 2,
+        permitCost = 9000,
+        oddsTag = "彩宝82% · 祖母绿38% · 异象20%",
+        bigTag = "大料48%",
+        riskTag = "易塌",
         fragileMul = 1.35,
         specialty = "达碧兹·祖母绿·猫眼",
         icon = "Textures/Compare/emerald.png",
@@ -184,11 +207,16 @@ M.DISTRICTS = {
     kimberlite = {
         id = "kimberlite",
         name = "金伯利筒",
+        short = "金伯利",
         pin = { 0.71, 0.21 },
         unlockFame = 200,
         unlockCost = 280000,
         leaseCost = 360000,
         leaseBatch = 2,
+        permitCost = 32000,
+        oddsTag = "彩宝92% · 钻石40% · 异象24%",
+        bigTag = "大料54%",
+        riskTag = "深岩",
         fragileMul = 1.15,
         specialty = "艳彩粉蓝钻·巨晶",
         icon = "Textures/Compare/diamond.png",
@@ -246,7 +274,7 @@ local DISTRICT_THEME = {
         bigChance = 0.44,
         lampColor = { 0.88, 0.99, 0.92 },
         rimColor = { 0.26, 0.78, 0.54 },
-        bgColor = { 0.006, 0.014, 0.011 },
+        bgColor = { 0.018, 0.034, 0.026 },
         wallColors = {
             [0] = { 0.14, 0.22, 0.18 }, [1] = { 0.34, 0.54, 0.44 },
             [2] = { 0.20, 0.32, 0.26 }, [3] = { 0.08, 0.13, 0.11 }, [4] = { 0.28, 0.78, 0.52 },
@@ -259,7 +287,7 @@ local DISTRICT_THEME = {
         bigChance = 0.42,
         lampColor = { 1.0, 0.88, 0.78 },
         rimColor = { 0.84, 0.32, 0.34 },
-        bgColor = { 0.018, 0.007, 0.008 },
+        bgColor = { 0.036, 0.018, 0.020 },
         wallColors = {
             [0] = { 0.32, 0.19, 0.19 }, [1] = { 0.64, 0.50, 0.46 },
             [2] = { 0.48, 0.18, 0.20 }, [3] = { 0.16, 0.09, 0.10 }, [4] = { 0.82, 0.32, 0.36 },
@@ -272,7 +300,7 @@ local DISTRICT_THEME = {
         bigChance = 0.48,
         lampColor = { 0.84, 0.98, 0.86 },
         rimColor = { 0.22, 0.74, 0.42 },
-        bgColor = { 0.006, 0.015, 0.009 },
+        bgColor = { 0.016, 0.034, 0.020 },
         wallColors = {
             [0] = { 0.15, 0.21, 0.17 }, [1] = { 0.36, 0.48, 0.38 },
             [2] = { 0.19, 0.34, 0.22 }, [3] = { 0.08, 0.12, 0.09 }, [4] = { 0.26, 0.80, 0.48 },
@@ -285,7 +313,7 @@ local DISTRICT_THEME = {
         bigChance = 0.54,
         lampColor = { 0.90, 0.95, 1.0 },
         rimColor = { 0.44, 0.62, 0.94 },
-        bgColor = { 0.007, 0.010, 0.018 },
+        bgColor = { 0.018, 0.024, 0.040 },
         wallColors = {
             [0] = { 0.16, 0.20, 0.28 }, [1] = { 0.38, 0.46, 0.58 },
             [2] = { 0.22, 0.28, 0.42 }, [3] = { 0.08, 0.10, 0.16 }, [4] = { 0.58, 0.76, 0.98 },
@@ -345,6 +373,43 @@ M.DEPTH_STRATA = {
         [6] = { 0.13, 0.12, 0.17 },
     },
 }
+
+local DISTRICT_STRATA_TINT = {
+    hpakant    = { 0.82, 1.08, 0.90 },
+    mogok      = { 1.12, 0.84, 0.82 },
+    muzo       = { 0.78, 1.06, 0.80 },
+    kimberlite = { 0.80, 0.90, 1.18 },
+}
+local DISTRICT_STRATA_CACHE = {}
+
+function M.DistrictStratumColors(districtId, zIdx)
+    local idx = max(1, min(#M.DEPTH_STRATA, floor(tonumber(zIdx) or 1)))
+    local dId = (type(districtId) == "string" and DISTRICT_STRATA_TINT[districtId]) and districtId or "local_pit"
+    if dId == "local_pit" then
+        return M.DEPTH_STRATA[idx]
+    end
+    local byDist = DISTRICT_STRATA_CACHE[dId]
+    if not byDist then
+        byDist = {}
+        DISTRICT_STRATA_CACHE[dId] = byDist
+    end
+    if byDist[idx] then
+        return byDist[idx]
+    end
+    local base = M.DEPTH_STRATA[idx]
+    local tint = DISTRICT_STRATA_TINT[dId]
+    local out = { name = base.name }
+    for mid = 0, 6 do
+        local c = base[mid] or base[0]
+        out[mid] = {
+            max(0.12, min(0.88, c[1] * tint[1])),
+            max(0.12, min(0.88, c[2] * tint[2])),
+            max(0.12, min(0.88, c[3] * tint[3])),
+        }
+    end
+    byDist[idx] = out
+    return out
+end
 
 M.SHAFT_SLAB_M = 10.0
 
@@ -411,6 +476,32 @@ function M.GetDistrict(districtId)
     return M.DISTRICTS[districtId or "local_pit"] or M.DISTRICTS.local_pit
 end
 
+function M.CanUseRescuePermit(st, districtId)
+    if districtId ~= "local_pit" then return false end
+    local minCost = (M.DISTRICTS.local_pit and M.DISTRICTS.local_pit.permitCost) or 2000
+    if (st and tonumber(st.money) or 0) >= minCost then return false end
+    if not st then return true end
+    local oreG = (st.ores and ((tonumber(st.ores.gold) or 0) + (tonumber(st.ores.silver) or 0))) or 0
+    local ingCnt = (st.ingots and ((tonumber(st.ingots.gold) or 0) + (tonumber(st.ingots.silver) or 0) + (tonumber(st.ingots.rose) or 0) + (tonumber(st.ingots.platinum) or 0))) or 0
+    return #(st.pieces or {}) == 0
+        and #(st.warehouse or {}) == 0
+        and #(st.haul or {}) == 0
+        and #(st.jadeSlabs or {}) == 0
+        and #(st.looseGems or {}) == 0
+        and #(st.rawOres or {}) == 0
+        and oreG == 0
+        and ingCnt == 0
+end
+
+function M.PermitFee(st, districtId)
+    local dId = districtId or "local_pit"
+    if M.CanUseRescuePermit(st, dId) then
+        return 0, true
+    end
+    local d = M.GetDistrict(dId)
+    return (d and d.permitCost) or 2000, false
+end
+
 function M.GetStratum(floorNum, districtId)
     local fn = max(1, floor(tonumber(floorNum) or 1))
     local base = M.STRATA[fn] or M.STRATA[2] or {}
@@ -437,6 +528,9 @@ function M.GetStratum(floorNum, districtId)
         out.stabDrain = th.stabDrain
     elseif dId == "muzo" then
         out.stabDrain = max(2.8, (out.stabDrain or 2.0) * (dist.fragileMul or 1.35))
+        out.goldMin = floor(M.STRATA[4].goldMin * 1.10)
+        out.goldMax = floor(M.STRATA[4].goldMax * 1.15)
+        out.galaxyChance = 0.20
         out.zhongMin = 0.44
     elseif dId == "kimberlite" then
         out.goldMin = floor(M.STRATA[4].goldMin * 1.35)

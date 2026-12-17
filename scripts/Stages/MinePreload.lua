@@ -404,11 +404,11 @@ local function buildVeins(seed)
     return veins, flatSegs, outcrops
 end
 
-local function createJob(floorNum, rareBonus, _, forcedSeed, seamIdx, baseDepthM)
+local function createJob(floorNum, rareBonus, districtId, forcedSeed, seamIdx, baseDepthM)
     local h = ensureHolder()
     if not h then return nil end
 
-    local dId = "local_pit"
+    local dId = (type(districtId) == "string" and MineData.DISTRICTS[districtId]) and districtId or "local_pit"
     local st = MineData.GetStratum(floorNum, dId)
     local seed = forcedSeed and floor(forcedSeed) or (((baseSeed + floorNum * 313) % 89999) + 1000)
     local seam = floor(tonumber(seamIdx) or max(0, floorNum - 1))
@@ -599,7 +599,7 @@ local function createJob(floorNum, rareBonus, _, forcedSeed, seamIdx, baseDepthM
             Vector3(-0.18, -0.06, 0.02),
             Vector3(0.20, 0.06, 0.04),
         }
-        local k1 = (seed % 2 == 0) and "jade" or "gem"
+        local k1 = (dId == "local_pit") and ((seed % 2 == 0) and "jade" or "gem") or nil
         local nd1 = addNoduleObj(pk1.pos + offList[1], ((seed * 41 + 911 + 17) % 99991) + 1, 2, 2, k1, false, pk1.id)
         local sp2 = addSpecial("artifact", 0.24, pk1.pos + offList[2], {
             findDef = MineData.RollExtraFind(2, rng),
@@ -624,7 +624,8 @@ local function createJob(floorNum, rareBonus, _, forcedSeed, seamIdx, baseDepthM
         local pos = tryPlaceOnVein(ns.vein, ns.t0, ns.t1, r, 0.18, 0.16, 0.26, ns.dMin, ns.dMax, true)
         if pos then
             local rs = ((seed * 31 + i * 7919 + ns.tier * 1301) % 99991) + 1
-            addNoduleObj(pos, rs, ns.tier, ns.minT, ns.kind, ns.peek, nil)
+            local fKind = (dId == "local_pit") and ns.kind or nil
+            addNoduleObj(pos, rs, ns.tier, ns.minT, fKind, ns.peek, nil)
         end
     end
 
@@ -782,6 +783,7 @@ local function createJob(floorNum, rareBonus, _, forcedSeed, seamIdx, baseDepthM
 
     return {
         floorNum = floorNum,
+        districtId = dId,
         seam = seam,
         baseDepthM = baseM,
         seed = seed,
@@ -818,9 +820,9 @@ local function stepJob(job, sliceBudget, chunkBudget)
         job.field:EnableDamage()
         local surfZGrid = job.surfZGrid
         local zIdx = clampVal(floor(tonumber(MineData.ShaftZone(job.baseDepthM or 0).stratum) or 1), 1, 5)
-        local s1 = MineData.DEPTH_STRATA[zIdx] or MineData.DEPTH_STRATA[1]
-        local s2 = MineData.DEPTH_STRATA[min(5, zIdx + 1)] or s1
-        local s3 = MineData.DEPTH_STRATA[min(5, zIdx + 2)] or s2
+        local s1 = MineData.DistrictStratumColors(job.districtId, zIdx)
+        local s2 = MineData.DistrictStratumColors(job.districtId, min(5, zIdx + 1))
+        local s3 = MineData.DistrictStratumColors(job.districtId, min(5, zIdx + 2))
         local invCell = 1.0 / GRID_CELL
         local flatSegs = job.flatSegs or {}
         local segN = #flatSegs
@@ -952,8 +954,12 @@ function M.EnsureAhead(_)
     end
 end
 
-function M.SetDistrict(_)
-    activeDistrict = "local_pit"
+function M.SetDistrict(districtId)
+    local nextId = (type(districtId) == "string" and MineData.DISTRICTS[districtId]) and districtId or "local_pit"
+    if nextId ~= activeDistrict then
+        activeDistrict = nextId
+        M.Invalidate()
+    end
 end
 
 function M.ResetForNextTrip()
@@ -1004,7 +1010,7 @@ function M.Tick(_)
     if not f then return end
     local job = floorCache[f]
     if not job then
-        local shaft = Store.state and Store.state.mineShaft
+        local shaft = Store.GetMineShaft and Store.GetMineShaft(activeDistrict) or (Store.state and Store.state.mineShaft)
         local sSeed = (shaft and (tonumber(shaft.seed) or 0) > 0) and floor(shaft.seed) or nil
         local sSeam = (shaft and tonumber(shaft.seam)) or 0
         local sBaseM = (shaft and tonumber(shaft.baseM)) or (sSeam * MineData.SHAFT_SLAB_M)
@@ -1019,14 +1025,18 @@ function M.Tick(_)
     end
 end
 
-function M.TakeFloor(floorNum, targetParent, rareBonus, _, opts)
+function M.TakeFloor(floorNum, targetParent, rareBonus, districtId, opts)
     opts = opts or {}
+    local reqDist = (type(districtId) == "string" and MineData.DISTRICTS[districtId]) and districtId or activeDistrict
+    if reqDist ~= activeDistrict then
+        activeDistrict = reqDist
+    end
     local reqSeed = opts.seed and floor(opts.seed) or nil
     local reqSeam = opts.seam and floor(opts.seam) or nil
     local reqBaseM = opts.baseDepthM and tonumber(opts.baseDepthM) or nil
     local cacheKey = floorCache[1] and 1 or floorNum
     local job = floorCache[cacheKey]
-    if job and ((reqSeed and job.seed ~= reqSeed) or (reqSeam and job.seam ~= reqSeam)) then
+    if job and ((job.districtId ~= reqDist) or (reqSeed and job.seed ~= reqSeed) or (reqSeam and job.seam ~= reqSeam)) then
         destroyJob(job)
         job = nil
     end
@@ -1039,7 +1049,7 @@ function M.TakeFloor(floorNum, targetParent, rareBonus, _, opts)
         end
     end
     if not job then
-        job = createJob(floorNum, rareBonus or 0, activeDistrict, reqSeed, reqSeam, reqBaseM)
+        job = createJob(floorNum, rareBonus or 0, reqDist, reqSeed, reqSeam, reqBaseM)
     end
     while job and job.phase ~= "ready" do
         stepJob(job, 26, 9999)

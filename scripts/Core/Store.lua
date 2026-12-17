@@ -120,6 +120,8 @@ local function freshState()
         showcasePieceId = nil,
         minerGuideDay = 0,
         mineShaft = nil,
+        mineShafts = nil,
+        minePermit = nil,
         accessories = {},
         curios = {},
         sellers = {},
@@ -188,6 +190,25 @@ local function sanitizeMineShaft(raw, dayNow)
         takenSpecs = sanitizeIntSet(raw.takenSpecs, 64),
         breached = sanitizeIntSet(raw.breached, 16),
     }
+end
+
+local function sanitizeMinePermit(raw, dayNow)
+    if type(raw) ~= "table" or type(raw.districtId) ~= "string" or raw.districtId == "" then
+        return nil
+    end
+    return {
+        districtId = raw.districtId,
+        day = math.max(1, math.floor(tonumber(raw.day) or (dayNow or 1))),
+        paid = math.max(0, math.floor(tonumber(raw.paid) or 0)),
+    }
+end
+
+local function hashDistrict(s)
+    local h = 5381
+    for i = 1, #(s or "") do
+        h = (h * 33 + string.byte(s, i)) % 89999
+    end
+    return h
 end
 
 local function reappraiseSavedPiece(p, st)
@@ -616,9 +637,28 @@ local function normalizeState(d)
         st.stats.deepestM = round1(math.max(0, tonumber(st.stats.deepestM) or 0))
     end
     st.mineShaft = sanitizeMineShaft(d.mineShaft, st.day)
-    if st.mineShaft and st.mineShaft.totalM > (st.stats.deepestM or 0) then
-        st.stats.deepestM = st.mineShaft.totalM
+    st.mineShafts = {}
+    if type(d.mineShafts) == "table" then
+        for k, v in pairs(d.mineShafts) do
+            if type(k) == "string" and k ~= "" then
+                local clean = sanitizeMineShaft(v, st.day)
+                if clean then
+                    st.mineShafts[k] = clean
+                end
+            end
+        end
     end
+    if st.mineShaft and not st.mineShafts.local_pit then
+        st.mineShafts.local_pit = st.mineShaft
+    elseif st.mineShafts.local_pit then
+        st.mineShaft = st.mineShafts.local_pit
+    end
+    for _, sh in pairs(st.mineShafts) do
+        if sh.totalM and sh.totalM > (st.stats.deepestM or 0) then
+            st.stats.deepestM = sh.totalM
+        end
+    end
+    st.minePermit = sanitizeMinePermit(d.minePermit, st.day)
     local pv = math.floor(tonumber(d.priceVer) or 1)
     if pv < PRICE_VER then
         st.money = math.max(Config.START_MONEY, math.floor((tonumber(st.money) or 0) * 10))
@@ -790,6 +830,8 @@ local function packCloudData()
         showcasePieceId = st.showcasePieceId,
         minerGuideDay = st.minerGuideDay,
         mineShaft = st.mineShaft,
+        mineShafts = st.mineShafts,
+        minePermit = st.minePermit,
         accessories = st.accessories,
         curios = st.curios,
         sellers = st.sellers,
@@ -964,6 +1006,8 @@ function M.FetchCloud(cb)
                             showcasePieceId = cProg and cProg.showcasePieceId,
                             minerGuideDay = cProg and cProg.minerGuideDay,
                             mineShaft = cProg and cProg.mineShaft,
+                            mineShafts = cProg and cProg.mineShafts,
+                            minePermit = cProg and cProg.minePermit,
                             accessories = cProg and cProg.accessories,
                             curios = cProg and cProg.curios,
                             sellers = cProg and cProg.sellers,
@@ -1090,12 +1134,31 @@ function M.Reset()
     notifyStatus()
 end
 
-function M.EnsureMineShaft()
+function M.GetMineShaft(districtId)
+    local st = M.state
+    if not st then return nil end
+    local dId = (type(districtId) == "string" and districtId ~= "") and districtId or "local_pit"
+    if type(st.mineShafts) == "table" and type(st.mineShafts[dId]) == "table" then
+        return st.mineShafts[dId]
+    end
+    if dId == "local_pit" and type(st.mineShaft) == "table" then
+        return st.mineShaft
+    end
+    return nil
+end
+
+function M.EnsureMineShaft(districtId)
     M.state = M.state or freshState()
+    local dId = (type(districtId) == "string" and districtId ~= "") and districtId or "local_pit"
     local curDay = math.max(1, math.floor(tonumber(M.state.day) or 1))
-    local sh = sanitizeMineShaft(M.state.mineShaft, curDay)
+    M.state.mineShafts = type(M.state.mineShafts) == "table" and M.state.mineShafts or {}
+    local raw = M.state.mineShafts[dId]
+    if not raw and dId == "local_pit" then
+        raw = M.state.mineShaft
+    end
+    local sh = sanitizeMineShaft(raw, curDay)
     if not sh then
-        local seed = ((os.time() * 97 + math.random(1, 999)) % 89999) + 1000
+        local seed = ((os.time() * 97 + math.random(1, 999) + hashDistrict(dId)) % 89999) + 1000
         sh = {
             seam = 0,
             seed = seed,
@@ -1112,14 +1175,14 @@ function M.EnsureMineShaft()
             takenSpecs = {},
             breached = {},
         }
-        M.state.mineShaft = sh
         M.MarkDirty()
     elseif sh.dayRef ~= curDay then
         sh.dayRef = curDay
         sh.dayStartM = sh.totalM
-        M.state.mineShaft = sh
         M.MarkDirty()
-    else
+    end
+    M.state.mineShafts[dId] = sh
+    if dId == "local_pit" then
         M.state.mineShaft = sh
     end
     return sh

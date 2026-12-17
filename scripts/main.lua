@@ -196,6 +196,7 @@ function Start()
     UI.SetRoot(root)
     SubscribeToEvent("Update", "HandleUpdate")
     SubscribeToEvent("KeyDown", "HandleKeyDown")
+    SubscribeToEvent("MouseWheel", "HandleMouseWheel")
 
     local bootStage, bootData = parseBootStage()
     App.onEnter = function(name)
@@ -243,4 +244,13 @@ end
 function HandleKeyDown(_, eventData)
     local key = eventData["Key"]:GetInt()
     DevConsole.HandleKeyDown(key)
+end
+
+---@param _ string
+---@param eventData MouseWheelEventData
+function HandleMouseWheel(_, eventData)
+    local wheel = eventData["Wheel"]:GetInt()
+    if wheel ~= 0 and App.stages and App.stages.mine and App.stages.mine.OnWheel then
+        App.stages.mine.OnWheel(wheel)
+    end
 end

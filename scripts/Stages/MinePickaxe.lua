@@ -426,6 +426,7 @@ function M.Create(parent)
         pitchSign = 1,
         pitch = 0.0,
         side = 1,
+        strikeScale = BASE_SCALE,
         F = Vector3(0, 0, 1),
         U = Vector3(0, 1, 0),
         R = Vector3(1, 0, 0),
@@ -481,10 +482,12 @@ function M.Create(parent)
             scMul = 1.0 - 0.38 * k
         end
 
+        local baseSc = self.strikeScale or BASE_SCALE
+        local offMul = baseSc / BASE_SCALE
         self.pitch = pitch * self.pitchSign
-        self.pivotNode.worldPosition = self.impactPivot + off
+        self.pivotNode.worldPosition = self.impactPivot + off * offMul
         self.armNode.rotation = Quaternion(self.pitch, yaw, roll)
-        local sc = BASE_SCALE * scMul
+        local sc = baseSc * scMul
         self.armNode.scale = Vector3(sc, sc, sc)
     end
 
@@ -514,7 +517,12 @@ function M.Create(parent)
 
         local biteDist = didBreak and (isCrit and 0.16 or 0.12) or (isCrit and 0.03 or 0.015)
         local targetTip = Vector3(wPos.x, wPos.y, wPos.z) + fReal * biteDist
-        local impactPivot = targetTip - (baseRot * (TIP_LOCAL * BASE_SCALE))
+        local camPos = Gfx.cameraNode and Gfx.cameraNode.worldPosition
+        local camDist = camPos and (wPos - camPos):Length() or 6.4
+        local distMul = max(0.92, min(1.52, camDist / 6.4))
+        local strikeScale = BASE_SCALE * distMul
+        self.strikeScale = strikeScale
+        local impactPivot = targetTip - (baseRot * (TIP_LOCAL * strikeScale))
 
         self.side = side
         self.F = fReal
@@ -572,6 +580,7 @@ function M.Create(parent)
             active = self.active,
             u = self.u,
             side = self.side,
+            strikeScale = self.strikeScale or BASE_SCALE,
             tipWorld = tipW,
             targetTip = self.targetTip,
             pivotWorld = pivW,

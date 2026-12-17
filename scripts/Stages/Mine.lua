@@ -37,6 +37,63 @@ local LANTERN_ART = {
 
 local SHAFT_OP_CAP = 480
 local HINT_SLICE = { dstX = 12, dstY = 12, srcX = 24, srcY = 24 }
+local ZOOM_LEVELS = {
+    { label = "放大",   z = -10.8, panScale = 0.0,  depthMul = 0.35, skin = "ink" },
+    { label = "再放大", z = -7.6,  panScale = 0.72, depthMul = 0.65, skin = "inkActive" },
+    { label = "全景",   z = -5.8,  panScale = 1.00, depthMul = 0.85, skin = "gold" },
+}
+local DEPTH_DEADBAND = 0.95 -- 深度变化 >= 0.95 世界单位（约 2.85 米）才步进镜头距离
+
+local function curShaft()
+    return Store.GetMineShaft and Store.GetMineShaft((S and S.districtId) or "local_pit") or (Store.state and Store.state.mineShaft)
+end
+
+local function applyDepthWithDeadband(rawZ, force)
+    if not S then return false end
+    local z = min(2.35, max(0.0, tonumber(rawZ) or 0))
+    if z < 0.25 then z = 0.0 end
+    if force or abs(z - (S.camTargetZ or 0)) >= DEPTH_DEADBAND then
+        S.camTargetZ = z
+        return true
+    end
+    return false
+end
+
+local function setZoomIdx(idx, instant)
+    if not S then return end
+    local n = #ZOOM_LEVELS
+    local nextIdx = max(1, min(n, floor(tonumber(idx) or 1)))
+    local cfg = ZOOM_LEVELS[nextIdx]
+    S.zoomIdx = nextIdx
+    S.camMode = (nextIdx > 1) and "mining" or "overview"
+    if nextIdx == 1 then
+        S.panTargetX, S.panTargetY = 0, 0
+        applyDepthWithDeadband(0.0, true)
+    else
+        S.panTargetX = max(-1.05 * cfg.panScale, min(1.05 * cfg.panScale, S.panTargetX or 0))
+        S.panTargetY = max(-1.60 * cfg.panScale, min(1.35 * cfg.panScale, S.panTargetY or 0))
+    end
+    if instant then
+        S.camZBase = cfg.z
+        S.camPanScale = cfg.panScale
+        S.camDepthMul = cfg.depthMul
+        S.camZoomFrac = max(0, min(1, (cfg.z - (-10.8)) / 5.0))
+        S.panX = S.panTargetX
+        S.panY = S.panTargetY
+        S.camFocusZ = S.camTargetZ or 0
+    end
+    if zoomOutBtn then
+        zoomOutBtn:SetText(cfg.label)
+        if cfg.skin == "ink" then
+            zoomOutBtn:SetActive(false, "ink", false)
+        else
+            zoomOutBtn:SetActive(true, cfg.skin, false)
+        end
+    end
+    if zoomOutWrap then
+        zoomOutWrap:SetVisible(true)
+    end
+end
 
 local function syncRevealVisible()
     local act = (S ~= nil and S.reveal ~= nil and S.reveal:IsActive()) and true or false
@@ -244,7 +301,7 @@ local function collectNodule(nd)
         S.recentItemT = 0.85
         S.hauledThisTrip = (S.hauledThisTrip or 0) + 1
         S.floorCollected = (S.floorCollected or 0) + 1
-        local sh = Store.state and Store.state.mineShaft
+        local sh = curShaft()
         if sh and nd.idx then
             pushUniqueInt(sh.takenNods, nd.idx)
             checkCanAdvance(sh)
@@ -329,7 +386,7 @@ markShaftDirty = function(soon)
 end
 
 local function recordShaftOp(op)
-    local sh = Store.state and Store.state.mineShaft
+    local sh = curShaft()
     if not sh or type(sh.ops) ~= "table" then return end
     local ops = sh.ops
     if op[1] == 2 or op[1] == 3 then
@@ -437,7 +494,7 @@ end
 
 local function syncTotalDepth(depthM)
     if not S then return end
-    local sh = Store.state and Store.state.mineShaft
+    local sh = curShaft()
     local dM = round1(min(MineData.SHAFT_SLAB_M, max(0, depthM or 0)))
     if sh then
         if dM > (sh.slabM or 0) then
@@ -475,7 +532,7 @@ local function updateDepthFromWorld(wx, wy, reachZ)
         Kit.ShowToast("掘入本段中层矿脉")
     end
     local targetZ = min(2.35, max(0, reachZ - 0.55))
-    S.camTargetZ = targetZ
+    applyDepthWithDeadband(targetZ, false)
 end
 
 local CAM_DEPTH_OFFSETS = {
@@ -503,7 +560,7 @@ local function sampleFocusZ(wx, wy)
 end
 
 local function syncPanFocus(force)
-    if not S or S.camMode ~= "mining" or not S.field then return end
+    if not S or (S.zoomIdx or 1) <= 1 or not S.field then return end
     local px = S.panTargetX or 0
     local py = S.panTargetY or 0
     if not force then
@@ -513,7 +570,7 @@ local function syncPanFocus(force)
         end
     end
     local tz, avgZ = sampleFocusZ(px, py)
-    S.camTargetZ = tz
+    applyDepthWithDeadband(tz, false)
     S.lastSamplePanX = px
     S.lastSamplePanY = py
     S.lastCamSampleT = S.t or 0
@@ -532,7 +589,7 @@ local function breachPocket(pk, silent)
     if pk.liningNode then pk.liningNode:SetDeepEnabled(true) end
     if pk.shellGlow then pk.shellGlow:SetEnabled(false) end
 
-    local sh = Store.state and Store.state.mineShaft
+    local sh = curShaft()
     if sh and not silent then
         recordShaftOp({ 3, q100(pk.pos.x), q100(pk.pos.y), q100(pk.pos.z - pk.rz * 0.72), q100(pk.r * 0.86), seedUsed })
         pushUniqueInt(sh.breached, pk.id)
@@ -554,8 +611,8 @@ local function breachPocket(pk, silent)
         Audio.Play("geode_breach", 0.95)
         S.lampTarget = pk.pos
         S.hitstop = 0.08
-        S.zoomKick = 0.28
-        S.shake = 0.22
+        S.zoomKick = 0
+        S.shake = 0.15
         if S.debris then S.debris:Burst(pk.pos, 18, { speed = 3.2, up = 2.2 }) end
         if S.dust then S.dust:Emit(pk.pos, 16, { speed = 1.0, up = 0.25, life = 1.6 }) end
         if S.sparks then S.sparks:Emit(pk.pos, 8, { speed = 2.6, up = 0.6, life = 0.32 }) end
@@ -698,7 +755,7 @@ local function collectSpecial(sp)
             S.silverOreG = (S.silverOreG or 0) + addedG
         end
         if not S.hintWarn then S.hintMain = "" end
-        local sh = Store.state and Store.state.mineShaft
+        local sh = curShaft()
         if sh and sp.idx then
             pushUniqueInt(sh.takenSpecs, sp.idx)
             checkCanAdvance(sh)
@@ -756,7 +813,7 @@ local function collectSpecial(sp)
         S.floorCollected = (S.floorCollected or 0) + 1
         S.recentItem = curioItem
         S.recentItemT = 0.85
-        local sh = Store.state and Store.state.mineShaft
+        local sh = curShaft()
         if sh and sp.idx then
             pushUniqueInt(sh.takenSpecs, sp.idx)
             checkCanAdvance(sh)
@@ -849,13 +906,13 @@ local function strikeAt(wPos, wNorm, forceCrit)
         return nil
     end
     if wPos.z >= BEDROCK_Z - 0.06 then
-        S.camTargetZ = min(2.35, max(0.0, wPos.z - 0.55))
+        applyDepthWithDeadband(wPos.z - 0.55, false)
         Audio.Play("tink", 0.90)
         spawnPickSwing(wPos, wNorm, false, false)
         if S.sparks then
             S.sparks:Emit(wPos + wNorm * 0.06, 6, { speed = 2.4, up = 0.35, life = 0.28, dir = wNorm })
         end
-        local sh = Store.state and Store.state.mineShaft
+        local sh = curShaft()
         if sh then
             sh.slabM = MineData.SHAFT_SLAB_M
             sh.totalM = round1(max(sh.totalM or 0, (sh.baseM or 0) + sh.slabM))
@@ -880,7 +937,7 @@ local function strikeAt(wPos, wNorm, forceCrit)
 
     S.stamina = S.stamina - 1
     S.floorHits = S.floorHits + 1
-    local sh = Store.state and Store.state.mineShaft
+    local sh = curShaft()
     if sh then
         sh.totalStrikes = (sh.totalStrikes or 0) + 1
     end
@@ -896,7 +953,6 @@ local function strikeAt(wPos, wNorm, forceCrit)
     S.lampTarget = wPos
     spawnPickSwing(wPos, wNorm, isCrit, didBreak)
     if not didBreak then
-        S.camTargetZ = min(2.35, max(0.0, wPos.z - 0.55))
         local seedUsed = (S.carveSeed % 89)
         S.field:DamagePoly(core.x, core.y, core.z, wNorm.x, wNorm.y, wNorm.z, 0.74, deltaDmg, seedUsed)
         S.field:CarvePoly(core.x, core.y, core.z, wNorm.x, wNorm.y, wNorm.z, 0.18, 0.28, seedUsed + 17, bedrockProtect, 3, true)
@@ -905,7 +961,7 @@ local function strikeAt(wPos, wNorm, forceCrit)
         recordShaftOp({ 1, q100(core.x), q100(core.y), q100(core.z), q100(wNorm.x), q100(wNorm.y), q100(wNorm.z), q100(deltaDmg), seedUsed })
 
         Audio.Play("tink", isCrit and 0.98 or 0.90)
-        S.shake = isCrit and 0.14 or 0.08
+        S.shake = isCrit and 0.09 or 0.06
         S.debris:Burst(wPos + wNorm * 0.1, isCrit and 8 or 5, { speed = 2.4, up = 2.0, dir = wNorm })
         S.dust:Emit(wPos + wNorm * 0.15, 6, { speed = 0.7, up = 0.2, life = 1.2, dir = wNorm })
         if isCrit and S.overlay then
@@ -923,9 +979,9 @@ local function strikeAt(wPos, wNorm, forceCrit)
         updateDepthFromWorld(wPos.x, wPos.y, c.z + radius * 0.42)
 
         Audio.Play((isCrit or matId == 1 or matId == 4) and "crack" or "pick")
-        S.shake = isCrit and 0.22 or 0.13
+        S.shake = isCrit and 0.13 or 0.09
         if isCrit then
-            S.zoomKick = 0.20
+            S.zoomKick = 0
             if S.sparks then
                 S.sparks:Emit(wPos + wNorm * 0.06, 6, { speed = 2.6, up = 0.4, life = 0.28, dir = wNorm })
             end
@@ -987,7 +1043,7 @@ local function strikeAt(wPos, wNorm, forceCrit)
         if S.stability <= 0 then
             S.collapsing = true
             S.collapseTimer = 0.95
-            S.shake = 0.45
+            S.shake = 0.30
             Audio.Play("crumble", 0.95)
             S.debris:Burst(Vector3(0, 1.8, -0.5), 26, { speed = 3.2, up = 1.0 })
             S.dust:Emit(Vector3(0, 0.5, -0.5), 24, { speed = 1.4, up = 0.2, life = 2.0 })
@@ -1007,7 +1063,7 @@ local function strikeAt(wPos, wNorm, forceCrit)
         S.hintMain = ""
         S.hintWarn = false
     end
-    checkCanAdvance(Store.state and Store.state.mineShaft)
+    checkCanAdvance(curShaft())
     markShaftDirty(didBreak or (S.floorHits % 4 == 0))
     refreshMineButtons()
     return { broke = didBreak, hardness = hardness, matId = matId, prevDmg = prevDmg }
@@ -1018,7 +1074,7 @@ buildFloor = function(floorNum)
     if S.field then S.field:Destroy(); S.field = nil end
     if S.floorRoot then S.floorRoot:Remove(); S.floorRoot = nil end
 
-    local sh = Store.EnsureMineShaft()
+    local sh = Store.EnsureMineShaft(S.districtId)
     local zone = MineData.ShaftZone(sh.totalM or 0)
     local rareBonus = Config.MineRareBonus(Store.state) + (zone.rareBonus or 0)
     local useFloor = (sh.seam or 0) + 1
@@ -1106,7 +1162,8 @@ buildFloor = function(floorNum)
         Gfx.rimNode.position = Vector3(-4.0, -3.5, -4.2)
         Gfx.rimNode:LookAt(Vector3(0, 0, 0))
         Gfx.rimLight.brightness = lamp.rimI * 1.15
-        Gfx.rimLight.color = Color(0.68, 0.82, 1.0)
+        local rc = (st and st.rimColor) or { 0.68, 0.82, 1.0 }
+        Gfx.rimLight.color = Color(0.68 * 0.5 + rc[1] * 0.5, 0.82 * 0.5 + rc[2] * 0.5, 1.0 * 0.5 + rc[3] * 0.5)
     end
     if S.headLight then
         S.headLight.color = Color(1.0, 0.95, 0.88)
@@ -1136,14 +1193,14 @@ buildFloor = function(floorNum)
         end
     end
     checkCanAdvance(sh)
-    S.hintMain = (S.camMode == "overview") and ((#(sh.ops or {}) > 0) and "点选坑洞或矿壁继续开凿" or "点选矿壁处放大开凿") or "顺着岩面矿脉敲击"
+    S.hintMain = (#(sh.ops or {}) > 0) and "点选坑洞或矿壁继续开凿" or "点选矿壁直接开凿"
     S.hintWarn = false
     refreshMineButtons()
 end
 
 local function advanceSeam()
     if not S or not S.canAdvance then return false end
-    local sh = Store.EnsureMineShaft()
+    local sh = Store.EnsureMineShaft(S.districtId)
     sh.seam = (sh.seam or 0) + 1
     sh.baseM = round1(sh.seam * MineData.SHAFT_SLAB_M)
     sh.slabM = 0
@@ -1164,16 +1221,14 @@ local function advanceSeam()
 
     Audio.Play("crumble", 0.90)
     Audio.Play("reveal", 0.85)
-    S.camMode = "overview"
-    S.camZoomFrac = 0.0
     S.panTargetX, S.panTargetY = 0, 0
     S.panX, S.panY = 0, 0
     S.camFocusZ, S.camTargetZ = 0, 0
     S.lastSamplePanX, S.lastSamplePanY, S.lastCamSampleT = 0, 0, -9
     S.savedReachZ = -9.0
     S.depthZone = 1
+    setZoomIdx(1, true)
     if S.pickaxe then S.pickaxe:Reset() end
-    if zoomOutWrap then zoomOutWrap:SetVisible(false) end
     if advanceBtnWrap then advanceBtnWrap:SetVisible(false) end
     buildFloor(sh.seam + 1)
     if S.overlay then
@@ -1192,31 +1247,23 @@ function M.Build()
     }
 
     zoomOutBtn = Kit.Btn {
-        text = "全景",
+        id = "mineZoomBtn",
+        text = "放大",
         variant = "secondary",
-        width = 62,
+        width = 72,
         height = 34,
         paddingHorizontal = 4,
         fontSize = 12,
         onClick = function()
             if not S then return end
-            S.camMode = "overview"
-            S.panTargetX = 0
-            S.panTargetY = 0
-            S.camTargetZ = 0
-            S.lastSamplePanX, S.lastSamplePanY, S.lastCamSampleT = 0, 0, -9
-            if S.pickaxe then S.pickaxe:Reset() end
-            local sh = Store.state and Store.state.mineShaft
-            S.hintMain = (sh and #(sh.ops or {}) > 0) and "点选坑洞或矿壁继续开凿" or "点选矿壁处放大开凿"
-            S.hintWarn = false
-            if zoomOutWrap then zoomOutWrap:SetVisible(false) end
+            setZoomIdx(((S.zoomIdx or 1) % #ZOOM_LEVELS) + 1, false)
         end,
     }
     zoomOutWrap = UI.Panel {
         position = "absolute",
         right = 14,
         top = 126,
-        visible = false,
+        visible = true,
         pointerEvents = "box-none",
         children = { zoomOutBtn },
     }
@@ -1311,8 +1358,8 @@ function M.Build()
                 if S.lampNow then
                     local sx, sy = Kit.WorldToCanvas(S.lampNow, w, h)
                     if sx and sy then
-                        lx = w * 0.5 + (sx - w * 0.5) * 0.25
-                        ly = h * 0.48 + (sy - h * 0.48) * 0.25
+                        lx = w * 0.5 + (sx - w * 0.5) * (0.25 * zf)
+                        ly = h * 0.48 + (sy - h * 0.48) * (0.25 * zf)
                     end
                 end
                 local rInner = min(w, h) * 0.52
@@ -1332,7 +1379,7 @@ function M.Build()
                     local hImg, iw, ih = Draw.GetImage(vg, LANTERN_ART.path)
                     local lh = min(w, h) * 0.265 * (1.0 + zf * 0.44)
                     local lw = (iw and ih and ih > 0) and (lh * iw / ih) or (lh * 0.692)
-                    local ang = sin(S.t * 1.15) * 0.032 + (S.shake or 0) * 0.28 * sin(S.t * 28)
+                    local ang = sin(S.t * 0.90) * 0.018 + (S.shake or 0) * 0.16 * sin(S.t * 24)
                     local fx = hx - sin(ang) * lh * 0.62
                     local fy = hy + cos(ang) * lh * 0.62
                     if nvgRadialGradient then
@@ -1360,7 +1407,8 @@ function M.Build()
             local pw = min(w - 28, 266)
             Draw.PlaqueBox(vg, w * 0.5 - pw * 0.5, 54, pw, 66, 10)
             local zone = MineData.ShaftZone(S.totalDepthM or 0)
-            local titleStr = string.format("深岩老坑 · %s %.1f米", zone.short, S.totalDepthM or 0)
+            local distTitle = (S.district and S.district.name) or "本地老坑"
+            local titleStr = string.format("%s · %s %.1f米", distTitle, zone.short, S.totalDepthM or 0)
             local hasStab = (S.stratum and (S.stratum.stabDrain or 0) > 0)
             if hasStab then
                 Draw.TextFit(vg, w * 0.5 - pw * 0.5 + 14, 70, titleStr, pw - 92, 13, C.paper, "l", "m", "serif", "bold", 0.6)
@@ -1412,7 +1460,7 @@ function M.Build()
                     diveTarget = { x = w * 0.5, y = h - 43 },
                     specials = S.specials,
                     crackFound = S.crackFound,
-                    hideTags = (S.camMode == "overview"),
+                    hideTags = false,
                 })
             end
             if S.guideNodule and not S.guideNodule.taken and S.guideNodule.pos then
@@ -1448,20 +1496,21 @@ function M.Build()
         onMove = function(x, y)
             if not S or not S.downP or not S.dragLastP then return end
             if S.reveal and S.reveal:IsActive() then return end
-            if S.camMode == "mining" then
+            if (S.zoomIdx or 1) > 1 then
+                local cfg = ZOOM_LEVELS[S.zoomIdx] or ZOOM_LEVELS[2]
+                local ps = cfg.panScale or 0.72
                 local dx = x - S.dragLastP.x
                 local dy = y - S.dragLastP.y
                 S.dragLastP = { x = x, y = y }
                 local totalDist = sqrt((x - S.downP.x) ^ 2 + (y - S.downP.y) ^ 2)
-                if totalDist > 10 then
+                if totalDist > 12 then
                     S.dragMoved = true
                 end
                 if S.dragMoved then
                     local depthFrac = min(1.0, max(0.0, (S.camFocusZ or 0) / 2.2))
-                    local step = 0.0085 * (1.0 - depthFrac * 0.28)
-                    S.panTargetX = max(-1.05, min(1.05, (S.panTargetX or 0) - dx * step))
-                    S.panTargetY = max(-1.65, min(1.40, (S.panTargetY or 0) + dy * step))
-                    syncPanFocus(false)
+                    local step = 0.0068 * (1.0 - depthFrac * 0.22)
+                    S.panTargetX = max(-1.05 * ps, min(1.05 * ps, (S.panTargetX or 0) - dx * step))
+                    S.panTargetY = max(-1.60 * ps, min(1.35 * ps, (S.panTargetY or 0) + dy * step))
                 end
             end
         end,
@@ -1473,7 +1522,7 @@ function M.Build()
             S.downP = nil
             S.dragLastP = nil
             S.dragMoved = false
-            if wasDrag and S.camMode == "mining" then
+            if wasDrag and (S.zoomIdx or 1) > 1 then
                 syncPanFocus(true)
             end
             if wasDrag or dist > 18 then return end
@@ -1481,31 +1530,8 @@ function M.Build()
             if not ray then return end
 
             local hitW = S.field and S.field:Raycast(ray, 25) or nil
-            if S.camMode == "overview" then
-                local tx, ty = 0, 0
-                local tapZ = -0.5
-                if hitW and hitW.worldPos then
-                    tx, ty = hitW.worldPos.x, hitW.worldPos.y
-                    tapZ = hitW.worldPos.z
-                    S.lampTarget = hitW.worldPos
-                else
-                    local dz = (abs(ray.direction.z) > 1e-4) and ray.direction.z or 1.0
-                    local tZ = -ray.origin.z / dz
-                    local p0 = ray.origin + ray.direction * tZ
-                    tx, ty = p0.x, p0.y
-                    S.lampTarget = Vector3(tx, ty, -0.5)
-                end
-                S.camMode = "mining"
-                S.panTargetX = max(-1.05, min(1.05, tx * 0.82))
-                S.panTargetY = max(-1.65, min(1.40, ty * 0.82))
-                S.camTargetZ = min(2.35, max(0, tapZ - 0.55))
-                S.lastSamplePanX = S.panTargetX
-                S.lastSamplePanY = S.panTargetY
-                S.lastCamSampleT = S.t or 0
-                if not S.hintWarn then S.hintMain = "" end
-                if zoomOutWrap then zoomOutWrap:SetVisible(true) end
-                Audio.Play("click", 0.72)
-                return
+            if hitW and hitW.worldPos then
+                S.lampTarget = hitW.worldPos
             end
 
             local bestPick, bestType, bestFrontDist, bestCamDist = nil, nil, 1e9, 1e9
@@ -1634,10 +1660,19 @@ function M.Build()
     return page
 end
 
-function M.Enter(_)
-    local districtId = "local_pit"
+function M.Enter(data)
+    data = data or {}
+    local reqDist = data.districtId or Store.state.activeDistrict or "local_pit"
+    local districtId = (type(reqDist) == "string" and MineData.DISTRICTS[reqDist]) and reqDist or "local_pit"
     Store.state.activeDistrict = districtId
     MinePreload.SetDistrict(districtId)
+
+    local permit = Store.state.minePermit
+    if permit and permit.districtId == districtId then
+        Store.state.minePermit = nil
+        Store.MarkDirty()
+        Store.Flush()
+    end
 
     Gfx.Set3DActive(true)
     -- 残留石料先尽量收入工坊仓库；若仓库已满则保留溢出部分，不清丢玩家原石
@@ -1650,7 +1685,7 @@ function M.Enter(_)
         Store.state.haul = {}
     end
 
-    local sh = Store.EnsureMineShaft()
+    local sh = Store.EnsureMineShaft(districtId)
     local enterDepthM = sh.totalM or 0
     local rig = MinePreload.GetRig()
     if rig and rig.root then
@@ -1691,8 +1726,12 @@ function M.Enter(_)
         silverOreG = 0,
         maxDepthM = 0,
         depthZone = 1,
+        zoomIdx = 1,
         camMode = "overview",
         camZoomFrac = 0.0,
+        camZBase = ZOOM_LEVELS[1].z,
+        camPanScale = ZOOM_LEVELS[1].panScale,
+        camDepthMul = ZOOM_LEVELS[1].depthMul,
         panX = 0,
         panY = 0,
         panTargetX = 0,
@@ -1744,11 +1783,11 @@ function M.Enter(_)
         Gfx.zone.fogEnd = 38
     end
     if Gfx.cameraNode and Gfx.camera then
-        Gfx.cameraNode.position = Vector3(0, 0.02, -10.8)
+        Gfx.cameraNode.position = Vector3(0, 0.02, ZOOM_LEVELS[1].z)
         Gfx.cameraNode:LookAt(Vector3(0, -0.06, 0))
         Gfx.camera.fov = 48.0
     end
-    if zoomOutWrap then zoomOutWrap:SetVisible(false) end
+    setZoomIdx(1, true)
     if advanceBtnWrap then advanceBtnWrap:SetVisible(false) end
     if Gfx.keyNode then
         Gfx.keyNode.position = Vector3(3.8, 5.2, -6.5)
@@ -1835,32 +1874,36 @@ function M.Update(dt)
         S.motes:Update(dt)
     end
 
-    local camZRate = ((S.camTargetZ or 0) < (S.camFocusZ or 0)) and 5.2 or 3.4
+    local camZRate = 2.2
     S.camFocusZ = (S.camFocusZ or 0) + ((S.camTargetZ or 0) - (S.camFocusZ or 0)) * (1 - math.exp(-dt * camZRate))
-    S.zoomKick = max(0, S.zoomKick - dt * 1.6)
-    local zoomGoal = (S.camMode == "mining") and 1.0 or 0.0
-    S.camZoomFrac = (S.camZoomFrac or 0) + (zoomGoal - (S.camZoomFrac or 0)) * (1 - math.exp(-dt * 6.5))
-    S.panX = (S.panX or 0) + ((S.panTargetX or 0) - (S.panX or 0)) * (1 - math.exp(-dt * 10.0))
-    S.panY = (S.panY or 0) + ((S.panTargetY or 0) - (S.panY or 0)) * (1 - math.exp(-dt * 10.0))
-    local zf = S.camZoomFrac or 0
+    S.zoomKick = 0
+    local cfgZ = ZOOM_LEVELS[S.zoomIdx or 1] or ZOOM_LEVELS[1]
+    local zoomAlpha = 1 - math.exp(-dt * 4.8)
+    S.camZBase = (S.camZBase or ZOOM_LEVELS[1].z) + (cfgZ.z - (S.camZBase or ZOOM_LEVELS[1].z)) * zoomAlpha
+    S.camPanScale = (S.camPanScale or 0) + (cfgZ.panScale - (S.camPanScale or 0)) * zoomAlpha
+    S.camDepthMul = (S.camDepthMul or cfgZ.depthMul) + (cfgZ.depthMul - (S.camDepthMul or cfgZ.depthMul)) * zoomAlpha
+    local zf = max(0, min(1, ((S.camZBase or -10.8) - (-10.8)) / 5.0))
+    S.camZoomFrac = zf
+    local panAlpha = 1 - math.exp(-dt * 7.5)
+    S.panX = (S.panX or 0) + ((S.panTargetX or 0) - (S.panX or 0)) * panAlpha
+    S.panY = (S.panY or 0) + ((S.panTargetY or 0) - (S.panY or 0)) * panAlpha
     local depthFrac = min(1.0, max(0.0, (S.camFocusZ or 0) / 2.2))
     if Gfx.zone and S.lampCfg then
         local depthDim = 1.0 - depthFrac * 0.14
         local amb = 0.30 * S.lampCfg.ambientMul * depthDim
         Gfx.zone.ambientColor = Color(amb * 0.96, amb * 1.00, amb * 1.08)
     end
-    local zOverview = -10.8
-    local zMining = -6.4 + (S.camFocusZ or 0) * 0.85 + S.zoomKick * 0.45
-    local zCam = zOverview + (zMining - zOverview) * zf
-    local px = (S.panX or 0) * zf
-    local py = (S.panY or 0) * zf
+    local dMul = S.camDepthMul or cfgZ.depthMul
+    local zCam = (S.camZBase or ZOOM_LEVELS[1].z) + (S.camFocusZ or 0) * dMul
+    local px = S.panX or 0
+    local py = S.panY or 0
     if S.headNode then
         local hx = 2.4 + (px * 0.45 - 0.6) * zf
         local hy = 3.0 + (py * 0.45 - 0.4) * zf
         local hz = -5.8 + (zCam + 0.65 - (-5.8)) * zf
         S.headNode.position = Vector3(hx, hy, hz)
-        S.lampNow = S.lampNow:Lerp(S.lampTarget, 1 - math.exp(-dt * 4))
-        local lk = Vector3(-0.2, -0.2, 0.2):Lerp(S.lampNow, zf)
+        S.lampNow = S.lampNow:Lerp(S.lampTarget, 1 - math.exp(-dt * 2.2))
+        local lk = Vector3(-0.2, -0.2, 0.2):Lerp(S.lampNow, 0.35 + 0.65 * zf)
         S.headNode:LookAt(lk)
     end
     if S.headLight and S.lampCfg then
@@ -1868,13 +1911,13 @@ function M.Update(dt)
         S.headLight.fov = S.lampCfg.fov + (1.0 - zf) * 14
     end
     if S.shake > 0 then
-        S.shake = max(0, S.shake - dt)
-        local k = S.shake * 0.35
+        S.shake = max(0, S.shake - dt * 1.4)
+        local k = S.shake * 0.14
         Gfx.cameraNode.position = Vector3(px + sin(S.t * 80) * k * 0.3, py + 0.02 + cos(S.t * 72) * k * 0.3, zCam)
     else
-        Gfx.cameraNode.position = Vector3(px + sin(S.t * 0.35) * 0.03, py + 0.02 + sin(S.t * 0.22) * 0.02, zCam)
+        Gfx.cameraNode.position = Vector3(px, py + 0.02, zCam)
     end
-    Gfx.cameraNode:LookAt(Vector3(px * 0.96, py * 0.96 - 0.06, (S.camFocusZ or 0) * 0.45 * zf))
+    Gfx.cameraNode:LookAt(Vector3(px * 0.96, py * 0.96 - 0.06, (S.camFocusZ or 0) * dMul * 0.45))
     if math.random() < dt * 0.10 then Audio.Play("drip", 0.35) end
     if S.debris then S.debris:Update(dt) end
     if S.dust then S.dust:Update(dt) end
@@ -1972,52 +2015,60 @@ function M.DebugPanTo(px, py)
     syncPanFocus(true)
 end
 
-function M.DebugSetCamMode(mode, px, py, focusZ)
+function M.OnWheel(delta)
+    if not S or Backpack.IsOpen() or (S.reveal and S.reveal:IsActive()) then return end
+    local d = tonumber(delta) or 0
+    if d == 0 then return end
+    local cur = S.zoomIdx or 1
+    local nxt = (d > 0) and min(#ZOOM_LEVELS, cur + 1) or max(1, cur - 1)
+    if nxt ~= cur then
+        setZoomIdx(nxt, false)
+    end
+end
+
+function M.DebugCycleZoom()
     if not S then return end
-    if mode == "mining" then
-        S.camMode = "mining"
-        S.camZoomFrac = 1.0
-        S.panTargetX = max(-1.05, min(1.05, px or 0))
-        S.panTargetY = max(-1.65, min(1.40, py or 0))
+    setZoomIdx(((S.zoomIdx or 1) % #ZOOM_LEVELS) + 1, false)
+end
+
+function M.DebugSetZoom(idx, px, py, focusZ)
+    if not S then return end
+    setZoomIdx(idx, true)
+    local cfg = ZOOM_LEVELS[S.zoomIdx] or ZOOM_LEVELS[1]
+    if S.zoomIdx > 1 then
+        local ps = cfg.panScale or 1.0
+        S.panTargetX = max(-1.05 * ps, min(1.05 * ps, px or 0))
+        S.panTargetY = max(-1.60 * ps, min(1.35 * ps, py or 0))
         S.panX = S.panTargetX
         S.panY = S.panTargetY
-        if focusZ ~= nil then
-            S.camTargetZ = min(2.35, max(0, focusZ))
-            S.camFocusZ = S.camTargetZ
-        elseif S.field then
-            local tz = sampleFocusZ(S.panTargetX, S.panTargetY)
-            S.camTargetZ = tz
-            S.camFocusZ = tz
-        elseif (S.savedReachZ or -9.0) > 0.55 then
-            S.camTargetZ = min(2.35, max(0, S.savedReachZ - 0.55))
-            S.camFocusZ = S.camTargetZ
-        end
-        S.lastSamplePanX = S.panTargetX
-        S.lastSamplePanY = S.panTargetY
-        S.lastCamSampleT = S.t or 0
-        if not S.hintWarn then S.hintMain = "" end
-        if zoomOutWrap then zoomOutWrap:SetVisible(true) end
-        if Gfx.cameraNode then
-            local zMining = -6.4 + (S.camFocusZ or 0) * 0.85
-            Gfx.cameraNode.position = Vector3(S.panX, S.panY + 0.02, zMining)
-            Gfx.cameraNode:LookAt(Vector3(S.panX * 0.96, S.panY * 0.96 - 0.06, (S.camFocusZ or 0) * 0.45))
-        end
-    else
-        S.camMode = "overview"
-        S.camZoomFrac = 0.0
-        S.panTargetX, S.panTargetY = 0, 0
-        S.panX, S.panY = 0, 0
-        S.camTargetZ, S.camFocusZ = 0, 0
-        S.lastSamplePanX, S.lastSamplePanY, S.lastCamSampleT = 0, 0, -9
-        local sh = Store.state and Store.state.mineShaft
-        S.hintMain = (sh and #(sh.ops or {}) > 0) and "点选坑洞或矿壁继续开凿" or "点选矿壁处放大开凿"
-        S.hintWarn = false
-        if zoomOutWrap then zoomOutWrap:SetVisible(false) end
-        if Gfx.cameraNode then
-            Gfx.cameraNode.position = Vector3(0, 0.02, -10.8)
-            Gfx.cameraNode:LookAt(Vector3(0, -0.06, 0))
-        end
     end
+    if focusZ ~= nil then
+        applyDepthWithDeadband(focusZ, true)
+        S.camFocusZ = S.camTargetZ
+    elseif S.zoomIdx > 1 and S.field then
+        local tz = sampleFocusZ(S.panTargetX, S.panTargetY)
+        applyDepthWithDeadband(tz, true)
+        S.camFocusZ = S.camTargetZ
+    end
+    if Gfx.cameraNode then
+        local zCam = (S.camZBase or cfg.z) + (S.camFocusZ or 0) * (S.camDepthMul or cfg.depthMul)
+        Gfx.cameraNode.position = Vector3(S.panX or 0, (S.panY or 0) + 0.02, zCam)
+        Gfx.cameraNode:LookAt(Vector3((S.panX or 0) * 0.96, (S.panY or 0) * 0.96 - 0.06, (S.camFocusZ or 0) * (S.camDepthMul or cfg.depthMul) * 0.45))
+    end
+end
+
+function M.DebugSetCamMode(mode, px, py, focusZ)
+    if not S then return end
+    M.DebugSetZoom((mode == "mining") and 2 or 1, px, py, focusZ)
+end
+
+function M.DebugSyncCameraPos()
+    if not S or not Gfx.cameraNode then return end
+    local cfg = ZOOM_LEVELS[S.zoomIdx or 1] or ZOOM_LEVELS[1]
+    local dMul = S.camDepthMul or cfg.depthMul
+    local zCam = (S.camZBase or cfg.z) + (S.camFocusZ or 0) * dMul
+    Gfx.cameraNode.position = Vector3(S.panX or 0, (S.panY or 0) + 0.02, zCam)
+    Gfx.cameraNode:LookAt(Vector3((S.panX or 0) * 0.96, (S.panY or 0) * 0.96 - 0.06, (S.camFocusZ or 0) * dMul * 0.45))
 end
 
 return M
