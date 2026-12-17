@@ -12,6 +12,7 @@ local Store = require("Core/Store")
 local MineData = require("Data/MineData")
 local MetalData = require("Data/MetalData")
 local MineFx = require("Stages/MineFx")
+local MinePickaxe = require("Stages/MinePickaxe")
 
 local M = {}
 
@@ -37,14 +38,14 @@ local GRID_CELL = 0.23
 local GRID_OX, GRID_OY, GRID_OZ = -2.875, -4.025, -1.40
 
 local WALL_MAT_OPTS = {
-    scale = 3.2,
-    bump = 0.42,
-    rough = 0.92,
-    wetDarken = 0.76,
+    scale = 2.8,
+    bump = 0.56,
+    rough = 0.86,
+    wetDarken = 0.80,
     sparkle = 0.0,
     hardRock = 1.0,
-    strata = 0.58,
-    crease = 0.62,
+    strata = 0.44,
+    crease = 0.92,
     crack = 1.0,
 }
 
@@ -53,45 +54,59 @@ local function ridge(x, y, s)
 end
 
 function M.SurfZ(x, y)
-    local z = -0.45 * Field.Fbm(x * 0.24, y * 0.24, 0.5, 3, 3)
-    z = z - 0.28 * ridge(x * 0.55, y * 0.55, 5)
+    local z = -0.54 * Field.Fbm(x * 0.24, y * 0.24, 0.5, 3, 3)
+    z = z - 0.34 * ridge(x * 0.55, y * 0.55, 5)
     local layer = y * 0.65 + 0.88 * Field.Fbm(x * 0.26, y * 0.26, 1.5, 2, 7)
     local f = layer - floor(layer)
-    z = z - (0.28 * (f ^ 3) - 0.12)
+    z = z - (0.30 * (f ^ 3) - 0.13)
     z = z - 0.10 * Field.Fbm(x * 1.4, y * 1.4, 2.5, 2, 9)
     local side = max(0, min(1, (abs(x) - 1.35) / 1.4)) ^ 1.5
     local top = max(0, min(1, (y - 2.35) / 1.4)) ^ 1.5
     z = z - 1.05 * side - 0.85 * top
-    return max(-0.95, min(0.90, z))
+    return max(-1.00, min(0.95, z))
 end
 
-local function makeBoxBeam(parent, sx, sy, sz, pos, rotZ, mat)
-    local n = parent:CreateChild("Beam")
+local function makeBoxBeam(parent, sx, sy, sz, pos, rotZ, mat, nodeName)
+    local n = parent:CreateChild(nodeName or "Beam")
     n.position = pos
     n.rotation = Quaternion(0, 0, rotZ)
     local cg = n:CreateComponent("CustomGeometry")
     cg.castShadows = false
     local hx, hy, hz = sx * 0.5, sy * 0.5, sz * 0.5
-    local uF, vF = max(1, floor(sx * 1.2 + 0.5)), max(1, floor(sy * 1.2 + 0.5))
-    local uS = max(1, floor(sz * 1.2 + 0.5))
+    local vertGrain = (sy > sx)
+    local uX = max(1, floor(sx * 1.2 + 0.5))
+    local vY = max(1, floor(sy * 1.2 + 0.5))
+    local uZ = max(1, floor(sz * 1.2 + 0.5))
     local faces = {
-        { Vector3(0, 0, -1), Vector3(-hx, -hy, -hz), Vector3(-hx, hy, -hz), Vector3(hx, hy, -hz), Vector3(hx, -hy, -hz), uF, vF },
-        { Vector3(0, 0, 1), Vector3(hx, -hy, hz), Vector3(hx, hy, hz), Vector3(-hx, hy, hz), Vector3(-hx, -hy, hz), uF, vF },
-        { Vector3(-1, 0, 0), Vector3(-hx, -hy, hz), Vector3(-hx, hy, hz), Vector3(-hx, hy, -hz), Vector3(-hx, -hy, -hz), uS, vF },
-        { Vector3(1, 0, 0), Vector3(hx, -hy, -hz), Vector3(hx, hy, -hz), Vector3(hx, hy, hz), Vector3(hx, -hy, hz), uS, vF },
-        { Vector3(0, 1, 0), Vector3(-hx, hy, -hz), Vector3(-hx, hy, hz), Vector3(hx, hy, hz), Vector3(hx, hy, -hz), uF, uS },
-        { Vector3(0, -1, 0), Vector3(-hx, -hy, hz), Vector3(-hx, -hy, -hz), Vector3(hx, -hy, -hz), Vector3(hx, -hy, hz), uF, uS },
+        { Vector3(0, 0, -1), Vector3(-hx, -hy, -hz), Vector3(-hx, hy, -hz), Vector3(hx, hy, -hz), Vector3(hx, -hy, -hz), uX, vY },
+        { Vector3(0, 0, 1), Vector3(hx, -hy, hz), Vector3(hx, hy, hz), Vector3(-hx, hy, hz), Vector3(-hx, -hy, hz), uX, vY },
+        { Vector3(-1, 0, 0), Vector3(-hx, -hy, hz), Vector3(-hx, hy, hz), Vector3(-hx, hy, -hz), Vector3(-hx, -hy, -hz), uZ, vY },
+        { Vector3(1, 0, 0), Vector3(hx, -hy, -hz), Vector3(hx, hy, -hz), Vector3(hx, hy, hz), Vector3(hx, -hy, hz), uZ, vY },
+        { Vector3(0, 1, 0), Vector3(-hx, hy, -hz), Vector3(-hx, hy, hz), Vector3(hx, hy, hz), Vector3(hx, hy, -hz), uX, uZ },
+        { Vector3(0, -1, 0), Vector3(-hx, -hy, hz), Vector3(-hx, -hy, -hz), Vector3(hx, -hy, -hz), Vector3(hx, -hy, hz), uX, uZ },
     }
     cg:SetNumGeometries(1)
     cg:BeginGeometry(0, TRIANGLE_LIST)
-    for _, f in ipairs(faces) do
+    for fi, f in ipairs(faces) do
         local nrm, a, b, c, d, uu, vv = f[1], f[2], f[3], f[4], f[5], f[6], f[7]
-        cg:DefineVertex(a); cg:DefineNormal(nrm); cg:DefineTexCoord(Vector2(0, vv))
-        cg:DefineVertex(b); cg:DefineNormal(nrm); cg:DefineTexCoord(Vector2(0, 0))
-        cg:DefineVertex(c); cg:DefineNormal(nrm); cg:DefineTexCoord(Vector2(uu, 0))
-        cg:DefineVertex(a); cg:DefineNormal(nrm); cg:DefineTexCoord(Vector2(0, vv))
-        cg:DefineVertex(c); cg:DefineNormal(nrm); cg:DefineTexCoord(Vector2(uu, 0))
-        cg:DefineVertex(d); cg:DefineNormal(nrm); cg:DefineTexCoord(Vector2(uu, vv))
+        local t0, t1, t2, t3
+        if vertGrain and fi <= 4 then
+            t0 = Vector2(0, 0)
+            t1 = Vector2(vv, 0)
+            t2 = Vector2(vv, uu)
+            t3 = Vector2(0, uu)
+        else
+            t0 = Vector2(0, vv)
+            t1 = Vector2(0, 0)
+            t2 = Vector2(uu, 0)
+            t3 = Vector2(uu, vv)
+        end
+        cg:DefineVertex(a); cg:DefineNormal(nrm); cg:DefineTexCoord(t0)
+        cg:DefineVertex(b); cg:DefineNormal(nrm); cg:DefineTexCoord(t1)
+        cg:DefineVertex(c); cg:DefineNormal(nrm); cg:DefineTexCoord(t2)
+        cg:DefineVertex(a); cg:DefineNormal(nrm); cg:DefineTexCoord(t0)
+        cg:DefineVertex(c); cg:DefineNormal(nrm); cg:DefineTexCoord(t2)
+        cg:DefineVertex(d); cg:DefineNormal(nrm); cg:DefineTexCoord(t3)
     end
     cg:Commit()
     cg:SetMaterial(mat)
@@ -108,51 +123,54 @@ function M.GetRig()
     rigRoot.position = Vector3(0, 0, 0)
 
     local headNode = rigRoot:CreateChild("Headlamp")
-    headNode.position = Vector3(1.8, 2.6, -8.5)
-    headNode:LookAt(Vector3(0, 0.3, -0.5))
+    headNode.position = Vector3(2.4, 3.0, -5.8)
+    headNode:LookAt(Vector3(-0.2, -0.2, 0.2))
     local headLight = headNode:CreateComponent("Light")
     headLight.lightType = LIGHT_SPOT
     headLight.color = Color(1.0, 0.95, 0.88)
-    headLight.brightness = 6.2
-    headLight.range = 28
-    headLight.fov = 64
+    headLight.brightness = 9.5
+    headLight.range = 32
+    headLight.fov = 76
     headLight.castShadows = false
 
-    local woodMat = Gfx.MatTex(Tex.Wood("#3a2617"), 0.86, 0.0)
-    makeBoxBeam(rigRoot, 0.42, 7.6, 0.44, Vector3(-1.85, -0.1, -1.65), -2.2, woodMat)
-    makeBoxBeam(rigRoot, 0.42, 7.6, 0.44, Vector3(1.85, -0.1, -1.65), 2.2, woodMat)
-    makeBoxBeam(rigRoot, 4.35, 0.46, 0.52, Vector3(0, 3.15, -1.65), -1.2, woodMat)
+    local woodMat = Gfx.MatTex(Tex.Wood("#7a5436"), 0.76, 0.0)
+    makeBoxBeam(rigRoot, 0.44, 7.6, 0.48, Vector3(-1.82, -0.08, -1.65), -1.2, woodMat)
+    makeBoxBeam(rigRoot, 0.44, 7.6, 0.48, Vector3(1.82, -0.08, -1.65), 1.2, woodMat)
+    makeBoxBeam(rigRoot, 5.2, 0.44, 0.56, Vector3(0, 2.74, -1.65), -0.5, woodMat)
+    makeBoxBeam(rigRoot, 0.26, 1.12, 0.28, Vector3(-1.38, 2.24, -1.65), -45, woodMat)
+    makeBoxBeam(rigRoot, 0.26, 1.12, 0.28, Vector3(1.38, 2.24, -1.65), 45, woodMat)
+
+    local darkRockMat = Gfx.MatPBR({ 0.055, 0.065, 0.085 }, 0.96, 0.0)
+    makeBoxBeam(rigRoot, 1.25, 9.4, 0.85, Vector3(-2.60, 0, -1.78), 0, darkRockMat, "CaveFlank")
+    makeBoxBeam(rigRoot, 1.25, 9.4, 0.85, Vector3(2.60, 0, -1.78), 0, darkRockMat, "CaveFlank")
+    makeBoxBeam(rigRoot, 2.50, 2.00, 0.90, Vector3(-1.68, 3.76, -1.72), 12, darkRockMat, "CaveRoof")
+    makeBoxBeam(rigRoot, 2.90, 2.00, 0.90, Vector3(0.0, 3.82, -1.70), -3, darkRockMat, "CaveRoof")
+    makeBoxBeam(rigRoot, 2.50, 2.00, 0.90, Vector3(1.68, 3.76, -1.72), -12, darkRockMat, "CaveRoof")
+
+    local floorMat = Gfx.MatPBR({ 0.14, 0.13, 0.13 }, 0.96, 0.0)
+    makeBoxBeam(rigRoot, 5.4, 0.72, 2.6, Vector3(0, -3.55, -1.05), 0, floorMat, "CaveFloor")
+    local rubbleMat = Gfx.MatPBR({ 0.20, 0.23, 0.27 }, 0.92, 0.0)
+    local rubbles = {
+        { -1.44, -3.16, -1.32, 0.30, 0.14, 0.24, -14 },
+        { -1.04, -3.13, -1.04, 0.34, 0.16, 0.26, 18 },
+        { -0.58, -3.17, -1.36, 0.26, 0.12, 0.22, -8 },
+        { -0.14, -3.14, -1.16, 0.22, 0.11, 0.20, 24 },
+        {  0.34, -3.16, -1.28, 0.28, 0.13, 0.22, -19 },
+        {  0.76, -3.12, -1.08, 0.36, 0.16, 0.28, 12 },
+        {  1.18, -3.15, -1.32, 0.30, 0.15, 0.24, -22 },
+        {  1.46, -3.11, -1.18, 0.26, 0.14, 0.22, 9 },
+    }
+    for _, rb in ipairs(rubbles) do
+        makeBoxBeam(rigRoot, rb[4], rb[5], rb[6], Vector3(rb[1], rb[2], rb[3]), rb[7], rubbleMat, "CaveRubble")
+    end
 
     local ln = rigRoot:CreateChild("Lantern")
-    ln.position = Vector3(-1.24, 1.95, -1.95)
+    ln.position = Vector3(-1.32, 1.80, -1.92)
     local ll = ln:CreateComponent("Light")
     ll.lightType = LIGHT_POINT
-    ll.color = Color(1.0, 0.72, 0.38)
-    ll.brightness = 2.2
-    ll.range = 7.0
-    local bulb = ln:CreateChild("Bulb")
-    bulb.scale = Vector3(0.11, 0.18, 0.11)
-    local bm = bulb:CreateComponent("StaticModel")
-    local cylMdl = cache:GetResource("Model", "Models/Cylinder.mdl")
-    if cylMdl then bm.model = cylMdl end
-    local bulbMat = Gfx.MatUnlit({ 1.0, 0.56, 0.14 })
-    bulbMat:SetShaderParameter("MatEmissiveColor", Variant(Color(2.4, 1.15, 0.24)))
-    bm:SetMaterial(bulbMat)
-    local brassMat = Gfx.MatMetal({ 0.48, 0.36, 0.22 }, 0.32)
-    for _, dy in ipairs({ -0.10, 0.10 }) do
-        local cap = ln:CreateChild("LanternCap")
-        cap.position = Vector3(0, dy, 0)
-        cap.scale = Vector3(0.16, 0.035, 0.16)
-        local cm = cap:CreateComponent("StaticModel")
-        if cylMdl then cm.model = cylMdl end
-        cm:SetMaterial(brassMat)
-    end
-    local hook = ln:CreateChild("LanternHook")
-    hook.position = Vector3(0, 0.58, 0)
-    hook.scale = Vector3(0.025, 0.96, 0.025)
-    local hm = hook:CreateComponent("StaticModel")
-    if cylMdl then hm.model = cylMdl end
-    hm:SetMaterial(brassMat)
+    ll.color = Color(1.0, 0.74, 0.36)
+    ll.brightness = 5.2
+    ll.range = 10.5
 
     local debris = Fx.Debris.new(rigRoot, { max = 44, size = 0.075, floorY = -3.1, color = { 0.46, 0.48, 0.50 } })
     local dust = Fx.Puffs.new(rigRoot, { max = 80, size = 0.65, color = { 0.58, 0.60, 0.62 }, opacity = 0.32, drag = 1.4, gravity = -0.04 })
@@ -160,6 +178,7 @@ function M.GetRig()
     local gemSparks = Fx.Puffs.new(rigRoot, { max = 48, size = 0.20, color = { 1.0, 1.0, 1.0 }, additive = true, opacity = 0.98, drag = 2.1, gravity = 2.6 })
     local motes = Fx.Puffs.new(rigRoot, { max = 28, size = 0.08, color = { 0.74, 0.72, 0.68 }, additive = false, opacity = 0.14, drag = 0.2, gravity = -0.01 })
     local lightFx = MineFx.NewLightFx(rigRoot)
+    local pickaxe = MinePickaxe.Create(rigRoot)
 
     rigRoot:SetDeepEnabled(false)
 
@@ -168,12 +187,15 @@ function M.GetRig()
         headNode = headNode,
         headLight = headLight,
         lantern = ll,
+        lanternHookPos = Vector3(-1.32, 2.38, -1.72),
+        spotCornerPos = Vector3(1.48, 2.34, -1.65),
         debris = debris,
         dust = dust,
         sparks = sparks,
         gemSparks = gemSparks,
         motes = motes,
         lightFx = lightFx,
+        pickaxe = pickaxe,
     }
     function rig.Reset()
         if rig.debris then rig.debris:Reset() end
@@ -182,6 +204,7 @@ function M.GetRig()
         if rig.gemSparks then rig.gemSparks:Reset() end
         if rig.motes then rig.motes:Reset() end
         if rig.lightFx then rig.lightFx:Reset() end
+        if rig.pickaxe then rig.pickaxe:Reset() end
     end
 
     rigCache = rig
@@ -224,7 +247,10 @@ local function stepWarmup()
     if warmupStep >= 4 then return end
     warmupStep = warmupStep + 1
     if warmupStep == 1 then
-        Tex.Wood("#3a2617")
+        Tex.Wood("#7a5436")
+        Tex.Wood("#6e4326")
+        Tex.Leather("#8a6134")
+        Tex.Leather("#3d2b20")
         Tex.Dot()
     elseif warmupStep == 2 then
         Tex.StarFlare()
@@ -270,14 +296,23 @@ local function samplePolyline(pts, t)
     return a.x + (b.x - a.x) * u, a.y + (b.y - a.y) * u, a.z + (b.z - a.z) * u
 end
 
+local function makeRng(seed)
+    local s = floor(tonumber(seed) or 12345) % 2147483647
+    if s <= 0 then s = 12345 end
+    return function()
+        s = (s * 48271) % 2147483647
+        return (s - 1) / 2147483646
+    end
+end
+
 local function buildVeins(seed)
     local flip = (seed % 2 == 0) and 1 or -1
     local function jit(tag)
         return Field.VNoise(tag * 1.37, seed * 0.17, 0.5, seed) * 0.18
     end
     local function pt(x, y, depthAdd, useAbsZ)
-        x = clampVal(x, -1.42, 1.42)
-        y = clampVal(y, -2.15, 1.95)
+        x = clampVal(x, -1.92, 1.92)
+        y = clampVal(y, -2.85, 2.55)
         local sz = M.SurfZ(x, y)
         local z = useAbsZ and min(3.15, depthAdd) or min(3.15, sz + depthAdd)
         return { x = x, y = y, z = z }
@@ -287,26 +322,26 @@ local function buildVeins(seed)
         id = 1,
         kind = "quartz",
         matId = 1,
-        radius = 0.33,
+        radius = 0.36,
         pts = {
-            pt(-1.30 * flip, 1.40, 0.02),
-            pt(-0.42 * flip + jit(1) * 0.5, 0.60 + jit(2) * 0.5, 0.04),
-            pt(0.28 * flip + jit(3) * 0.5, -0.25 + jit(4) * 0.5, 0.10),
-            pt(0.78 * flip + jit(5), -1.05 + jit(6), 1.25),
-            pt(1.12 * flip, -1.78, 2.40),
+            pt(-1.82 * flip, 2.15, 0.02),
+            pt(-0.85 * flip + jit(1) * 0.45, 1.15 + jit(2) * 0.45, 0.05),
+            pt(0.05 * flip + jit(3) * 0.40, 0.12 + jit(4) * 0.40, 0.14),
+            pt(0.92 * flip + jit(5) * 0.45, -1.10 + jit(6) * 0.45, 0.06),
+            pt(1.82 * flip, -2.35, 0.04),
         },
     }
     local v2 = {
         id = 2,
         kind = "jade",
         matId = 4,
-        radius = 0.28,
+        radius = 0.31,
         pts = {
-            pt(1.32 * flip, 0.68, 0.02),
-            pt(0.48 * flip + jit(7) * 0.5, 0.08 + jit(8) * 0.5, 0.05),
-            pt(-0.24 * flip + jit(9) * 0.5, -0.68 + jit(10) * 0.5, 0.16),
-            pt(-0.82 * flip + jit(11), -1.38 + jit(12), 1.65),
-            pt(-1.12 * flip, -1.98, 2.65),
+            pt(1.82 * flip, 0.95, 0.03),
+            pt(0.88 * flip + jit(7) * 0.45, 0.22 + jit(8) * 0.45, 0.05),
+            pt(-0.10 * flip + jit(9) * 0.40, -0.78 + jit(10) * 0.40, 0.16),
+            pt(-0.98 * flip + jit(11) * 0.45, -1.62 + jit(12) * 0.45, 0.06),
+            pt(-1.82 * flip, -2.42, 0.04),
         },
     }
     local v3Kind = (seed % 3 == 0) and "quartz" or "jade"
@@ -318,13 +353,25 @@ local function buildVeins(seed)
         radius = 0.25,
         pts = {
             { x = v3Branch.x, y = v3Branch.y, z = v3Branch.z },
-            pt(-0.08 * flip + jit(13), -0.05 + jit(14), 1.20),
+            pt(-0.08 * flip + jit(13), -0.05 + jit(14), 1.15),
             pt(0.08 * flip + jit(15), 0.52 + jit(16), 1.92),
-            pt(0.05 * flip, 0.95, 2.50),
+            pt(0.12 * flip, 0.95, 2.45),
+        },
+    }
+    local v4Branch = v1.pts[3]
+    local v4 = {
+        id = 4,
+        kind = "quartz",
+        matId = 1,
+        radius = 0.24,
+        pts = {
+            { x = v4Branch.x, y = v4Branch.y, z = v4Branch.z },
+            pt(0.10 * flip + jit(17), -0.45 + jit(18), 1.25),
+            pt(-0.15 * flip, -1.42, 2.50),
         },
     }
 
-    local veins = { v1, v2, v3 }
+    local veins = { v1, v2, v3, v4 }
     local flatSegs = {}
     for _, v in ipairs(veins) do
         local selvR = v.radius + 0.16
@@ -357,13 +404,16 @@ local function buildVeins(seed)
     return veins, flatSegs, outcrops
 end
 
-local function createJob(floorNum, rareBonus, _)
+local function createJob(floorNum, rareBonus, _, forcedSeed, seamIdx, baseDepthM)
     local h = ensureHolder()
     if not h then return nil end
 
     local dId = "local_pit"
     local st = MineData.GetStratum(floorNum, dId)
-    local seed = (baseSeed + floorNum * 313) % 1000
+    local seed = forcedSeed and floor(forcedSeed) or (((baseSeed + floorNum * 313) % 89999) + 1000)
+    local seam = floor(tonumber(seamIdx) or max(0, floorNum - 1))
+    local baseM = tonumber(baseDepthM) or (seam * MineData.SHAFT_SLAB_M)
+    local rng = makeRng(seed)
     local floorRoot = h:CreateChild("Floor" .. tostring(floorNum))
     floorRoot:SetDeepEnabled(false)
 
@@ -378,9 +428,9 @@ local function createJob(floorNum, rareBonus, _)
             local ay0 = useFull and -2.05 or yMin
             local ay1 = useFull and 2.05 or yMax
             local usePad = useFull and 0.10 or (pad or 0.30)
-            local x = ax0 + math.random() * (ax1 - ax0)
-            local y = ay0 + math.random() * (ay1 - ay0)
-            local depth = depthMin + math.random() * (depthMax - depthMin)
+            local x = ax0 + rng() * (ax1 - ax0)
+            local y = ay0 + rng() * (ay1 - ay0)
+            local depth = depthMin + rng() * (depthMax - depthMin)
             local pos = Vector3(x, y, min(3.22, M.SurfZ(x, y) + r + depth))
             local ok = true
             for _, q in ipairs(placed) do
@@ -409,19 +459,19 @@ local function createJob(floorNum, rareBonus, _)
         local jz = jitterZ or 0.16
         local uPad = pad or 0.24
         for attempt = 1, 36 do
-            local t = tMin + math.random() * (tMax - tMin)
+            local t = tMin + rng() * (tMax - tMin)
             local vx, vy, vz = samplePolyline(vein.pts, t)
             local shrink = (attempt > 20) and 0.10 or jxy
-            local x = clampVal(vx + (math.random() * 2 - 1) * shrink, -1.28, 1.28)
-            local y = clampVal(vy + (math.random() * 2 - 1) * shrink, -2.02, 1.92)
+            local x = clampVal(vx + (rng() * 2 - 1) * shrink, -1.28, 1.28)
+            local y = clampVal(vy + (rng() * 2 - 1) * shrink, -2.02, 1.92)
             local sz = M.SurfZ(x, y)
             local z
             if depthMin then
                 local lo = sz + r + depthMin
                 local hi = sz + r + (depthMax or (depthMin + 0.35))
-                z = clampVal(vz + (math.random() * 2 - 1) * jz, lo, min(3.22, hi))
+                z = clampVal(vz + (rng() * 2 - 1) * jz, lo, min(3.22, hi))
             else
-                z = clampVal(vz + (math.random() * 2 - 1) * jz, sz + r + 0.02, 3.22)
+                z = clampVal(vz + (rng() * 2 - 1) * jz, sz + r + 0.02, 3.22)
             end
             local pos = Vector3(x, y, z)
             local ok = true
@@ -457,6 +507,7 @@ local function createJob(floorNum, rareBonus, _)
         if pocketId then nr = nr * 0.68 end
         local meta = MineData.ClassifyRough(rough)
         local nd = {
+            idx = #nodules + 1,
             pos = pos,
             r = nr,
             rough = rough,
@@ -475,17 +526,19 @@ local function createJob(floorNum, rareBonus, _)
     local function addSpecial(kind, rad, pos, extra)
         if not pos then return nil end
         local built
-        local seedVal = (baseSeed + #specials * 59 + 173)
+        local seedVal = (seed + #specials * 59 + 173)
         if kind == "gold" then
             built = MineFx.BuildGoldNugget(floorRoot, pos, seedVal)
             if built and built.node and extra and extra.oreItem then
-                local sc = (extra.oreItem.shapeId == "s2x2") and 1.26 or 0.88
+                local wG = extra.oreItem.weightG or 1000
+                local sc = (wG < 1000) and (0.66 + min(1.0, wG / 360) * 0.22) or ((extra.oreItem.shapeId == "s2x2") and 1.26 or 0.88)
                 built.node.scale = Vector3(sc, sc, sc)
             end
         elseif kind == "silver" then
             built = MineFx.BuildSilverOre(floorRoot, pos, seedVal)
             if built and built.node and extra and extra.oreItem then
-                local sc = (extra.oreItem.shapeId == "s2x2") and 1.26 or 0.88
+                local wG = extra.oreItem.weightG or 1000
+                local sc = (wG < 1000) and (0.66 + min(1.0, wG / 360) * 0.22) or ((extra.oreItem.shapeId == "s2x2") and 1.26 or 0.88)
                 built.node.scale = Vector3(sc, sc, sc)
             end
         elseif kind == "artifact" then
@@ -498,6 +551,7 @@ local function createJob(floorNum, rareBonus, _)
         if built.node then built.node:SetDeepEnabled(false) end
         if built.seep then built.seep:SetEnabled(false) end
         local sp = {
+            idx = #specials + 1,
             kind = kind,
             pos = pos,
             r = rad,
@@ -521,17 +575,17 @@ local function createJob(floorNum, rareBonus, _)
         return sp
     end
 
-    -- 先刻 2 个真·空心 3D 晶洞腔体（#1 浅中层保底可读，#2 深层），再布内部珍料
+    -- 1 个深藏空心 3D 晶洞腔体（2件：1枚高阶原石 + 1件天然奇物），搭配3枚独立矿瘤 + 10簇克重碎金银矿（密度降至约 1/3）
     local pockets = {}
     do
-        local p1x, p1y = samplePolyline(veins[1].pts, 0.54)
+        local p1x, p1y = samplePolyline(veins[1].pts, 0.56)
         p1x = clampVal(p1x, -0.82, 0.82)
         p1y = clampVal(p1y, -1.05, 0.75)
         local p1sz = M.SurfZ(p1x, p1y)
         local pk1 = {
             id = 1,
-            pos = Vector3(p1x, p1y, p1sz + 0.58 + 0.56),
-            rx = 0.64, ry = 0.58, rz = 0.58, r = 0.60,
+            pos = Vector3(p1x, p1y, p1sz + 0.62 + 0.68),
+            rx = 0.62, ry = 0.56, rz = 0.56, r = 0.58,
             veinKind = "quartz",
             glowRgb = { 0.42, 0.90, 0.68 },
             breached = false,
@@ -541,89 +595,63 @@ local function createJob(floorNum, rareBonus, _)
         placed[#placed + 1] = { pos = pk1.pos, r = pk1.r + 0.18 }
         pockets[1] = pk1
 
-        local p2x, p2y, p2z = samplePolyline(veins[2].pts, 0.72)
-        p2x = clampVal(p2x, -0.92, 0.92)
-        p2y = clampVal(p2y, -1.35, 1.15)
-        local p2sz = M.SurfZ(p2x, p2y)
-        local pk2 = {
-            id = 2,
-            pos = Vector3(p2x, p2y, min(2.82, max(p2sz + 0.60 + 1.35, p2z))),
-            rx = 0.66, ry = 0.60, rz = 0.60, r = 0.62,
-            veinKind = "jade",
-            glowRgb = { 0.52, 0.88, 0.96 },
-            breached = false,
-            echoed = false,
-            items = {},
-        }
-        placed[#placed + 1] = { pos = pk2.pos, r = pk2.r + 0.18 }
-        pockets[2] = pk2
-
         local offList = {
-            Vector3(-0.22, -0.12, 0.04),
-            Vector3(0.20, -0.04, -0.02),
-            Vector3(-0.02, 0.18, 0.08),
+            Vector3(-0.18, -0.06, 0.02),
+            Vector3(0.20, 0.06, 0.04),
         }
-        for _, pk in ipairs(pockets) do
-            local dTier = (pk.id == 1) and 2 or 3
-            local minT = (pk.id == 1) and 1 or 2
-            local k1 = (pk.id == 1) and "jade" or "gem"
-            local k2 = (pk.id == 1) and "gem" or "jade"
-            local nd1 = addNoduleObj(pk.pos + offList[1], ((baseSeed * 41 + pk.id * 911 + 17) % 99991) + 1, dTier, minT, k1, false, pk.id)
-            local nd2 = addNoduleObj(pk.pos + offList[2], ((baseSeed * 47 + pk.id * 1307 + 53) % 99991) + 1, dTier, minT, k2, false, pk.id)
-            local sp3 = addSpecial("artifact", 0.24, pk.pos + offList[3], {
-                findDef = MineData.RollExtraFind(dTier),
-                inPocket = true,
-                pocketId = pk.id,
-            })
-            if nd1 then pk.items[#pk.items + 1] = nd1 end
-            if nd2 then pk.items[#pk.items + 1] = nd2 end
-            if sp3 then pk.items[#pk.items + 1] = sp3 end
-            if nd1 and nd1.meta and nd1.meta.glowRgb then
-                pk.glowRgb = nd1.meta.glowRgb
-            end
+        local k1 = (seed % 2 == 0) and "jade" or "gem"
+        local nd1 = addNoduleObj(pk1.pos + offList[1], ((seed * 41 + 911 + 17) % 99991) + 1, 2, 2, k1, false, pk1.id)
+        local sp2 = addSpecial("artifact", 0.24, pk1.pos + offList[2], {
+            findDef = MineData.RollExtraFind(2, rng),
+            inPocket = true,
+            pocketId = pk1.id,
+        })
+        if nd1 then pk1.items[#pk1.items + 1] = nd1 end
+        if sp2 then pk1.items[#pk1.items + 1] = sp2 end
+        if nd1 and nd1.meta and nd1.meta.glowRgb then
+            pk1.glowRgb = nd1.meta.glowRgb
         end
     end
 
-    -- 7 枚独立矿瘤严格沿对应 3D 矿脉伴生（亮白石英脉产宝石系，青玉脉产玉石系）
+    -- 3 枚独立矿瘤沿矿脉伴生（浅、中、深各1处，连同晶洞共约1/3原密度）
     local nodSpecs = {
-        { vein = veins[1], t0 = 0.18, t1 = 0.28, dMin = 0.42, dMax = 0.58, tier = 1, minT = 0, kind = "gem",  peek = false },
-        { vein = veins[2], t0 = 0.18, t1 = 0.36, dMin = 0.44, dMax = 0.78, tier = 1, minT = 0, kind = "jade", peek = false },
-        { vein = veins[1], t0 = 0.34, t1 = 0.44, dMin = 0.50, dMax = 0.92, tier = 1, minT = 0, kind = "gem",  peek = false },
-        { vein = veins[2], t0 = 0.40, t1 = 0.58, dMin = 0.85, dMax = 1.65, tier = 2, minT = 0, kind = "jade", peek = false },
-        { vein = veins[3], t0 = 0.22, t1 = 0.52, dMin = 1.00, dMax = 1.95, tier = 2, minT = 1, kind = veins[3].kind, peek = false },
-        { vein = veins[1], t0 = 0.74, t1 = 0.96, dMin = 1.80, dMax = 2.85, tier = 3, minT = 1, kind = "gem",  peek = false },
-        { vein = veins[3], t0 = 0.68, t1 = 0.96, dMin = 2.00, dMax = 2.95, tier = 3, minT = 2, kind = "jade", peek = false },
+        { vein = veins[1], t0 = 0.20, t1 = 0.38, dMin = 0.48, dMax = 0.85, tier = 1, minT = 0, kind = "gem",  peek = false },
+        { vein = veins[2], t0 = 0.26, t1 = 0.52, dMin = 0.65, dMax = 1.45, tier = 2, minT = 0, kind = "jade", peek = false },
+        { vein = veins[3], t0 = 0.38, t1 = 0.86, dMin = 1.35, dMax = 2.60, tier = 3, minT = 1, kind = veins[3].kind, peek = false },
     }
     for i, ns in ipairs(nodSpecs) do
-        local r = 0.35 + math.random() * 0.10
+        local r = 0.35 + rng() * 0.10
         local pos = tryPlaceOnVein(ns.vein, ns.t0, ns.t1, r, 0.18, 0.16, 0.26, ns.dMin, ns.dMax, true)
         if pos then
-            local rs = ((baseSeed * 31 + i * 7919 + ns.tier * 1301) % 99991) + 1
+            local rs = ((seed * 31 + i * 7919 + ns.tier * 1301) % 99991) + 1
             addNoduleObj(pos, rs, ns.tier, ns.minT, ns.kind, ns.peek, nil)
         end
     end
 
-    -- 3 簇自然金矿与 2 簇自然银矿严格绑定于亮白石英主脉沿线（无灯油瓶/爆裂晶）
-    local goldZones = {
-        { tier = 1, t0 = 0.12, t1 = 0.32, dMin = 0.44, dMax = 0.88 },
-        { tier = 2, t0 = 0.64, t1 = 0.80, dMin = 1.15, dMax = 1.95 },
-        { tier = 3, t0 = 0.82, t1 = 0.96, dMin = 2.05, dMax = 2.95 },
+    -- 10 簇小克重碎金/碎银矿（120g ~ 360g），矿囊同格累计至 1kg 才开下一格
+    local smallOreSpots = {
+        { ot = "gold",   vein = veins[1], tier = 1, t0 = 0.10, t1 = 0.26, dMin = 0.44, dMax = 0.72 },
+        { ot = "silver", vein = veins[2], tier = 1, t0 = 0.12, t1 = 0.30, dMin = 0.46, dMax = 0.76 },
+        { ot = "gold",   vein = veins[1], tier = 1, t0 = 0.28, t1 = 0.44, dMin = 0.48, dMax = 0.95 },
+        { ot = "silver", vein = veins[1], tier = 1, t0 = 0.38, t1 = 0.56, dMin = 0.60, dMax = 1.15 },
+        { ot = "gold",   vein = veins[2], tier = 2, t0 = 0.42, t1 = 0.64, dMin = 0.78, dMax = 1.48 },
+        { ot = "silver", vein = veins[3], tier = 2, t0 = 0.20, t1 = 0.48, dMin = 0.95, dMax = 1.65 },
+        { ot = "gold",   vein = veins[1], tier = 2, t0 = 0.62, t1 = 0.80, dMin = 1.25, dMax = 1.98 },
+        { ot = "silver", vein = veins[2], tier = 2, t0 = 0.64, t1 = 0.86, dMin = 1.45, dMax = 2.25 },
+        { ot = "gold",   vein = veins[3], tier = 3, t0 = 0.64, t1 = 0.94, dMin = 1.85, dMax = 2.65 },
+        { ot = "silver", vein = veins[1], tier = 3, t0 = 0.78, t1 = 0.96, dMin = 1.95, dMax = 2.75 },
     }
-    for gi, gz in ipairs(goldZones) do
-        local gItem = MetalData.MakeOreChunk(baseSeed * 19 + gi * 353, "gold", gz.tier)
-        local rad = (gItem.shapeId == "s2x2") and 0.36 or 0.28
-        local pos = tryPlaceOnVein(veins[1], gz.t0, gz.t1, rad, 0.18, 0.18, 0.22, gz.dMin, gz.dMax, true)
-        addSpecial("gold", rad, pos, { oreItem = gItem })
-    end
-    local silverZones = {
-        { tier = 1, t0 = 0.24, t1 = 0.42, dMin = 0.48, dMax = 1.10 },
-        { tier = (baseSeed % 2 == 0) and 3 or 2, t0 = 0.68, t1 = 0.88, dMin = 1.65, dMax = 2.75 },
-    }
-    for si, sz in ipairs(silverZones) do
-        local sItem = MetalData.MakeOreChunk(baseSeed * 23 + si * 491, "silver", sz.tier)
-        local rad = (sItem.shapeId == "s2x2") and 0.36 or 0.28
-        local pos = tryPlaceOnVein(veins[1], sz.t0, sz.t1, rad, 0.18, 0.18, 0.22, sz.dMin, sz.dMax, true)
-        addSpecial("silver", rad, pos, { oreItem = sItem })
+    for oi, ospec in ipairs(smallOreSpots) do
+        local weightG = floor((120 + rng() * 240) / 10 + 0.5) * 10
+        local oItem = MetalData.MakeOreChunk(seed * 29 + oi * 389, ospec.ot, ospec.tier, { shapeId = "s1x1", weightG = weightG })
+        local rad = 0.21 + min(1.0, weightG / 360) * 0.04
+        local pos = tryPlaceOnVein(ospec.vein, ospec.t0, ospec.t1, rad, 0.26, 0.18, 0.12, ospec.dMin, ospec.dMax, false)
+        if not pos then
+            pos = tryPlace(-1.24, 1.24, -1.90, 1.85, rad, ospec.dMin, ospec.dMax, 0.10, true)
+        end
+        if pos then
+            addSpecial(ospec.ot, rad, pos, { oreItem = oItem })
+        end
     end
 
     floorRoot:SetDeepEnabled(false)
@@ -719,7 +747,7 @@ local function createJob(floorNum, rareBonus, _)
             if d2 < fn.r15sq then
                 local dist = sqrt(d2)
                 local cd = (dist - fn.r10) * 3.0
-                if z >= sz + 0.32 and cd < d then d = cd end
+                if z >= sz + 0.42 and cd < d then d = cd end
             end
         end
         for n = 1, specN do
@@ -729,7 +757,7 @@ local function createJob(floorNum, rareBonus, _)
             if d2 < fs.r14sq then
                 local dist = sqrt(d2)
                 local cd = (dist - fs.r10) * 3.0
-                if z >= sz + 0.32 and cd < d then d = cd end
+                if z >= sz + 0.42 and cd < d then d = cd end
             end
         end
 
@@ -754,6 +782,8 @@ local function createJob(floorNum, rareBonus, _)
 
     return {
         floorNum = floorNum,
+        seam = seam,
+        baseDepthM = baseM,
         seed = seed,
         stratum = st,
         floorRoot = floorRoot,
@@ -784,12 +814,13 @@ local function stepJob(job, sliceBudget, chunkBudget)
         return false
     elseif job.phase == "attach" then
         local wallMat = RockMat.Create(WALL_MAT_OPTS)
-        job.field.flatBlend = 0.56
+        job.field.flatBlend = 0.62
         job.field:EnableDamage()
         local surfZGrid = job.surfZGrid
-        local s1 = MineData.DEPTH_STRATA[1]
-        local s2 = MineData.DEPTH_STRATA[2]
-        local s3 = MineData.DEPTH_STRATA[3]
+        local zIdx = clampVal(floor(tonumber(MineData.ShaftZone(job.baseDepthM or 0).stratum) or 1), 1, 5)
+        local s1 = MineData.DEPTH_STRATA[zIdx] or MineData.DEPTH_STRATA[1]
+        local s2 = MineData.DEPTH_STRATA[min(5, zIdx + 1)] or s1
+        local s3 = MineData.DEPTH_STRATA[min(5, zIdx + 2)] or s2
         local invCell = 1.0 / GRID_CELL
         local flatSegs = job.flatSegs or {}
         local segN = #flatSegs
@@ -870,7 +901,7 @@ local function stepJob(job, sliceBudget, chunkBudget)
             return r * k * dark, g * k * dark, b * k * dark
         end, function(x, y, z)
             return Field.VNoise(x * 0.9, y * 0.9, z * 0.9, 11) > 0.38 and 0.45 or 0.0
-        end, 0.54, function(x, y, z, mid)
+        end, 0.40, function(x, y, z, mid)
             if x == lastVx and y == lastVy and z == lastVz then
                 return lastAv
             end
@@ -907,6 +938,14 @@ local function queueFloor(floorNum)
     queue[#queue + 1] = floorNum
 end
 
+function M.Invalidate()
+    for _, job in pairs(floorCache) do
+        destroyJob(job)
+    end
+    floorCache = {}
+    queue = {}
+end
+
 function M.EnsureAhead(_)
     if not floorCache[1] then
         queueFloor(1)
@@ -918,12 +957,8 @@ function M.SetDistrict(_)
 end
 
 function M.ResetForNextTrip()
-    for _, job in pairs(floorCache) do
-        destroyJob(job)
-    end
-    floorCache = {}
-    queue = {}
-    baseSeed = ((os.time() * 97 + math.random(1, 999)) % 99999)
+    M.Invalidate()
+    baseSeed = ((os.time() * 97 + math.random(1, 999)) % 89999) + 1000
     M.EnsureAhead(1)
 end
 
@@ -969,8 +1004,12 @@ function M.Tick(_)
     if not f then return end
     local job = floorCache[f]
     if not job then
-        local rb = Config.MineRareBonus(Store.state)
-        job = createJob(f, rb, activeDistrict)
+        local shaft = Store.state and Store.state.mineShaft
+        local sSeed = (shaft and (tonumber(shaft.seed) or 0) > 0) and floor(shaft.seed) or nil
+        local sSeam = (shaft and tonumber(shaft.seam)) or 0
+        local sBaseM = (shaft and tonumber(shaft.baseM)) or (sSeam * MineData.SHAFT_SLAB_M)
+        local rb = Config.MineRareBonus(Store.state) + MineData.ShaftZone((shaft and shaft.totalM) or 0).rareBonus
+        job = createJob(f, rb, activeDistrict, sSeed, sSeam, sBaseM)
         if not job then return end
         floorCache[f] = job
         return
@@ -980,17 +1019,27 @@ function M.Tick(_)
     end
 end
 
-function M.TakeFloor(floorNum, targetParent, rareBonus, _)
-    local job = floorCache[floorNum]
+function M.TakeFloor(floorNum, targetParent, rareBonus, _, opts)
+    opts = opts or {}
+    local reqSeed = opts.seed and floor(opts.seed) or nil
+    local reqSeam = opts.seam and floor(opts.seam) or nil
+    local reqBaseM = opts.baseDepthM and tonumber(opts.baseDepthM) or nil
+    local cacheKey = floorCache[1] and 1 or floorNum
+    local job = floorCache[cacheKey]
+    if job and ((reqSeed and job.seed ~= reqSeed) or (reqSeam and job.seam ~= reqSeam)) then
+        destroyJob(job)
+        job = nil
+    end
+    floorCache[cacheKey] = nil
     floorCache[floorNum] = nil
-    baseSeed = ((baseSeed + 7919 + math.random(1, 999)) % 99999)
+    baseSeed = ((baseSeed + 7919 + math.random(1, 999)) % 89999) + 1000
     for i = #queue, 1, -1 do
-        if queue[i] == floorNum then
+        if queue[i] == floorNum or queue[i] == cacheKey then
             table.remove(queue, i)
         end
     end
     if not job then
-        job = createJob(floorNum, rareBonus or 0, activeDistrict)
+        job = createJob(floorNum, rareBonus or 0, activeDistrict, reqSeed, reqSeam, reqBaseM)
     end
     while job and job.phase ~= "ready" do
         stepJob(job, 26, 9999)

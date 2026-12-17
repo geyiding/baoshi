@@ -119,14 +119,75 @@ local function freshState()
         molds = { band_mold = true },
         showcasePieceId = nil,
         minerGuideDay = 0,
+        mineShaft = nil,
         accessories = {},
         curios = {},
         sellers = {},
         sellersDay = 0,
         lab = { tools = { loupe = 1, uv = 0, spec = 0 }, sentToday = 0, sentDay = 0, caughtToday = 0, caughtDay = 0, liabilities = {} },
-        stats = { mined = 0, cut = 0, jadeCut = 0, carved = 0, paved = 0, forged = 0, sold = 0, unique = 0, deepestFloor = 1, geodes = 0, fakesCaught = 0, fakesSold = 0 },
+        stats = { mined = 0, cut = 0, jadeCut = 0, carved = 0, paved = 0, forged = 0, sold = 0, unique = 0, deepestFloor = 1, deepestM = 0, geodes = 0, fakesCaught = 0, fakesSold = 0 },
     }
     return st
+end
+
+local function round1(v)
+    return math.floor((tonumber(v) or 0) * 10 + 0.5) / 10
+end
+
+local function sanitizeIntSet(arr, maxLen)
+    local out, seen = {}, {}
+    if type(arr) ~= "table" then return out end
+    local cap = maxLen or 64
+    for _, v in ipairs(arr) do
+        local n = math.floor(tonumber(v) or 0)
+        if n > 0 and not seen[n] then
+            seen[n] = true
+            out[#out + 1] = n
+            if #out >= cap then break end
+        end
+    end
+    return out
+end
+
+local function sanitizeMineShaft(raw, dayNow)
+    if type(raw) ~= "table" then return nil end
+    local seed = math.max(0, math.floor(tonumber(raw.seed) or 0))
+    if seed <= 0 then return nil end
+    local seam = math.max(0, math.floor(tonumber(raw.seam) or 0))
+    local baseM = round1(math.max(seam * 10.0, tonumber(raw.baseM) or (seam * 10.0)))
+    local slabM = round1(math.max(0, math.min(10.0, tonumber(raw.slabM) or 0)))
+    local totalM = round1(math.max(baseM + slabM, tonumber(raw.totalM) or 0))
+    local dayRef = math.max(1, math.floor(tonumber(raw.dayRef) or (dayNow or 1)))
+    local dayStartM = round1(math.max(0, math.min(totalM, tonumber(raw.dayStartM) or totalM)))
+    local ops = {}
+    if type(raw.ops) == "table" then
+        for _, op in ipairs(raw.ops) do
+            if type(op) == "table" and #op >= 4 then
+                local cleanOp = {}
+                for j = 1, math.min(10, #op) do
+                    cleanOp[j] = math.floor(tonumber(op[j]) or 0)
+                end
+                ops[#ops + 1] = cleanOp
+                if #ops >= 480 then break end
+            end
+        end
+    end
+    return {
+        seam = seam,
+        seed = seed,
+        baseM = baseM,
+        slabM = slabM,
+        totalM = totalM,
+        dayRef = dayRef,
+        dayStartM = dayStartM,
+        milestoneIdx = math.max(0, math.floor(tonumber(raw.milestoneIdx) or 0)),
+        totalStrikes = math.max(0, math.floor(tonumber(raw.totalStrikes) or 0)),
+        canAdvance = raw.canAdvance == true,
+        ops = ops,
+        takenNods = sanitizeIntSet(raw.takenNods, 32),
+        takenSpecs = sanitizeIntSet(raw.takenSpecs, 64),
+        breached = sanitizeIntSet(raw.breached, 16),
+    }
 end
 
 local function reappraiseSavedPiece(p, st)
@@ -297,8 +358,9 @@ local function sanitizeRawOre(r, idx)
     local ot = (r.oreType == "silver") and "silver" or "gold"
     local dt = math.max(1, math.min(3, math.floor(tonumber(r.depthTier) or 2)))
     local v = MetalData.OreVeinInfo({ oreType = ot, veinId = r.veinId, depthTier = dt })
-    local shapeId = (r.shapeId == "s2x2" or (tonumber(r.mass) or 1) >= 3) and "s2x2" or "s1x1"
-    local mass = (shapeId == "s2x2") and 3 or 1
+    local weightG = math.max(10, math.min(5000, math.floor(tonumber(r.weightG) or ((r.shapeId == "s2x2" or (tonumber(r.mass) or 1) >= 3) and 3000 or 1000) + 0.5)))
+    local shapeId = (weightG > 1000 and r.shapeId == "s2x2") and "s2x2" or "s1x1"
+    local mass = math.floor(weightG / 10 + 0.5) / 100
     local purity = math.max(0.12, math.min(0.99, tonumber(r.purity) or v.pMean or 0.50))
     return {
         id = type(r.id) == "string" and r.id ~= "" and r.id or string.format("ore_%d_%d", math.floor(tonumber(r.seed) or idx or 1), idx or 1),
@@ -311,6 +373,7 @@ local function sanitizeRawOre(r, idx)
         veinName = type(r.veinName) == "string" and r.veinName ~= "" and r.veinName or v.name,
         clue = type(r.clue) == "string" and r.clue ~= "" and r.clue or (v.clues and v.clues[2]) or "成色难辨",
         purity = math.floor(purity * 100 + 0.5) / 100,
+        weightG = weightG,
         mass = mass,
     }
 end
@@ -550,6 +613,11 @@ local function normalizeState(d)
             if st.stats[k] == nil then st.stats[k] = v end
         end
         st.stats.deepestFloor = math.max(1, math.floor(st.stats.deepestFloor or 1))
+        st.stats.deepestM = round1(math.max(0, tonumber(st.stats.deepestM) or 0))
+    end
+    st.mineShaft = sanitizeMineShaft(d.mineShaft, st.day)
+    if st.mineShaft and st.mineShaft.totalM > (st.stats.deepestM or 0) then
+        st.stats.deepestM = st.mineShaft.totalM
     end
     local pv = math.floor(tonumber(d.priceVer) or 1)
     if pv < PRICE_VER then
@@ -721,6 +789,7 @@ local function packCloudData()
         molds = st.molds,
         showcasePieceId = st.showcasePieceId,
         minerGuideDay = st.minerGuideDay,
+        mineShaft = st.mineShaft,
         accessories = st.accessories,
         curios = st.curios,
         sellers = st.sellers,
@@ -894,6 +963,7 @@ function M.FetchCloud(cb)
                             molds = cProg and cProg.molds,
                             showcasePieceId = cProg and cProg.showcasePieceId,
                             minerGuideDay = cProg and cProg.minerGuideDay,
+                            mineShaft = cProg and cProg.mineShaft,
                             accessories = cProg and cProg.accessories,
                             curios = cProg and cProg.curios,
                             sellers = cProg and cProg.sellers,
@@ -1018,6 +1088,41 @@ function M.Reset()
         M.SaveCloud("reset")
     end
     notifyStatus()
+end
+
+function M.EnsureMineShaft()
+    M.state = M.state or freshState()
+    local curDay = math.max(1, math.floor(tonumber(M.state.day) or 1))
+    local sh = sanitizeMineShaft(M.state.mineShaft, curDay)
+    if not sh then
+        local seed = ((os.time() * 97 + math.random(1, 999)) % 89999) + 1000
+        sh = {
+            seam = 0,
+            seed = seed,
+            baseM = 0,
+            slabM = 0,
+            totalM = 0,
+            dayRef = curDay,
+            dayStartM = 0,
+            milestoneIdx = 0,
+            totalStrikes = 0,
+            canAdvance = false,
+            ops = {},
+            takenNods = {},
+            takenSpecs = {},
+            breached = {},
+        }
+        M.state.mineShaft = sh
+        M.MarkDirty()
+    elseif sh.dayRef ~= curDay then
+        sh.dayRef = curDay
+        sh.dayStartM = sh.totalM
+        M.state.mineShaft = sh
+        M.MarkDirty()
+    else
+        M.state.mineShaft = sh
+    end
+    return sh
 end
 
 function M.WarehouseCap()
@@ -1182,7 +1287,7 @@ end
 
 function M.DepositHaulToWarehouse()
     local haul = M.state.haul
-    if type(haul) ~= "table" or #haul == 0 then return 0, 0, 0 end
+    if type(haul) ~= "table" or #haul == 0 then return 0, 0, 0, 0 end
     M.state.warehouse = M.state.warehouse or {}
     M.state.rawOres = M.state.rawOres or {}
     local cap = M.WarehouseCap()
@@ -1204,17 +1309,52 @@ function M.DepositHaulToWarehouse()
     end
     local movedStones = 0
     local movedOres = 0
+    local movedCurios = 0
     local overflow = {}
     for _, item in ipairs(flat) do
-        if type(item) == "table" and item.kind == "ore" then
-            if #M.state.rawOres < M.RAW_ORE_CAP then
-                local clean = sanitizeRawOre(item, #M.state.rawOres + 1)
-                if clean then
-                    table.insert(M.state.rawOres, 1, clean)
+        if type(item) == "table" and item.kind == "curio" and item.curioId then
+            M.AddCurio(item.curioId, 1)
+            movedCurios = movedCurios + 1
+        elseif type(item) == "table" and item.kind == "ore" then
+            local clean = sanitizeRawOre(item, #M.state.rawOres + 1)
+            if clean then
+                local remG = clean.weightG or 1000
+                local mergedAny = false
+                if remG <= 1000 and clean.shapeId == "s1x1" then
+                    for _, ex in ipairs(M.state.rawOres) do
+                        if remG <= 0 then break end
+                        local exG = MetalData.OreWeightG(ex)
+                        if ex.oreType == clean.oreType and ex.shapeId == "s1x1" and exG < 1000 then
+                            local addG = math.min(remG, 1000 - exG)
+                            local newG = exG + addG
+                            local exP = tonumber(ex.purity) or 0.50
+                            local cP = tonumber(clean.purity) or 0.50
+                            ex.purity = math.floor(((exP * exG + cP * addG) / newG) * 100 + 0.5) / 100
+                            ex.depthTier = math.max(tonumber(ex.depthTier) or 1, clean.depthTier or 1)
+                            ex.weightG = newG
+                            ex.mass = math.floor(newG / 10 + 0.5) / 100
+                            remG = remG - addG
+                            mergedAny = true
+                        end
+                    end
+                end
+                if remG > 0 then
+                    if #M.state.rawOres < M.RAW_ORE_CAP then
+                        clean.weightG = remG
+                        clean.mass = math.floor(remG / 10 + 0.5) / 100
+                        table.insert(M.state.rawOres, 1, clean)
+                        movedOres = movedOres + 1
+                    else
+                        local remItem = sanitizeRawOre(clean, #overflow + 1)
+                        if remItem then
+                            remItem.weightG = remG
+                            remItem.mass = math.floor(remG / 10 + 0.5) / 100
+                            overflow[#overflow + 1] = remItem
+                        end
+                    end
+                elseif mergedAny then
                     movedOres = movedOres + 1
                 end
-            else
-                overflow[#overflow + 1] = item
             end
         elseif #M.state.warehouse < cap then
             table.insert(M.state.warehouse, 1, item)
@@ -1224,8 +1364,8 @@ function M.DepositHaulToWarehouse()
         end
     end
     M.state.haul = overflow
-    if movedStones > 0 or movedOres > 0 then M.MarkDirty() end
-    return movedStones, #overflow, movedOres
+    if movedStones > 0 or movedOres > 0 or movedCurios > 0 then M.MarkDirty() end
+    return movedStones, #overflow, movedOres, movedCurios
 end
 
 M.JADE_SLAB_CAP = 30

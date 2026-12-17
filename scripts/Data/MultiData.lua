@@ -30,13 +30,13 @@ M.STYLES = {
     choker = { key = "choker", name = "星轨颈链", short = "颈链", n = 24, stoneMM = 2.7, pitchMM = 3.8, metalMul = 2.4, ingots = 2, grams = 20, setFee = 2600, ovalZ = 1.18, craftBonus = 1.18 },
 }
 
--- 矿洞额外挖掘高定辅料增益与适配款式
+-- 坊市高定辅料增益、定价与适配款式
 M.ACCESSORY_ORDER = { "gold_spacer", "baroque_pearl", "meteor_clasp", "filigree_crown" }
 M.ACCESSORY_BONUS = {
-    gold_spacer    = { id = "gold_spacer",    name = "鎏金隔珠",   short = "鎏金珠", prefix = "鎏金",   mul = 1.15, styles = { beads = true, tennis = true } },
-    baroque_pearl  = { id = "baroque_pearl",  name = "南洋异形珠", short = "南洋珠", prefix = "南洋珠", mul = 1.22, styles = { beads = true, choker = true } },
-    meteor_clasp   = { id = "meteor_clasp",   name = "天铁星纹扣", short = "星纹扣", prefix = "星纹",   mul = 1.20, styles = { tennis = true, choker = true } },
-    filigree_crown = { id = "filigree_crown", name = "掐丝金花托", short = "金花托", prefix = "掐丝",   mul = 1.18, styles = { ring = true, pendant = true, earrings = true, brooch = true } },
+    gold_spacer    = { id = "gold_spacer",    name = "鎏金隔珠",   short = "鎏金珠", prefix = "鎏金",   mul = 1.15, price = 3200, note = "手串/手链售价+15%",   icon = "Textures/Metal/acc_gold_spacer.png",    styles = { beads = true, tennis = true } },
+    baroque_pearl  = { id = "baroque_pearl",  name = "南洋异形珠", short = "南洋珠", prefix = "南洋珠", mul = 1.22, price = 4800, note = "手串/颈链售价+22%",   icon = "Textures/Metal/acc_baroque_pearl.png",  styles = { beads = true, choker = true } },
+    meteor_clasp   = { id = "meteor_clasp",   name = "天铁星纹扣", short = "星纹扣", prefix = "星纹",   mul = 1.20, price = 4500, note = "手链/颈链售价+20%",   icon = "Textures/Cabinet/gem_brooch.png",       styles = { tennis = true, choker = true } },
+    filigree_crown = { id = "filigree_crown", name = "掐丝金花托", short = "金花托", prefix = "掐丝",   mul = 1.18, price = 3800, note = "单石光环售价+18%",   icon = "Textures/Cabinet/pendant_frame.png",    styles = { ring = true, pendant = true, earrings = true, brooch = true } },
 }
 
 function M.StyleDef(styleKey)

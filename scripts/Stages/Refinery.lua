@@ -97,11 +97,8 @@ local function refreshUI()
     local sel = selectedOre()
     if sel then
         Pack.InitRoughShape(sel)
-        local cells = Pack.CellCount(sel.shapeId)
-        local kindWord = (sel.oreType == "silver") and "银" or "金"
-        local sizeWord = (sel.shapeId == "s2x2") and ("厚" .. kindWord) or ("碎" .. kindWord)
         if detailLbl then
-            detailLbl:SetText(string.format("%s · %s · %d格", Pack.DisplayLabel(sel), sizeWord, floor(cells)))
+            detailLbl:SetText(string.format("%s · %s", Pack.DisplayLabel(sel), MetalData.FormatWeight(MetalData.OreWeightG(sel))))
         end
         if clueLbl then
             clueLbl:SetText(Pack.ClueLine(sel))

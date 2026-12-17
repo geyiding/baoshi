@@ -1,4 +1,4 @@
--- 地下矿洞网格矿囊（方案二翡翠玉润镶金风 · 单线共享格 · 零黑屏切3D · 拖放整理）
+-- 地下矿洞极简网格矿囊（Excel 单线共享格 · 无标题计数 · 宣纸详情带 · 1kg 碎矿叠放 · 零旋转按钮）
 local UI = require("urhox-libs/UI")
 local Theme = require("Gui/Theme")
 local Draw = require("Gui/Draw")
@@ -15,14 +15,16 @@ local C = Theme.C
 local floor, max, min, sqrt = math.floor, math.max, math.min, math.sqrt
 
 local overlay = nil
-local titleLbl, capLbl, detailLbl, clueLbl
-local rotBtn, dropBtn, actBtn, cancelBtn
+local dropBtn, actBtn, cancelBtn
 
 local state = {
     open = false,
-    mode = "cabinet", -- "mine" | "overflow" | "choose" | "cabinet"
+    mode = "cabinet", -- "mine" | "overflow" | "choose" | "cabinet" | "prep"
     pending = nil,
     selTarget = nil,
+    detailText = "矿囊空空",
+    clueText = "",
+    clueColor = { 96, 84, 68, 255 },
     drag = nil,
     bgDown = nil,
     gridRect = nil,
@@ -74,19 +76,6 @@ local function refreshSelectionUI()
     local haul = Store.state.haul or {}
     local cols, rows = gridDims()
     Pack.EnsurePacked(haul, cols, rows)
-    local used = Pack.UsedCells(haul)
-    local total = cols * rows
-
-    if state.mode == "overflow" and state.pending then
-        Pack.InitRoughShape(state.pending)
-        titleLbl:SetText("矿囊将满")
-        capLbl:SetText(string.format("%d/%d", floor(used), floor(total)))
-        capLbl:SetStyle({ fontColor = C.gold })
-    else
-        titleLbl:SetText("矿囊")
-        capLbl:SetText(string.format("%d/%d", floor(used), floor(total)))
-        capLbl:SetStyle({ fontColor = C.jade })
-    end
 
     local sel = state.selTarget == "pending" and state.pending or state.selTarget
     if state.mode == "overflow" and state.pending and not sel then
@@ -100,55 +89,65 @@ local function refreshSelectionUI()
     if sel then
         Pack.InitRoughShape(sel)
         local cnt = Pack.CellCount(sel.shapeId)
-        local stk = Pack.ItemCount(sel)
         local tag = (sel == state.pending) and "新料 · " or ""
-        local stkTxt = stk > 1 and (" ×" .. floor(stk)) or ""
-        detailLbl:SetText(string.format("%s%s · %d格%s", tag, Pack.DisplayLabel(sel), floor(cnt), stkTxt))
-        if clueLbl then
-            clueLbl:SetText(Pack.ClueLine(sel))
-            clueLbl:SetStyle({ fontColor = (sel.kind == "ore") and C.gold or C.text2 })
+        if sel.kind == "ore" then
+            state.detailText = string.format("%s%s · %s", tag, Pack.DisplayLabel(sel), Pack.FormatWeight(Pack.OreWeightG(sel)))
+        elseif sel.kind == "curio" then
+            state.detailText = tag .. Pack.DisplayLabel(sel)
+        else
+            local stk = Pack.ItemCount(sel)
+            local stkTxt = stk > 1 and (" ×" .. floor(stk)) or ""
+            state.detailText = string.format("%s%s · %d格%s", tag, Pack.DisplayLabel(sel), floor(cnt), stkTxt)
         end
+        state.clueText = Pack.ClueLine(sel)
+        state.clueColor = { 96, 84, 68, 255 }
     else
-        detailLbl:SetText("矿囊空空")
-        if clueLbl then clueLbl:SetText("") end
+        state.detailText = "矿囊空空"
+        state.clueText = "敲击矿脉凿开周围岩石拾取"
+        state.clueColor = { 122, 110, 92, 255 }
     end
 
     local hasGridSel = (state.selTarget ~= nil and state.selTarget ~= "pending")
     local hasPending = (state.mode == "overflow" and state.pending ~= nil)
-    rotBtn:SetDisabled(sel == nil)
     dropBtn:SetDisabled(not hasGridSel)
 
     if state.mode == "overflow" then
         actBtn:SetVisible(true)
         actBtn:SetText("装入")
-        local canFit = hasPending and (Pack.FindSpot(haul, cols, rows, state.pending, state.pending.rot or 0) ~= nil)
+        local canFit = hasPending and (Pack.FindSpot(haul, cols, rows, state.pending, 0) ~= nil)
         actBtn:SetDisabled(not canFit)
         cancelBtn:SetText("放弃")
+        cancelBtn:SetActive(false, "ink", false)
     elseif state.mode == "mine" or state.mode == "prep" then
         actBtn:SetDisabled(true)
         actBtn:SetVisible(false)
         cancelBtn:SetText(state.mode == "prep" and "收起" or "继续")
+        cancelBtn:SetActive(true, "jade", false)
     elseif state.mode == "choose" then
         actBtn:SetVisible(true)
+        local actDisabled = (not hasGridSel) or (state.selTarget and state.selTarget.kind == "curio")
         actBtn:SetText((hasGridSel and state.selTarget.kind == "ore") and "去提纯" or "开石")
-        actBtn:SetDisabled(not hasGridSel)
+        actBtn:SetDisabled(actDisabled)
         cancelBtn:SetText("回展柜")
+        cancelBtn:SetActive(false, "ink", false)
     else
         actBtn:SetVisible(true)
+        local actDisabled = (not hasGridSel) or (state.selTarget and state.selTarget.kind == "curio")
         actBtn:SetText((hasGridSel and state.selTarget.kind == "ore") and "去提纯" or "开石")
-        actBtn:SetDisabled(not hasGridSel)
+        actBtn:SetDisabled(actDisabled)
         cancelBtn:SetText("收起")
+        cancelBtn:SetActive(false, "ink", false)
     end
 end
 
-local function tryFinishOverflow(item, gx, gy, rot)
+local function tryFinishOverflow(item, gx, gy)
     local haul = Store.state.haul or {}
     Store.state.haul = haul
     local cols, rows = gridDims()
-    if Pack.CanPlace(haul, cols, rows, item, gx, gy, rot) then
+    if Pack.CanPlace(haul, cols, rows, item, gx, gy, 0) then
         item.gx = gx
         item.gy = gy
-        item.rot = rot
+        item.rot = 0
         haul[#haul + 1] = item
         Store.MarkDirty()
         Audio.Play("pop", 0.9)
@@ -159,46 +158,6 @@ local function tryFinishOverflow(item, gx, gy, rot)
         return true
     end
     return false
-end
-
-local function tryRotateSelected()
-    ---@type any
-    local sel = state.selTarget == "pending" and state.pending or state.selTarget
-    if not sel then return end
-    Pack.InitRoughShape(sel)
-    local curRot = floor(tonumber(sel.rot) or 0) % 4
-    local nextRot = (curRot + 1) % 4
-    if sel == state.pending then
-        sel.rot = nextRot
-        Audio.Play("click", 0.6)
-        refreshSelectionUI()
-        return
-    end
-
-    local haul = Store.state.haul or {}
-    local cols, rows = gridDims()
-    local offsets = {
-        { 0, 0 }, { -1, 0 }, { 1, 0 }, { 0, -1 }, { 0, 1 },
-        { -1, -1 }, { 1, -1 }, { -1, 1 }, { 1, 1 }, { -2, 0 }, { 0, -2 },
-    }
-    for step = 0, 2 do
-        local tryRot = (nextRot + step) % 4
-        if tryRot ~= curRot then
-            for _, off in ipairs(offsets) do
-                local nx = (sel.gx or 0) + off[1]
-                local ny = (sel.gy or 0) + off[2]
-                if Pack.CanPlace(haul, cols, rows, sel, nx, ny, tryRot, sel) then
-                    sel.gx, sel.gy, sel.rot = nx, ny, tryRot
-                    Store.MarkDirty()
-                    Audio.Play("click", 0.65)
-                    refreshSelectionUI()
-                    notifyChanged()
-                    return
-                end
-            end
-        end
-    end
-    Kit.ShowToast("周围空间不够旋转", true)
 end
 
 local function dropSelected()
@@ -233,16 +192,16 @@ local function doPrimaryAction()
     if state.mode == "overflow" then
         local pend = state.pending
         if not pend then return end
-        local gx, gy, rot = Pack.FindSpot(haul, cols, rows, pend, pend.rot or 0)
+        local gx, gy = Pack.FindSpot(haul, cols, rows, pend, 0)
         if gx ~= nil then
-            tryFinishOverflow(pend, gx, gy, rot)
+            tryFinishOverflow(pend, gx, gy)
         else
             Kit.ShowToast("先丢弃或腾出空位", true)
         end
         return
     end
     local sel = state.selTarget
-    if not sel or sel == "pending" then return end
+    if not sel or sel == "pending" or sel.kind == "curio" then return end
     for idx, it in ipairs(haul) do
         if it == sel then
             local target = it
@@ -271,9 +230,9 @@ local function strokeSeg(vg, x1, y1, x2, y2, col, width)
     nvgStroke(vg)
 end
 
--- 绘制占格底色与原石图标（拆分为底色层 + 图标层，保证单线网格不切穿原石轮廓且跨格无缝）
-local function drawItemFill(vg, x0, y0, cs, item, gx, gy, rot, isSelected)
-    local cells = Pack.RotateCells(item.shapeId, rot or 0)
+-- 绘制占格底色层与主图（Excel 单线共享分隔，不穿线、零格内多余字）
+local function drawItemFill(vg, x0, y0, cs, item, gx, gy, isSelected)
+    local cells = Pack.RotateCells(item.shapeId, 0)
     local has = {}
     for _, c in ipairs(cells) do
         local cx, cy = c[1], c[2]
@@ -283,7 +242,7 @@ local function drawItemFill(vg, x0, y0, cs, item, gx, gy, rot, isSelected)
     local function occupied(cx, cy)
         return has[cx] and has[cx][cy] == true
     end
-    local fillCol = isSelected and nvgRGBA(42, 48, 36, 255) or nvgRGBA(24, 34, 30, 255)
+    local fillCol = isSelected and nvgRGBA(46, 56, 42, 255) or nvgRGBA(22, 34, 31, 255)
     for _, c in ipairs(cells) do
         local cx, cy = c[1], c[2]
         local rx = x0 + (gx + cx) * cs
@@ -297,25 +256,35 @@ local function drawItemFill(vg, x0, y0, cs, item, gx, gy, rot, isSelected)
     end
 end
 
-local function drawItemSprite(vg, x0, y0, cs, item, gx, gy, rot)
-    local _, bw, bh = Pack.RotateCells(item.shapeId, rot or 0)
+local function drawItemSprite(vg, x0, y0, cs, item, gx, gy)
+    local _, bw, bh = Pack.RotateCells(item.shapeId, 0)
     local bx = x0 + (gx + bw * 0.5) * cs
     local by = y0 + (gy + bh * 0.5) * cs
-    local drawn = Draw.ImageBox(vg, item.sprite, bx, by, bw * cs - 8, bh * cs - 8, rot or 0, 1.0, nil, 1.04)
+    local drawn = Draw.ImageBox(vg, item.sprite, bx, by, bw * cs - 8, bh * cs - 8, 0, 1.0, nil, 1.04)
     if not drawn then
         Draw.RoundRect(vg, bx - cs * 0.28, by - cs * 0.28, cs * 0.56, cs * 0.56, 6, Theme.Nvg(C.gold, 200))
     end
-    local stk = Pack.ItemCount(item)
-    if stk > 1 then
-        local rx = x0 + (gx + bw) * cs - 22
+    if item.kind == "ore" then
+        local wTxt = Pack.FormatWeight(Pack.OreWeightG(item))
+        local bw0 = max(24, min(cs - 6, floor(Draw.MeasureWidth(vg, wTxt, 9.5, "sans", "normal") + 8)))
+        local rx = x0 + (gx + bw) * cs - bw0 - 3
         local ry = y0 + (gy + bh) * cs - 16
-        Draw.RoundRect(vg, rx, ry, 20, 14, 4, nvgRGBA(16, 22, 20, 232), nvgRGBA(223, 193, 134, 210), 0.9)
-        Draw.Text(vg, rx + 10, ry + 7, "×" .. tostring(stk), 9.5, C.gold, "c", "m", "sans", "bold")
+        Draw.RoundRect(vg, rx, ry, bw0, 13, 3, nvgRGBA(12, 18, 16, 224))
+        local tCol = (item.oreType == "silver") and { 216, 232, 248, 255 } or C.gold
+        Draw.Text(vg, rx + bw0 * 0.5, ry + 6.5, wTxt, 9.5, tCol, "c", "m", "sans", "normal")
+    else
+        local stk = Pack.ItemCount(item)
+        if stk > 1 then
+            local rx = x0 + (gx + bw) * cs - 22
+            local ry = y0 + (gy + bh) * cs - 16
+            Draw.RoundRect(vg, rx, ry, 20, 13, 3, nvgRGBA(12, 18, 16, 224))
+            Draw.Text(vg, rx + 10, ry + 6.5, "×" .. tostring(stk), 9.5, C.gold, "c", "m", "sans", "normal")
+        end
     end
 end
 
-local function drawSelectedOutline(vg, x0, y0, cs, item, gx, gy, rot)
-    local cells = Pack.RotateCells(item.shapeId, rot or 0)
+local function drawSelectedOutline(vg, x0, y0, cs, item, gx, gy)
+    local cells = Pack.RotateCells(item.shapeId, 0)
     local has = {}
     for _, c in ipairs(cells) do
         local cx, cy = c[1], c[2]
@@ -337,12 +306,12 @@ local function drawSelectedOutline(vg, x0, y0, cs, item, gx, gy, rot)
             if not occupied(cx + 1, cy) then strokeSeg(vg, px + sz, py, px + sz, py + sz, col, strokeW) end
         end
     end
-    trace(nvgRGBA(223, 193, 134, 48), 4.2)
-    trace(nvgRGBA(223, 193, 134, 245), 1.6)
+    trace(nvgRGBA(223, 193, 134, 48), 4.0)
+    trace(nvgRGBA(223, 193, 134, 245), 1.8)
 end
 
 local function makeActionBtn(text, variant, onClick, flexGrow, width)
-    local kv = (variant == "gold") and "gold" or "secondary"
+    local kv = (variant == "gold" or variant == "jade") and variant or "secondary"
     return Kit.Btn {
         text = text,
         variant = kv,
@@ -351,7 +320,7 @@ local function makeActionBtn(text, variant, onClick, flexGrow, width)
         flexBasis = flexGrow and 0 or nil,
         height = 36,
         paddingHorizontal = 4,
-        fontSize = 12,
+        fontSize = 12.5,
         onClick = onClick,
     }
 end
@@ -359,105 +328,38 @@ end
 function M.EnsureBuilt()
     if overlay then return overlay end
 
-    titleLbl = UI.Label {
-        text = "矿囊",
-        fontSize = 15,
-        fontFamily = Theme.Family("矿囊", "serif"),
-        fontWeight = "bold",
-        fontColor = C.gold,
-        whiteSpace = "nowrap",
-    }
-    capLbl = UI.Label {
-        text = "0/16",
-        fontSize = 13.5,
-        fontFamily = Theme.Family("0/16", "sans"),
-        fontWeight = "bold",
-        fontColor = C.jade,
-        whiteSpace = "nowrap",
-    }
     local closeBtn = Kit.Btn {
         text = "×",
         variant = "secondary",
         width = 32,
-        height = 30,
+        height = 32,
         fontSize = 15,
-        paddingHorizontal = 2,
+        paddingHorizontal = 0,
         onClick = handleDismiss,
     }
 
-    local headerBar = Kit.SkinPanel {
-        skin = "card",
-        width = "100%",
-        height = 42,
-        flexShrink = 0,
-        flexDirection = "row",
-        justifyContent = "space-between",
-        alignItems = "center",
-        paddingHorizontal = 12,
-        children = {
-            UI.Panel {
-                flexDirection = "row",
-                alignItems = "center",
-                gap = 8,
-                children = { titleLbl, capLbl },
-            },
-            closeBtn,
-        },
-    }
-
-    detailLbl = UI.Label {
-        text = "矿囊空空",
-        fontSize = 12.5,
-        height = 21,
-        fontFamily = Theme.Family("矿囊空空", "serif"),
-        fontWeight = "bold",
-        fontColor = C.paper,
-        whiteSpace = "nowrap",
-    }
-    clueLbl = UI.Label {
-        text = "",
-        fontSize = 11,
-        height = 19,
-        fontColor = C.text2,
-        whiteSpace = "nowrap",
-    }
-
-    rotBtn = makeActionBtn("旋转", "secondary", tryRotateSelected, 1)
     dropBtn = makeActionBtn("丢弃", "secondary", dropSelected, 1)
-    actBtn = makeActionBtn("装入", "gold", doPrimaryAction, 1.05)
-    cancelBtn = makeActionBtn("放弃", "secondary", handleDismiss, nil, 54)
+    actBtn = makeActionBtn("装入", "gold", doPrimaryAction, 1)
+    cancelBtn = makeActionBtn("继续", "jade", handleDismiss, 1)
 
+    local pad = 12
+    local dockH = 104
     local dockControls = UI.Panel {
         position = "absolute",
-        left = 104,
-        right = 10,
-        bottom = 6,
-        height = 84,
-        justifyContent = "space-between",
+        left = pad + 88,
+        right = pad + 12,
+        bottom = pad + 10,
+        height = 36,
+        flexDirection = "row",
+        alignItems = "center",
+        gap = 8,
         pointerEvents = "box-none",
-        children = {
-            UI.Panel {
-                width = "100%",
-                height = 41,
-                overflow = "hidden",
-                justifyContent = "center",
-                gap = 1,
-                children = { detailLbl, clueLbl },
-            },
-            UI.Panel {
-                width = "100%",
-                height = 36,
-                flexDirection = "row",
-                alignItems = "center",
-                gap = 5,
-                children = { rotBtn, dropBtn, actBtn, cancelBtn },
-            },
-        },
+        children = { dropBtn, actBtn, cancelBtn },
     }
 
     local mainBody = UI.Panel {
         width = "100%",
-        height = 442,
+        height = 468,
         flexShrink = 0,
         position = "relative",
         pointerEvents = "auto",
@@ -468,29 +370,32 @@ function M.EnsureBuilt()
                     local cols, rows = gridDims()
                     Pack.EnsurePacked(haul, cols, rows)
 
-                    local dockH = 100
-                    local gapY = 10
-                    local gridBoxH = h - dockH - gapY
-                    local dockY = gridBoxH + gapY
+                    local dockY = h - pad - dockH
+                    local gridAreaW = w - pad * 2
+                    local gridAreaH = dockY - pad - 10
 
-                    -- 1. 主体大网格区（方案二翡翠镶金面板 + 严格单线共享网格）
-                    Draw.NineSlice(vg, "Textures/UI/panel_jade_modal.png", 0, 0, w, gridBoxH, { dstX = 20, dstY = 20, srcX = 46, srcY = 46 }, 0.99)
-                    local cs = min(floor((w - 28) / cols), floor((gridBoxH - 28) / rows))
-                    cs = max(36, min(78, cs))
+                    -- 1. 外层极简翡翠镶金匣体
+                    Draw.NineSlice(vg, "Textures/UI/panel_jade_modal.png", 0, 0, w, h, { dstX = 16, dstY = 16, srcX = 46, srcY = 46 }, 0.99)
+                    local cs = min(floor(gridAreaW / cols), floor(gridAreaH / rows))
+                    cs = max(38, min(86, cs))
                     local gw = cs * cols
                     local gh = cs * rows
                     local x0 = floor((w - gw) * 0.5)
-                    local y0 = floor((gridBoxH - gh) * 0.5)
+                    local y0 = floor(pad + (gridAreaH - gh) * 0.5)
                     state.gridRect = { x0 = x0, y0 = y0, cs = cs, cols = cols, rows = rows }
 
                     local isDragging = (state.drag ~= nil and state.drag.moved == true)
-                    -- 统一深玉墨底面 + 建立占格归属表
-                    Draw.RoundRect(vg, x0, y0, gw, gh, 4, nvgRGBA(13, 19, 17, 238))
+                    -- Excel 极简纯平底面（无独立小格边距/圆角）
+                    nvgBeginPath(vg)
+                    nvgRect(vg, x0, y0, gw, gh)
+                    nvgFillColor(vg, nvgRGBA(16, 26, 24, 246))
+                    nvgFill(vg)
+
                     local owner = {}
                     for gx = 0, cols - 1 do owner[gx] = {} end
                     for _, it in ipairs(haul) do
                         if it.gx ~= nil and it.gy ~= nil and not (isDragging and state.drag.item == it) then
-                            local cells = Pack.RotateCells(it.shapeId, it.rot or 0)
+                            local cells = Pack.RotateCells(it.shapeId, 0)
                             for _, c in ipairs(cells) do
                                 local px, py = it.gx + c[1], it.gy + c[2]
                                 if px >= 0 and px < cols and py >= 0 and py < rows then
@@ -503,12 +408,12 @@ function M.EnsureBuilt()
                     -- 2. 占格底色层
                     for _, it in ipairs(haul) do
                         if it.gx ~= nil and it.gy ~= nil and not (isDragging and state.drag.item == it) then
-                            drawItemFill(vg, x0, y0, cs, it, it.gx, it.gy, it.rot or 0, it == state.selTarget)
+                            drawItemFill(vg, x0, y0, cs, it, it.gx, it.gy, it == state.selTarget)
                         end
                     end
 
-                    -- 3. 严格单线共享分隔线：仅在相邻两格不属同一块原石时绘制 1 条 1px 金线
-                    local lineCol = nvgRGBA(223, 193, 134, 70)
+                    -- 3. Excel 严格单线共享分隔：两格中间严格仅 1 条 1px 细金线，大块内部不穿线
+                    local lineCol = nvgRGBA(223, 193, 134, 68)
                     for gx = 1, cols - 1 do
                         local lx = x0 + gx * cs + 0.5
                         for gy = 0, rows - 1 do
@@ -527,38 +432,34 @@ function M.EnsureBuilt()
                             end
                         end
                     end
-                    -- 网格单外框
-                    Draw.RoundRect(vg, x0, y0, gw, gh, 4, nil, nvgRGBA(223, 193, 134, 155), 1.2)
 
-                    -- 4. 原石图标层（浮于单线分隔之上，避免空位线切穿 sL3 等异形轮廓）
+                    -- 网格单细外框（仅四条直线）
+                    local borderCol = nvgRGBA(223, 193, 134, 130)
+                    strokeSeg(vg, x0, y0 + 0.5, x0 + gw, y0 + 0.5, borderCol, 1.1)
+                    strokeSeg(vg, x0, y0 + gh - 0.5, x0 + gw, y0 + gh - 0.5, borderCol, 1.1)
+                    strokeSeg(vg, x0 + 0.5, y0, x0 + 0.5, y0 + gh, borderCol, 1.1)
+                    strokeSeg(vg, x0 + gw - 0.5, y0, x0 + gw - 0.5, y0 + gh, borderCol, 1.1)
+
+                    -- 4. 格内大图标层
                     for _, it in ipairs(haul) do
                         if it.gx ~= nil and it.gy ~= nil and not (isDragging and state.drag.item == it) then
-                            drawItemSprite(vg, x0, y0, cs, it, it.gx, it.gy, it.rot or 0)
+                            drawItemSprite(vg, x0, y0, cs, it, it.gx, it.gy)
                         end
                     end
 
-                    -- 5. 选中原石精确金线轮廓（浮于最上层）
+                    -- 5. 选中高亮轮廓
                     for _, it in ipairs(haul) do
                         if it == state.selTarget and it.gx ~= nil and it.gy ~= nil and not (isDragging and state.drag.item == it) then
-                            drawSelectedOutline(vg, x0, y0, cs, it, it.gx, it.gy, it.rot or 0)
+                            drawSelectedOutline(vg, x0, y0, cs, it, it.gx, it.gy)
                         end
                     end
 
-                    -- 2. 底部翡翠铭牌控制栏
-                    Draw.NineSlice(vg, "Textures/UI/card_jade_item.png", 0, dockY, w, dockH, { dstX = 12, dstY = 12, srcX = 24, srcY = 24 }, 0.99)
-                    local sx, sy, sw, sh = 8, dockY + 8, 88, dockH - 16
-                    local pSel = (state.selTarget == "pending")
-                    Draw.RoundRect(
-                        vg, sx, sy, sw, sh, 8,
-                        nvgRGBA(14, 20, 18, 236),
-                        pSel and nvgRGBA(223, 193, 134, 235) or nvgRGBA(223, 193, 134, 85),
-                        pSel and 1.5 or 1.0
-                    )
-
+                    -- 6. 无缝嵌入宣纸详情底条（左侧无框大图，右侧文字与双按钮）
+                    Draw.NineSlice(vg, "Textures/UI/card_order_ivory.png", pad, dockY, w - pad * 2, dockH, { dstX = 12, dstY = 12, srcX = 24, srcY = 24 }, 1.0)
                     local pItem = nil
                     if state.mode == "overflow" and state.pending then
                         pItem = state.pending
-                        state.pendRect = { x = sx, y = sy, w = sw, h = sh }
+                        state.pendRect = { x = pad + 8, y = dockY + 8, w = 72, h = dockH - 16 }
                     else
                         state.pendRect = nil
                         if type(state.selTarget) == "table" then
@@ -567,40 +468,31 @@ function M.EnsureBuilt()
                             pItem = haul[1]
                         end
                     end
-
                     if pItem then
                         Pack.InitRoughShape(pItem)
-                        Draw.ImageBox(vg, pItem.sprite, sx + 32, sy + sh * 0.5, 52, 60, pItem.rot or 0, 1.0, nil, 1.02)
-                        local cells, bw, bh = Pack.RotateCells(pItem.shapeId, pItem.rot or 0)
-                        local step = min(7, floor(22 / max(1, bw)), floor(34 / max(1, bh)))
-                        local dotR = max(1.7, step * 0.34)
-                        local mx0 = sx + 71 - (bw * step) * 0.5
-                        local my0 = sy + (sh - bh * step) * 0.5
-                        for _, c in ipairs(cells) do
-                            nvgBeginPath(vg)
-                            nvgCircle(vg, mx0 + (c[1] + 0.5) * step, my0 + (c[2] + 0.5) * step, dotR)
-                            nvgFillColor(vg, Theme.Nvg(C.gold, 230))
-                            nvgFill(vg)
-                        end
+                        Draw.ImageBox(vg, pItem.sprite, pad + 44, dockY + dockH * 0.5, 68, 68, 0, 1.0, nil, 1.04)
                     end
+                    local textX = pad + 88
+                    local textMaxW = max(80, w - pad - 12 - textX)
+                    Draw.TextFit(vg, textX, dockY + 20, state.detailText or "矿囊空空", textMaxW, 13.5, C.ink, "l", "m", "serif", "normal", 0.62)
+                    Draw.TextFit(vg, textX, dockY + 39, state.clueText or "", textMaxW, 11, state.clueColor or { 96, 84, 68, 255 }, "l", "m", "sans", "normal", 0.68)
 
-                    -- 3. 拖拽实时落位预览（仅在明显拖动 >= 14px 后激活，单击选中不触发拖拽）
+                    -- 7. 拖拽实时预览
                     local dg = state.drag
                     if dg and dg.moved then
                         if dg.previewGx ~= nil and dg.previewGy ~= nil then
-                            local cells = Pack.RotateCells(dg.item.shapeId, dg.previewRot or 0)
+                            local cells = Pack.RotateCells(dg.item.shapeId, 0)
                             local fc = dg.valid and nvgRGBA(66, 196, 138, 125) or nvgRGBA(196, 62, 52, 135)
-                            local sc = dg.valid and nvgRGBA(130, 232, 160, 230) or nvgRGBA(240, 110, 100, 230)
                             for _, c in ipairs(cells) do
                                 local px = x0 + (dg.previewGx + c[1]) * cs + 1
                                 local py = y0 + (dg.previewGy + c[2]) * cs + 1
                                 if dg.previewGx + c[1] >= 0 and dg.previewGx + c[1] < cols and dg.previewGy + c[2] >= 0 and dg.previewGy + c[2] < rows then
-                                    Draw.RoundRect(vg, px, py, cs - 2, cs - 2, 3, fc, sc, 1.2)
+                                    Draw.RoundRect(vg, px, py, cs - 2, cs - 2, 2, fc)
                                 end
                             end
                         end
-                        local _, bw, bh = Pack.RotateCells(dg.item.shapeId, dg.previewRot or 0)
-                        Draw.ImageBox(vg, dg.item.sprite, dg.ptrX, dg.ptrY - 12, bw * cs * 0.92, bh * cs * 0.92, dg.previewRot or 0, 0.92)
+                        local _, bw, bh = Pack.RotateCells(dg.item.shapeId, 0)
+                        Draw.ImageBox(vg, dg.item.sprite, dg.ptrX, dg.ptrY - 12, bw * cs * 0.92, bh * cs * 0.92, 0, 0.92)
                     end
                 end,
                 onDown = function(x, y)
@@ -615,8 +507,6 @@ function M.EnsureBuilt()
                         state.drag = {
                             isPending = true,
                             item = state.pending,
-                            origRot = state.pending.rot or 0,
-                            previewRot = state.pending.rot or 0,
                             ptrX = x,
                             ptrY = y,
                             startX = x,
@@ -639,10 +529,8 @@ function M.EnsureBuilt()
                                 item = hit,
                                 origGx = hit.gx,
                                 origGy = hit.gy,
-                                origRot = hit.rot or 0,
                                 previewGx = hit.gx,
                                 previewGy = hit.gy,
-                                previewRot = hit.rot or 0,
                                 valid = true,
                                 ptrX = x,
                                 ptrY = y,
@@ -655,13 +543,13 @@ function M.EnsureBuilt()
                             refreshSelectionUI()
                         elseif state.mode == "overflow" and state.pending then
                             local pend = state.pending
-                            if tryFinishOverflow(pend, gx, gy, pend.rot or 0) then
+                            if tryFinishOverflow(pend, gx, gy) then
                                 return
                             end
-                            local _, bw, bh = Pack.RotateCells(pend.shapeId, pend.rot or 0)
+                            local _, bw, bh = Pack.RotateCells(pend.shapeId, 0)
                             local tx = max(0, min(cols - bw, gx))
                             local ty = max(0, min(rows - bh, gy))
-                            tryFinishOverflow(pend, tx, ty, pend.rot or 0)
+                            tryFinishOverflow(pend, tx, ty)
                         end
                     end
                 end,
@@ -676,13 +564,26 @@ function M.EnsureBuilt()
                         end
                         dg.moved = true
                     end
-                    local _, bw, bh = Pack.RotateCells(dg.item.shapeId, dg.previewRot or 0)
+                    local _, bw, bh = Pack.RotateCells(dg.item.shapeId, 0)
                     local gx = floor((x - gr.x0) / gr.cs - (dg.grabOx or (bw * 0.5 - 0.5)) + 0.5)
                     local gy = floor((y - gr.y0 - 12) / gr.cs - (dg.grabOy or (bh * 0.5 - 0.5)) + 0.5)
                     dg.previewGx = gx
                     dg.previewGy = gy
                     local haul = Store.state.haul or {}
-                    dg.valid = Pack.CanPlace(haul, gr.cols, gr.rows, dg.item, gx, gy, dg.previewRot, dg.isPending and nil or dg.item)
+                    local target = (gx >= 0 and gx < gr.cols and gy >= 0 and gy < gr.rows) and Pack.ItemAtCell(haul, gx, gy) or nil
+                    if (not dg.isPending)
+                        and dg.item.kind == "ore" and dg.item.shapeId == "s1x1"
+                        and target and target ~= dg.item and target.kind == "ore" and target.shapeId == "s1x1"
+                        and target.oreType == dg.item.oreType
+                        and Pack.OreWeightG(target) < Pack.ORE_STACK_MAX_G
+                        and Pack.OreWeightG(dg.item) <= Pack.ORE_STACK_MAX_G
+                    then
+                        dg.valid = true
+                        dg.mergeTarget = target
+                    else
+                        dg.mergeTarget = nil
+                        dg.valid = Pack.CanPlace(haul, gr.cols, gr.rows, dg.item, gx, gy, 0, dg.isPending and nil or dg.item)
+                    end
                 end,
                 onUp = function()
                     local dg = state.drag
@@ -692,13 +593,39 @@ function M.EnsureBuilt()
                     if not gr then return end
                     if dg.isPending then
                         if dg.previewGx ~= nil and dg.valid then
-                            tryFinishOverflow(dg.item, dg.previewGx, dg.previewGy, dg.previewRot)
+                            tryFinishOverflow(dg.item, dg.previewGx, dg.previewGy)
+                        end
+                    elseif dg.mergeTarget and dg.valid then
+                        local haul = Store.state.haul or {}
+                        local src, dst = dg.item, dg.mergeTarget
+                        local srcG = Pack.OreWeightG(src)
+                        local dstG = Pack.OreWeightG(dst)
+                        local addG = min(srcG, Pack.ORE_STACK_MAX_G - dstG)
+                        if addG > 0 then
+                            local newG = dstG + addG
+                            dst.purity = floor((((tonumber(dst.purity) or 0.5) * dstG + (tonumber(src.purity) or 0.5) * addG) / newG) * 100 + 0.5) / 100
+                            dst.weightG = newG
+                            dst.mass = floor(newG / 10 + 0.5) / 100
+                            local rem = srcG - addG
+                            if rem <= 0 then
+                                for idx, it in ipairs(haul) do
+                                    if it == src then table.remove(haul, idx); break end
+                                end
+                                state.selTarget = dst
+                            else
+                                src.weightG = rem
+                                src.mass = floor(rem / 10 + 0.5) / 100
+                            end
+                            Store.MarkDirty()
+                            Audio.Play("click", 0.65)
+                            refreshSelectionUI()
+                            notifyChanged()
                         end
                     else
                         if dg.previewGx ~= nil and dg.valid then
                             dg.item.gx = dg.previewGx
                             dg.item.gy = dg.previewGy
-                            dg.item.rot = dg.previewRot
+                            dg.item.rot = 0
                             Store.MarkDirty()
                             Audio.Play("click", 0.6)
                             refreshSelectionUI()
@@ -740,11 +667,20 @@ function M.EnsureBuilt()
         children = {
             backdrop,
             UI.Panel {
-                width = "94%",
-                maxWidth = 410,
-                gap = 8,
-                pointerEvents = "auto",
-                children = { headerBar, mainBody },
+                width = "90%",
+                maxWidth = 376,
+                gap = 6,
+                pointerEvents = "box-none",
+                children = {
+                    UI.Panel {
+                        width = "100%",
+                        flexDirection = "row",
+                        justifyContent = "flex-end",
+                        pointerEvents = "box-none",
+                        children = { closeBtn },
+                    },
+                    mainBody,
+                },
             },
         },
     }
@@ -755,7 +691,6 @@ function M.Open(opts)
     opts = opts or {}
     M.EnsureBuilt()
     local mode = opts.mode or "cabinet"
-    -- 矿洞内开背包不熄灭 3D 场景，避免返回时黑屏与暴露状态错乱
     if mode ~= "mine" and mode ~= "overflow" then
         if state.prev3d == nil then
             state.prev3d = Gfx.Is3DActive()
@@ -792,6 +727,16 @@ end
 
 function M.IsOpen()
     return state.open
+end
+
+function M.GetDebugInfo()
+    return {
+        open = state.open,
+        hasHeader = false,
+        hasRotate = false,
+        gridRect = state.gridRect,
+        count = #(Store.state.haul or {}),
+    }
 end
 
 return M

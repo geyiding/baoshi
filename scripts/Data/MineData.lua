@@ -232,11 +232,11 @@ local DISTRICT_THEME = {
         zhongMin = 0.28,
         stabDrain = 0,
         lampColor = { 1.0, 0.95, 0.88 },
-        rimColor = { 0.48, 0.49, 0.52 },
-        bgColor = { 0.010, 0.009, 0.009 },
+        rimColor = { 0.66, 0.78, 0.96 },
+        bgColor = { 0.032, 0.036, 0.044 },
         wallColors = {
-            [0] = { 0.28, 0.23, 0.19 }, [1] = { 0.45, 0.40, 0.35 },
-            [2] = { 0.37, 0.25, 0.17 }, [3] = { 0.15, 0.13, 0.12 }, [4] = { 0.42, 0.46, 0.42 },
+            [0] = { 0.39, 0.43, 0.49 }, [1] = { 0.76, 0.74, 0.69 },
+            [2] = { 0.30, 0.34, 0.40 }, [3] = { 0.19, 0.22, 0.26 }, [4] = { 0.34, 0.62, 0.48 },
         },
     },
     hpakant = {
@@ -295,45 +295,96 @@ local DISTRICT_THEME = {
 
 M.DEPTH_STRATA = {
     [1] = {
-        name = "浅层·风化灰砂岩",
-        [0] = { 0.25, 0.24, 0.23 },
-        [1] = { 0.48, 0.46, 0.43 },
-        [2] = { 0.18, 0.18, 0.19 },
-        [3] = { 0.11, 0.11, 0.12 },
-        [4] = { 0.24, 0.35, 0.29 },
-        [5] = { 0.38, 0.37, 0.35 },
-        [6] = { 0.10, 0.10, 0.11 },
+        name = "浅层·风化灰岩",
+        [0] = { 0.39, 0.43, 0.49 },
+        [1] = { 0.76, 0.74, 0.69 },
+        [2] = { 0.30, 0.34, 0.40 },
+        [3] = { 0.19, 0.22, 0.26 },
+        [4] = { 0.34, 0.62, 0.48 },
+        [5] = { 0.50, 0.54, 0.60 },
+        [6] = { 0.16, 0.19, 0.23 },
     },
     [2] = {
-        name = "中层·青灰板岩脉",
-        [0] = { 0.22, 0.24, 0.26 },
-        [1] = { 0.46, 0.47, 0.47 },
-        [2] = { 0.16, 0.18, 0.20 },
-        [3] = { 0.10, 0.11, 0.13 },
-        [4] = { 0.22, 0.33, 0.27 },
-        [5] = { 0.36, 0.37, 0.39 },
-        [6] = { 0.09, 0.09, 0.10 },
+        name = "中层·青灰板岩",
+        [0] = { 0.34, 0.39, 0.47 },
+        [1] = { 0.74, 0.75, 0.74 },
+        [2] = { 0.26, 0.31, 0.38 },
+        [3] = { 0.17, 0.20, 0.25 },
+        [4] = { 0.32, 0.60, 0.49 },
+        [5] = { 0.46, 0.51, 0.58 },
+        [6] = { 0.15, 0.18, 0.23 },
     },
     [3] = {
-        name = "深层·暗玄岩老脉",
-        [0] = { 0.18, 0.19, 0.21 },
-        [1] = { 0.44, 0.44, 0.43 },
-        [2] = { 0.14, 0.14, 0.16 },
-        [3] = { 0.08, 0.09, 0.10 },
-        [4] = { 0.20, 0.31, 0.25 },
-        [5] = { 0.34, 0.34, 0.35 },
-        [6] = { 0.07, 0.08, 0.09 },
+        name = "深层·赤铁老脉",
+        [0] = { 0.42, 0.36, 0.34 },
+        [1] = { 0.76, 0.71, 0.64 },
+        [2] = { 0.34, 0.26, 0.24 },
+        [3] = { 0.20, 0.16, 0.16 },
+        [4] = { 0.36, 0.58, 0.45 },
+        [5] = { 0.50, 0.44, 0.41 },
+        [6] = { 0.16, 0.14, 0.14 },
+    },
+    [4] = {
+        name = "暗河·玄武幽岩",
+        [0] = { 0.28, 0.38, 0.41 },
+        [1] = { 0.68, 0.76, 0.75 },
+        [2] = { 0.21, 0.30, 0.33 },
+        [3] = { 0.14, 0.20, 0.22 },
+        [4] = { 0.30, 0.66, 0.56 },
+        [5] = { 0.40, 0.50, 0.53 },
+        [6] = { 0.12, 0.17, 0.19 },
+    },
+    [5] = {
+        name = "地心·古矿宝窟",
+        [0] = { 0.32, 0.30, 0.39 },
+        [1] = { 0.80, 0.75, 0.60 },
+        [2] = { 0.24, 0.22, 0.31 },
+        [3] = { 0.16, 0.14, 0.21 },
+        [4] = { 0.38, 0.64, 0.52 },
+        [5] = { 0.46, 0.42, 0.52 },
+        [6] = { 0.13, 0.12, 0.17 },
     },
 }
 
--- 非石类功能奇遇产出：高定辅料（可用于起版DIY增色）+ 镇店奇物（永久被动加成）
+M.SHAFT_SLAB_M = 10.0
+
+M.SHAFT_ZONES = {
+    { minM = 0,   short = "浅层", name = "浅层·风化灰岩", stratum = 1, rareBonus = 0.00 },
+    { minM = 10,  short = "中层", name = "中层·青灰板岩", stratum = 2, rareBonus = 0.06 },
+    { minM = 25,  short = "深层", name = "深层·赤铁老脉", stratum = 3, rareBonus = 0.12 },
+    { minM = 50,  short = "暗河", name = "暗河·玄武幽岩", stratum = 4, rareBonus = 0.18 },
+    { minM = 100, short = "地心", name = "地心·古矿宝窟", stratum = 5, rareBonus = 0.25 },
+}
+
+function M.ShaftZone(totalM)
+    local m = tonumber(totalM) or 0
+    local out = M.SHAFT_ZONES[1]
+    for i = 2, #M.SHAFT_ZONES do
+        if m >= M.SHAFT_ZONES[i].minM then
+            out = M.SHAFT_ZONES[i]
+        end
+    end
+    return out
+end
+
+M.SHAFT_MILESTONES = {
+    { m = 5,   title = "5米 · 破土初探",   gold = 200 },
+    { m = 10,  title = "10米 · 三层楼深",  gold = 500 },
+    { m = 20,  title = "20米 · 越过古井",  gold = 1000 },
+    { m = 35,  title = "35米 · 地铁隧道",  gold = 1800 },
+    { m = 50,  title = "50米 · 百尺老坑",  gold = 3000 },
+    { m = 80,  title = "80米 · 暗河裂谷",  gold = 5000 },
+    { m = 120, title = "120米 · 深岩秘窟", gold = 8000 },
+}
+
+-- 矿洞额外天然奇珍产出（人工首饰配件已移入坊市；矿洞仅产出天然奇物）
 M.EXTRA_FINDS = {
-    { id = "gold_spacer",    cat = "accessory", name = "鎏金隔珠",   effectShort = "高定手链/戒托金件辅料", glow = { 1.0, 0.84, 0.34 } },
-    { id = "baroque_pearl",  cat = "accessory", name = "南洋异形珠", effectShort = "DIY巴洛克镶饰辅料",     glow = { 0.96, 0.92, 0.84 } },
-    { id = "filigree_crown", cat = "accessory", name = "掐丝金花托", effectShort = "高定花丝工艺托架料",   glow = { 0.98, 0.76, 0.38 } },
-    { id = "meteor_clasp",   cat = "accessory", name = "天铁星纹扣", effectShort = "高定吊坠/手链珍稀扣件", glow = { 0.70, 0.84, 0.98 } },
-    { id = "amber_fossil",   cat = "curio",     name = "远古虫珀",   effectShort = "镇店光环·成件售价+5%", glow = { 0.96, 0.64, 0.16 } },
-    { id = "water_crystal",  cat = "curio",     name = "水胆晶簇",   effectShort = "公盘压灯续航+3秒", glow = { 0.52, 0.90, 0.98 } },
+    { id = "gold_spacer",    cat = "accessory", name = "鎏金隔珠",   effectShort = "高定手链/戒托金件辅料", glow = { 1.0, 0.84, 0.34 }, sprite = "Textures/Metal/acc_gold_spacer.png" },
+    { id = "baroque_pearl",  cat = "accessory", name = "南洋异形珠", effectShort = "DIY巴洛克镶饰辅料",     glow = { 0.96, 0.92, 0.84 }, sprite = "Textures/Metal/acc_baroque_pearl.png" },
+    { id = "filigree_crown", cat = "accessory", name = "掐丝金花托", effectShort = "高定花丝工艺托架料",   glow = { 0.98, 0.76, 0.38 }, sprite = "Textures/Cabinet/pendant_frame.png" },
+    { id = "meteor_clasp",   cat = "accessory", name = "天铁星纹扣", effectShort = "高定吊坠/手链珍稀扣件", glow = { 0.70, 0.84, 0.98 }, sprite = "Textures/Cabinet/gem_brooch.png" },
+    { id = "amber_fossil",   cat = "curio",     name = "远古虫珀",   effectShort = "镇店光环·成件售价+5%", glow = { 0.96, 0.64, 0.16 }, sprite = "Textures/Rough/curio_amber_fossil.png" },
+    { id = "water_crystal",  cat = "curio",     name = "水胆晶簇",   effectShort = "公盘压灯续航+3秒",     glow = { 0.52, 0.90, 0.98 }, sprite = "Textures/Rough/curio_water_crystal.png" },
 }
 
 local EXTRA_BY_ID = {}
@@ -343,14 +394,17 @@ function M.ExtraFindById(id)
     return EXTRA_BY_ID[id]
 end
 
-function M.RollExtraFind(depthTier, rng)
-    rng = rng or math.random
-    local idx = floor(rng() * #M.EXTRA_FINDS) + 1
-    local isDeep = (type(depthTier) == "number" and depthTier >= 3) or depthTier == "kimberlite" or depthTier == "muzo"
-    if isDeep and rng() < 0.35 then
-        idx = rng() < 0.5 and 5 or 6
+local NATURAL_CURIOS = {}
+for _, it in ipairs(M.EXTRA_FINDS) do
+    if it.cat == "curio" then
+        NATURAL_CURIOS[#NATURAL_CURIOS + 1] = it
     end
-    return M.EXTRA_FINDS[idx]
+end
+
+function M.RollExtraFind(_, rng)
+    local rfn = (type(rng) == "function") and rng or math.random
+    local idx = floor(rfn() * #NATURAL_CURIOS) + 1
+    return NATURAL_CURIOS[idx] or M.EXTRA_FINDS[5]
 end
 
 function M.GetDistrict(districtId)

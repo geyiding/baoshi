@@ -1,11 +1,15 @@
--- 网格背包系统：原石真实占格形状、旋转、碰撞检测与自动排布
+-- 网格背包系统：原石真实占格形状、碰撞检测、1kg碎矿克重叠加与自动排布
 local Species = require("Data/Species")
 local JadeData = require("Data/JadeData")
+local MetalData = require("Data/MetalData")
 local Rough = require("Gem/Rough")
 
 local M = {}
 
 local floor, max, min, sqrt = math.floor, math.max, math.min, math.sqrt
+M.ORE_STACK_MAX_G = MetalData.ORE_STACK_MAX_G or 1000
+M.OreWeightG = MetalData.OreWeightG
+M.FormatWeight = MetalData.FormatWeight
 
 -- 0° 基准占格（相对左上角 0-based {dx, dy}）
 M.SHAPES = {
@@ -73,8 +77,11 @@ end
 
 function M.DisplayLabel(r)
     if not r then return "原石毛料" end
+    if r.kind == "curio" then
+        return r.name or "天然奇物"
+    end
     if r.kind == "ore" then
-        return r.veinName or (r.oreType == "silver" and "原生银矿" or "原生金矿")
+        return (r.oreType == "silver") and "原生银矿" or "原生金矿"
     end
     if r.kind == "jade" then
         local rind = JadeData.RINDS[r.rind] or JadeData.RINDS.huangsha
@@ -90,6 +97,9 @@ end
 function M.ClueLine(r)
     if not r then return "" end
     M.InitRoughShape(r)
+    if r.kind == "curio" then
+        return (r.effectShort and r.effectShort ~= "") and r.effectShort or "镇店天然奇物"
+    end
     if r.kind == "ore" then
         return (r.clue or "成色难辨") .. " · 纯度未知"
     end
@@ -101,6 +111,10 @@ function M.ClueLine(r)
 end
 
 local function pickSprite(r)
+    if r.kind == "curio" then
+        if r.sprite and r.sprite ~= "" then return r.sprite end
+        return (r.curioId == "water_crystal") and "Textures/Rough/curio_water_crystal.png" or "Textures/Rough/curio_amber_fossil.png"
+    end
     if r.kind == "ore" then
         return (r.oreType == "silver") and "Textures/Metal/ore_silver.png" or "Textures/Metal/ore_gold.png"
     end
@@ -179,38 +193,54 @@ end
 
 function M.InitRoughShape(r)
     if not r then return r end
-    if not r.shapeId or not M.SHAPES[r.shapeId] then
-        if r.kind == "ore" then
-            r.shapeId = ((tonumber(r.mass) or 1) >= 3) and "s2x2" or "s1x1"
-        else
-            -- 贴合真实矿场产出比例：近七成为圆块/小砾，辅以长条、少量崩角大料与偶见巨料
-            local seed = floor(tonumber(r.seed) or 17)
-            local h = ((seed * 2654435761) % 100 + 100) % 100
-            if h < 35 then
-                r.shapeId = "s1x1"
-            elseif h < 67 then
-                r.shapeId = "s2x2"
-            elseif h < 80 then
-                r.shapeId = "s1x2"
-            elseif h < 90 then
-                r.shapeId = "sL3"
-            elseif h < 95 then
-                r.shapeId = "s1x3"
-            else
-                r.shapeId = "s2x3"
-            end
+    if r.kind == "curio" then
+        r.shapeId = "s1x1"
+        r.rot = 0
+        r.sprite = pickSprite(r)
+        r.label = M.DisplayLabel(r)
+        if not r.clue or r.clue == "" then
+            r.clue = (r.effectShort and r.effectShort ~= "") and r.effectShort or "镇店天然奇物"
         end
+        return r
     end
-
-    r.sprite = pickSprite(r)
-    r.label = M.DisplayLabel(r)
-
     if r.kind == "ore" then
+        r.weightG = MetalData.OreWeightG(r)
+        r.mass = floor(r.weightG / 10 + 0.5) / 100
+        if r.weightG <= M.ORE_STACK_MAX_G then
+            r.shapeId = "s1x1"
+        elseif r.shapeId ~= "s2x2" then
+            r.shapeId = (r.weightG >= 3000) and "s2x2" or "s1x1"
+        end
+        r.rot = 0
+        r.sprite = pickSprite(r)
+        r.label = M.DisplayLabel(r)
         if not r.clue or r.clue == "" then
             r.clue = "成色难辨"
         end
         return r
     end
+    if not r.shapeId or not M.SHAPES[r.shapeId] then
+        -- 贴合真实矿场产出比例：近七成为圆块/小砾，辅以长条、少量崩角大料与偶见巨料
+        local seed = floor(tonumber(r.seed) or 17)
+        local h = ((seed * 2654435761) % 100 + 100) % 100
+        if h < 35 then
+            r.shapeId = "s1x1"
+        elseif h < 67 then
+            r.shapeId = "s2x2"
+        elseif h < 80 then
+            r.shapeId = "s1x2"
+        elseif h < 90 then
+            r.shapeId = "sL3"
+        elseif h < 95 then
+            r.shapeId = "s1x3"
+        else
+            r.shapeId = "s2x3"
+        end
+    end
+
+    r.rot = 0
+    r.sprite = pickSprite(r)
+    r.label = M.DisplayLabel(r)
 
     if not r.clue then
         if r.kind == "jade" then
@@ -269,30 +299,22 @@ function M.CanPlace(haul, cols, rows, item, gx, gy, rot, ignoreItem)
     return true
 end
 
-function M.FindSpot(haul, cols, rows, item, preferRot)
+function M.FindSpot(haul, cols, rows, item, _)
     if not item then return nil end
     M.InitRoughShape(item)
     local occ = buildOccupancy(haul, cols, rows, item)
-    local rots = {}
-    local r0 = floor(tonumber(preferRot) or tonumber(item.rot) or 0) % 4
-    for d = 0, 3 do
-        rots[#rots + 1] = (r0 + d) % 4
-    end
-
-    for _, rot in ipairs(rots) do
-        local cells, bw, bh = M.RotateCells(item.shapeId, rot)
-        for gy = 0, rows - bh do
-            for gx = 0, cols - bw do
-                local ok = true
-                for _, c in ipairs(cells) do
-                    if occ[gy + c[2]][gx + c[1]] then
-                        ok = false
-                        break
-                    end
+    local cells, bw, bh = M.RotateCells(item.shapeId, 0)
+    for gy = 0, rows - bh do
+        for gx = 0, cols - bw do
+            local ok = true
+            for _, c in ipairs(cells) do
+                if occ[gy + c[2]][gx + c[1]] then
+                    ok = false
+                    break
                 end
-                if ok then
-                    return gx, gy, rot
-                end
+            end
+            if ok then
+                return gx, gy, 0
             end
         end
     end
@@ -304,8 +326,11 @@ M.MAX_STACK = 9
 function M.StackKey(r)
     if not r then return "" end
     M.InitRoughShape(r)
+    if r.kind == "curio" then
+        return "curio:" .. tostring(r.curioId or r.name or "")
+    end
     if r.kind == "ore" then
-        return string.format("ore:%s:%s:%s", r.oreType or "gold", r.veinId or "quartz", r.shapeId or "s1x1")
+        return string.format("ore:%s:%s", r.oreType or "gold", r.shapeId or "s1x1")
     end
     if r.kind == "jade" then
         return string.format("jade:%s:%s:%s", r.stone or "jade", r.rind or "huangsha", r.shapeId or "s2x2")
@@ -321,6 +346,70 @@ end
 function M.TryAdd(haul, cols, rows, item, allowStack)
     if not item then return false end
     M.InitRoughShape(item)
+    if item.kind == "ore" and item.shapeId == "s1x1" and M.OreWeightG(item) <= M.ORE_STACK_MAX_G then
+        local addTotal = M.OreWeightG(item)
+        local targets = {}
+        local freeRoom = 0
+        for _, ex in ipairs(haul or {}) do
+            if ex.gx ~= nil and ex.gy ~= nil and ex.kind == "ore" and ex.oreType == item.oreType and ex.shapeId == "s1x1" then
+                local exG = M.OreWeightG(ex)
+                if exG < M.ORE_STACK_MAX_G then
+                    targets[#targets + 1] = ex
+                    freeRoom = freeRoom + (M.ORE_STACK_MAX_G - exG)
+                end
+            end
+        end
+        local overflow = max(0, addTotal - freeRoom)
+        local ovGx, ovGy
+        if overflow > 0 then
+            ovGx, ovGy = M.FindSpot(haul, cols, rows, {
+                kind = "ore",
+                oreType = item.oreType,
+                shapeId = "s1x1",
+                weightG = overflow,
+            })
+            if ovGx == nil then
+                return false
+            end
+        end
+
+        local remG = addTotal
+        local merged = false
+        local lastTarget = nil
+        local inPurity = tonumber(item.purity) or 0.50
+        local inDepth = tonumber(item.depthTier) or 1
+        for _, ex in ipairs(targets) do
+            if remG <= 0 then break end
+            local exG = M.OreWeightG(ex)
+            local room = M.ORE_STACK_MAX_G - exG
+            if room > 0 then
+                local addG = min(remG, room)
+                local newG = exG + addG
+                local exP = tonumber(ex.purity) or 0.50
+                ex.purity = floor(((exP * exG + inPurity * addG) / newG) * 100 + 0.5) / 100
+                ex.depthTier = max(tonumber(ex.depthTier) or 1, inDepth)
+                ex.weightG = newG
+                ex.mass = floor(newG / 10 + 0.5) / 100
+                ex.label = M.DisplayLabel(ex)
+                remG = remG - addG
+                merged = true
+                lastTarget = ex
+            end
+        end
+        if remG > 0 then
+            item.weightG = remG
+            item.mass = floor(remG / 10 + 0.5) / 100
+            item.shapeId = "s1x1"
+            item.gx = ovGx
+            item.gy = ovGy
+            item.rot = 0
+            item.stack = nil
+            haul[#haul + 1] = item
+            lastTarget = item
+        end
+        return true, merged, lastTarget
+    end
+
     if allowStack then
         local key = M.StackKey(item)
         for _, ex in ipairs(haul or {}) do
@@ -328,17 +417,17 @@ function M.TryAdd(haul, cols, rows, item, allowStack)
                 ex.stack = type(ex.stack) == "table" and ex.stack or {}
                 item.gx, item.gy, item.rot, item.stack = nil, nil, nil, nil
                 ex.stack[#ex.stack + 1] = item
-                return true, true
+                return true, true, ex
             end
         end
     end
-    local gx, gy, rot = M.FindSpot(haul, cols, rows, item)
+    local gx, gy = M.FindSpot(haul, cols, rows, item)
     if gx == nil then return false end
     item.gx = gx
     item.gy = gy
-    item.rot = rot
+    item.rot = 0
     haul[#haul + 1] = item
-    return true, false
+    return true, false, item
 end
 
 function M.EnsurePacked(haul, cols, rows)
@@ -347,7 +436,8 @@ function M.EnsurePacked(haul, cols, rows)
     local placed = {}
     for _, it in ipairs(haul) do
         M.InitRoughShape(it)
-        if it.gx ~= nil and it.gy ~= nil and M.CanPlace(placed, cols, rows, it, it.gx, it.gy, it.rot or 0) then
+        it.rot = 0
+        if it.gx ~= nil and it.gy ~= nil and M.CanPlace(placed, cols, rows, it, it.gx, it.gy, 0) then
             placed[#placed + 1] = it
         else
             it.gx, it.gy = nil, nil
@@ -355,9 +445,9 @@ function M.EnsurePacked(haul, cols, rows)
         end
     end
     for _, it in ipairs(needRepack) do
-        local gx, gy, rot = M.FindSpot(placed, cols, rows, it)
+        local gx, gy = M.FindSpot(placed, cols, rows, it)
         if gx ~= nil then
-            it.gx, it.gy, it.rot = gx, gy, rot
+            it.gx, it.gy, it.rot = gx, gy, 0
             placed[#placed + 1] = it
         end
     end

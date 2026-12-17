@@ -312,6 +312,7 @@ local S = nil
 ---@type table|nil
 local page, topbar, subContainer, backHubBtn, backHubInnerBtn, oreRowPanel
 local certNavRow, certPageLbl, certPrevBtn, certNextBtn, certEmptyLbl
+local meleeTabRow, meleeTabMeleeBtn, meleeTabAccBtn
 local metalRows, oreSellBtns = {}, {}
 local roughRows = {}
 local meleeRows = {}
@@ -387,6 +388,9 @@ refreshAll = function()
     if oreRowPanel then
         oreRowPanel:SetVisible(v == "metal_shop")
     end
+    if meleeTabRow then
+        meleeTabRow:SetVisible(v == "melee_shop")
+    end
     if isMap then
         -- 俯视路线图画布每帧直读 Store.state，无需刷新卡片节点
     elseif S.view == "metal_shop" then
@@ -454,22 +458,54 @@ refreshAll = function()
         for i = 1, 4 do if certRows[i] then certRows[i].root:SetVisible(false) end end
         if certNavRow then certNavRow:SetVisible(false) end
         if certEmptyLbl then certEmptyLbl:SetVisible(false) end
-        local meleeList = MultiData.ORDER or { "diamond", "ruby", "sapphire", "emerald", "amethyst", "aquamarine" }
-        for i = 1, 6 do
-            local row = meleeRows[i]
-            local sp = meleeList[i]
-            if row then
-                if sp then
-                    local cnt = MultiData.Count(Store.state, sp)
-                    local cost = MultiData.PackCost(sp)
-                    row.sp = sp
-                    row.title:SetText(string.format("%s配石 · 存%d", MultiData.SHORT[sp] or sp, cnt))
-                    row.sub:SetText(string.format("%d颗/包", MultiData.PACK))
-                    row.btn:SetText(Kit.FmtMoney(cost, "金"))
-                    row.btn:SetDisabled((Store.state.money or 0) < cost)
-                    row.root:SetVisible(true)
-                else
-                    row.root:SetVisible(false)
+        local tab = S.meleeTab or "melee"
+        if meleeTabMeleeBtn then meleeTabMeleeBtn:SetActive(tab == "melee", "gold", false) end
+        if meleeTabAccBtn then meleeTabAccBtn:SetActive(tab == "acc", "gold", false) end
+        if tab == "acc" then
+            local accList = MultiData.ACCESSORY_ORDER or {}
+            for i = 1, 6 do
+                local row = meleeRows[i]
+                local accId = accList[i]
+                if row then
+                    if accId then
+                        local def = MultiData.AccessoryDef(accId)
+                        local cnt = (Store.state.accessories and Store.state.accessories[accId]) or 0
+                        local cost = (def and def.price) or 3500
+                        row.accId = accId
+                        row.sp = nil
+                        row.title:SetText(string.format("%s · 存%d", def and def.name or accId, cnt))
+                        row.sub:SetText((def and def.note) or "高定镶饰辅料")
+                        row.btn:SetText(Kit.FmtMoney(cost, "金"))
+                        row.btn:SetDisabled((Store.state.money or 0) < cost)
+                        row.root:SetVisible(true)
+                    else
+                        row.accId = nil
+                        row.sp = nil
+                        row.root:SetVisible(false)
+                    end
+                end
+            end
+        else
+            local meleeList = MultiData.ORDER or { "diamond", "ruby", "sapphire", "emerald", "amethyst", "aquamarine" }
+            for i = 1, 6 do
+                local row = meleeRows[i]
+                local sp = meleeList[i]
+                if row then
+                    if sp then
+                        local cnt = MultiData.Count(Store.state, sp)
+                        local cost = MultiData.PackCost(sp)
+                        row.accId = nil
+                        row.sp = sp
+                        row.title:SetText(string.format("%s配石 · 存%d", MultiData.SHORT[sp] or sp, cnt))
+                        row.sub:SetText(string.format("%d颗/包", MultiData.PACK))
+                        row.btn:SetText(Kit.FmtMoney(cost, "金"))
+                        row.btn:SetDisabled((Store.state.money or 0) < cost)
+                        row.root:SetVisible(true)
+                    else
+                        row.accId = nil
+                        row.sp = nil
+                        row.root:SetVisible(false)
+                    end
                 end
             end
         end
@@ -676,36 +712,111 @@ function M.Build()
         subChildren[#subChildren + 1] = row.root
     end
 
+    meleeTabMeleeBtn = Kit.Btn {
+        text = "碎钻配石",
+        variant = "gold",
+        flexGrow = 1,
+        flexBasis = 0,
+        height = 36,
+        fontSize = 12.5,
+        onClick = function()
+            if S then
+                S.meleeTab = "melee"
+                Audio.Play("click", 0.6)
+                refreshAll()
+            end
+        end,
+    }
+    meleeTabAccBtn = Kit.Btn {
+        text = "高定辅料",
+        variant = "secondary",
+        flexGrow = 1,
+        flexBasis = 0,
+        height = 36,
+        fontSize = 12.5,
+        onClick = function()
+            if S then
+                S.meleeTab = "acc"
+                Audio.Play("click", 0.6)
+                refreshAll()
+            end
+        end,
+    }
+    meleeTabRow = UI.Panel {
+        width = "100%",
+        height = 36,
+        flexDirection = "row",
+        gap = 8,
+        visible = false,
+        children = { meleeTabMeleeBtn, meleeTabAccBtn },
+    }
+    subChildren[#subChildren + 1] = meleeTabRow
+
     meleeRows = {}
     for i = 1, 6 do
-        local row = { sp = nil }
+        local row = { sp = nil, accId = nil }
         local t = UI.Label { text = "配石", fontSize = 13.5, fontFamily = "serif", fontWeight = "normal", fontColor = C.paper }
         local sub = UI.Label { text = "10颗/包", fontSize = 11, fontColor = C.text2 }
+        local ico = Kit.Canvas {
+            position = "relative", width = 38, height = 38, flexShrink = 0, pointerEvents = "none",
+            onDraw = function(vg, _, _, cw, ch)
+                if row.accId then
+                    local def = MultiData.AccessoryDef(row.accId)
+                    if def and def.icon then
+                        Draw.ImageBox(vg, def.icon, cw * 0.5, ch * 0.5, 34, 34, 0, 1.0)
+                    end
+                elseif row.sp then
+                    local spDef = require("Data/Species").SPECIES[row.sp]
+                    local tc = spDef and spDef.tint and nvgRGBA(
+                        floor(min(255, spDef.tint[1] * 255)),
+                        floor(min(255, spDef.tint[2] * 255)),
+                        floor(min(255, spDef.tint[3] * 255)),
+                        255
+                    ) or nil
+                    Draw.ImageBox(vg, "Textures/Cabinet/cut_round.png", cw * 0.5, ch * 0.5, 30, 30, 0, 1.0, tc)
+                end
+            end,
+        }
+        row.buy = function()
+            if row.accId then
+                local def = MultiData.AccessoryDef(row.accId)
+                local cost = (def and def.price) or 3500
+                if not Economy.SpendMoney(cost, "购入" .. (def and def.name or "辅料")) then
+                    Kit.ShowToast("金币不足", true)
+                    return
+                end
+                Store.AddAccessory(row.accId, 1)
+                Store.Flush()
+                Audio.Play("coin")
+                Kit.ShowToast("购入 " .. (def and def.name or "辅料"))
+                refreshAll()
+                return
+            end
+            if not row.sp then return end
+            local cost = MultiData.PackCost(row.sp)
+            if not Economy.SpendMoney(cost, "购入配石") then
+                Kit.ShowToast("金币不足", true)
+                return
+            end
+            MultiData.Add(Store.state, row.sp, MultiData.PACK)
+            Store.Flush()
+            Audio.Play("coin")
+            Kit.ShowToast(string.format("%s +%d颗", MultiData.SHORT[row.sp] or "", MultiData.PACK))
+            refreshAll()
+        end
         local b = Kit.Btn {
             text = "补一包",
             variant = "jade",
             width = 82,
             height = 36,
             fontSize = 12,
-            onClick = function()
-                if not row.sp then return end
-                local cost = MultiData.PackCost(row.sp)
-                if not Economy.SpendMoney(cost, "购入配石") then
-                    Kit.ShowToast("金币不足", true)
-                    return
-                end
-                MultiData.Add(Store.state, row.sp, MultiData.PACK)
-                Store.Flush()
-                Audio.Play("coin")
-                Kit.ShowToast(string.format("%s +%d颗", MultiData.SHORT[row.sp] or "", MultiData.PACK))
-                refreshAll()
-            end,
+            onClick = row.buy,
         }
         row.title, row.sub, row.btn = t, sub, b
         row.root = Kit.SkinPanel {
             skin = "card", width = "100%", height = 56, padding = 8, visible = false,
             flexDirection = "row", alignItems = "center", gap = 8,
-            children = { UI.Panel { flexGrow = 1, flexShrink = 1, gap = 2, children = { t, sub } }, b },
+            children = { ico, UI.Panel { flexGrow = 1, flexShrink = 1, gap = 2, children = { t, sub } }, b },
         }
         meleeRows[i] = row
         subChildren[#subChildren + 1] = row.root
@@ -1154,6 +1265,7 @@ function M.Enter(data)
     local initView = (data.view and VALID_VIEWS[data.view]) and data.view or "hub"
     S = {
         view = initView,
+        meleeTab = data.meleeTab or "melee",
         certPage = certPage,
         pulseT = 0,
         hotspots = {},
@@ -1185,6 +1297,7 @@ function M._GetQa()
         goBack = goBack,
         topbar = topbar,
         backHubInnerBtn = backHubInnerBtn,
+        meleeRows = meleeRows,
         Economy = Economy,
     }
 end

@@ -54,9 +54,9 @@ local refreshUI
 
 local ACC_CHIPS = {
     { key = "none",          label = "素链",   icon = "Textures/Cabinet/silk_cord.png" },
-    { key = "gold_spacer",   label = "鎏金珠", icon = "Textures/Cabinet/multi_beads.png", col = { 246, 206, 98 } },
-    { key = "baroque_pearl", label = "南洋珠", icon = "Textures/Cabinet/cut_oval.png",    col = { 244, 238, 224 }, tint = { 248, 240, 228, 255 } },
-    { key = "meteor_clasp",  label = "星纹扣", icon = "Textures/Cabinet/gem_brooch.png",  col = { 174, 198, 236 }, tint = { 196, 214, 242, 255 } },
+    { key = "gold_spacer",   label = "鎏金珠", icon = "Textures/Metal/acc_gold_spacer.png",   col = { 246, 206, 98 } },
+    { key = "baroque_pearl", label = "南洋珠", icon = "Textures/Metal/acc_baroque_pearl.png", col = { 244, 238, 224 } },
+    { key = "meteor_clasp",  label = "星纹扣", icon = "Textures/Cabinet/gem_brooch.png",     col = { 174, 198, 236 }, tint = { 196, 214, 242, 255 } },
 }
 local ACC_BY_KEY = {}
 for _, ac in ipairs(ACC_CHIPS) do ACC_BY_KEY[ac.key] = ac end

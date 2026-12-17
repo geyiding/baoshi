@@ -828,7 +828,7 @@ local SPECIAL_TAG_INFO = {
 function Overlay:Draw(vg, w, h, opts)
     opts = opts or {}
 
-    if opts.specials then
+    if opts.specials and not opts.hideTags then
         for _, sp in ipairs(opts.specials) do
             if sp.found and not sp.taken then
                 local info = SPECIAL_TAG_INFO[sp.kind]
@@ -841,13 +841,17 @@ function Overlay:Draw(vg, w, h, opts)
                     }
                 end
                 if info then
+                    local ready = (sp.collectible ~= false)
+                    local lbl = ready and info.label or (info.label .. "·待凿")
+                    local col = ready and info.col or { 176, 174, 168, 220 }
                     local sx, sy = Kit.WorldToCanvas(sp.pos, w, h)
                     if sx and sy then
-                        local pw, ph = info.w, 17
+                        local pw = ready and info.w or (info.w + 20)
+                        local ph = 17
                         local px = max(8, min(w - pw - 8, sx - pw * 0.5))
                         local py = max(58, min(h - 104, sy + 20))
-                        Draw.RoundRect(vg, px, py, pw, ph, 8, nvgRGBA(11, 17, 15, 212), nvgRGBA(223, 193, 134, 135), 0.9)
-                        Draw.TextFit(vg, px + pw * 0.5, py + ph * 0.5, info.label, pw - 8, 10.5, info.col, "c", "m", "serif", "bold")
+                        Draw.RoundRect(vg, px, py, pw, ph, 8, nvgRGBA(11, 17, 15, 212), nvgRGBA(223, 193, 134, ready and 135 or 72), 0.9)
+                        Draw.TextFit(vg, px + pw * 0.5, py + ph * 0.5, lbl, pw - 8, 10.5, col, "c", "m", "serif", "bold")
                     end
                 end
             end
@@ -1003,9 +1007,13 @@ function Overlay:Draw(vg, w, h, opts)
                 end
             end
 
-            local cr = floor(min(255, (bf.rgb[1] or 1) * 255))
-            local cg = floor(min(255, (bf.rgb[2] or 0.8) * 255))
-            local cb = floor(min(255, (bf.rgb[3] or 0.4) * 255))
+            local r0, g0, b0 = bf.rgb[1] or 1, bf.rgb[2] or 0.8, bf.rgb[3] or 0.4
+            if r0 > 1.05 or g0 > 1.05 or b0 > 1.05 then
+                r0, g0, b0 = r0 / 255, g0 / 255, b0 / 255
+            end
+            local cr = floor(min(255, max(0, r0 * 255)))
+            local cg = floor(min(255, max(0, g0 * 255)))
+            local cb = floor(min(255, max(0, b0 * 255)))
             if nvgRadialGradient and nvgFillPaint then
                 local gp = nvgRadialGradient(vg, px, py, 4, 28 * sc, nvgRGBA(cr, cg, cb, 145), nvgRGBA(cr, cg, cb, 0))
                 nvgBeginPath(vg)

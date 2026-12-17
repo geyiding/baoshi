@@ -229,7 +229,8 @@ function M.Build()
 
             -- 标题区
             Draw.TextFit(vg, w * 0.5, ly.hdrY + 12, "矿口整备", w - 40, 21, C.gold, "c", "m", "serif", "bold", 1.2)
-            Draw.TextFit(vg, w * 0.5, ly.hdrY + 34, "深岩老坑", w - 40, 12, C.paper2, "c", "m", "serif", "normal", 0.6)
+            local depthSub = string.format("深岩老坑 · 已掘 %.1f米 · 第%d段", S.totalDepthM or 0, (S.seam or 0) + 1)
+            Draw.TextFit(vg, w * 0.5, ly.hdrY + 34, depthSub, w - 40, 12, C.paper2, "c", "m", "serif", "normal", 0.6)
 
             -- 体力条面板
             local px, pw = ly.panelX, ly.panelW
@@ -380,17 +381,25 @@ end
 function M.Enter(data)
     data = data or {}
     Store.DepositHaulToWarehouse()
+    local sh = Store.EnsureMineShaft()
     MinePreload.SetDistrict("local_pit")
     Gfx.Set3DActive(false)
     Gfx.SetBgColor(0.022, 0.016, 0.014)
+    local totalM = (sh and sh.totalM) or 0
+    local seam = (sh and sh.seam) or 0
     S = {
         returnStage = data.returnStage or "home",
         returnData = data.returnData or {},
+        totalDepthM = totalM,
+        seam = seam,
         toolRects = {},
         lastW = 0,
         lastH = 0,
         ly = nil,
     }
+    if startBtn then
+        startBtn:SetText((totalM >= 0.3) and "继续下矿" or "开始下矿")
+    end
     syncLayout(CanvasMetrics.Width(), CanvasMetrics.Height())
     Kit.RefreshChrome()
 end

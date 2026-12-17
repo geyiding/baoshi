@@ -287,20 +287,43 @@ function M.OreVeinInfo(ore)
     return findOreVein(ore.oreType, ore.veinId, ore.depthTier)
 end
 
+M.ORE_STACK_MAX_G = 1000
+
+function M.OreWeightG(ore)
+    if ore and tonumber(ore.weightG) then
+        return max(10, floor(tonumber(ore.weightG) + 0.5))
+    end
+    local isBig = (ore and (ore.shapeId == "s2x2" or (tonumber(ore.mass) or 1) >= 3))
+    return isBig and 3000 or 1000
+end
+
+function M.FormatWeight(g)
+    g = max(0, floor((tonumber(g) or 0) + 0.5))
+    if g >= 1000 then
+        if g % 1000 == 0 then
+            return string.format("%dkg", floor(g / 1000))
+        end
+        local s = string.format("%.2f", g / 1000):gsub("0+$", ""):gsub("%.$", "")
+        return s .. "kg"
+    end
+    return string.format("%dg", g)
+end
+
 function M.RefineFee(ore)
     ore = ore or {}
-    local isBig = (ore.shapeId == "s2x2") or ((tonumber(ore.mass) or 1) >= 3)
-    if ore.oreType == "silver" then
-        return isBig and 40 or 15
-    end
-    return isBig and 900 or 350
+    local kg = max(0.05, M.OreWeightG(ore) / 1000.0)
+    local base = (ore.oreType == "silver") and 15 or 350
+    local minFee = (ore.oreType == "silver") and 2 or 20
+    return max(minFee, floor(base * kg + 0.5))
 end
 
 function M.OreSellPrice(ore)
     ore = ore or {}
     local v = findOreVein(ore.oreType, ore.veinId, ore.depthTier)
-    local isBig = (ore.shapeId == "s2x2") or ((tonumber(ore.mass) or 1) >= 3)
-    return isBig and (v.sell4 or 8400) or (v.sell1 or 2800)
+    local kg = max(0.05, M.OreWeightG(ore) / 1000.0)
+    local base = v.sell1 or ((ore.oreType == "silver") and 35 or 2800)
+    local minSell = (ore.oreType == "silver") and 5 or 100
+    return max(minSell, floor(base * kg + 0.5))
 end
 
 function M.OrePurityTier(purity)
@@ -317,9 +340,9 @@ end
 
 function M.RefineYieldPts(ore)
     ore = ore or {}
-    local mass = max(1, tonumber(ore.mass) or (ore.shapeId == "s2x2" and 3 or 1))
+    local kg = max(0.05, M.OreWeightG(ore) / 1000.0)
     local p = max(0.12, min(0.99, tonumber(ore.purity) or 0.50))
-    return max(15, floor(mass * p * 125 + 0.5))
+    return max(5, floor(kg * p * 125 + 0.5))
 end
 
 function M.MakeOreChunk(seed, oreType, depthTier, opts)
@@ -337,11 +360,18 @@ function M.MakeOreChunk(seed, oreType, depthTier, opts)
     local depth = vein.depth
 
     local shapeId = opts.shapeId
-    if shapeId ~= "s1x1" and shapeId ~= "s2x2" then
-        local bigChance = (depth == 1 and 0.20) or (depth == 2 and 0.42) or 0.65
-        shapeId = (r1 < bigChance) and "s2x2" or "s1x1"
+    local weightG
+    if opts.weightG then
+        shapeId = "s1x1"
+        weightG = max(10, floor(tonumber(opts.weightG) + 0.5))
+    else
+        if shapeId ~= "s1x1" and shapeId ~= "s2x2" then
+            local bigChance = (depth == 1 and 0.20) or (depth == 2 and 0.42) or 0.65
+            shapeId = (r1 < bigChance) and "s2x2" or "s1x1"
+        end
+        weightG = (shapeId == "s2x2") and 3000 or 1000
     end
-    local mass = (shapeId == "s2x2") and 3 or 1
+    local mass = floor(weightG / 10 + 0.5) / 100
 
     local bell = 0.5 * (r2 + r3)
     local span = vein.pMax - vein.pMin
@@ -368,6 +398,7 @@ function M.MakeOreChunk(seed, oreType, depthTier, opts)
         veinName = vein.name,
         clue = clue,
         purity = p,
+        weightG = weightG,
         mass = mass,
     }
 end

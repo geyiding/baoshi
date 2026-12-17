@@ -148,6 +148,7 @@ function Start()
 
     local modalList = Modals.Build({
         onResetDone = function()
+            MinePreload.Invalidate()
             App.Goto("home", {}, true)
         end,
     })
@@ -200,7 +201,7 @@ function Start()
     App.onEnter = function(name)
         Audio.OnStageEnter(name)
     end
-    _G.GameRuntime = { App = App, Audio = Audio, Modals = Modals, Task = Task, Kit = Kit, MinePreload = MinePreload, UI = UI, Store = Store, Backpack = Backpack, Warehouse = Warehouse, OwnedPicker = OwnedPicker, MountHelper = MountHelper, PieceDetailModal = PieceDetailModal, Require = require }
+    _G.GameRuntime = { App = App, Audio = Audio, Gfx = Gfx, Modals = Modals, Task = Task, Kit = Kit, MinePreload = MinePreload, UI = UI, Store = Store, Backpack = Backpack, Warehouse = Warehouse, OwnedPicker = OwnedPicker, MountHelper = MountHelper, PieceDetailModal = PieceDetailModal, Require = require }
     App.Goto(bootStage, bootData, true)
     print("=== 《宝匠：从矿工到珠宝大师》启动 -> " .. bootStage .. " ===")
 end
