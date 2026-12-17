@@ -7,9 +7,13 @@ local Store = require("Core/Store")
 local Config = require("Config")
 local Economy = require("Core/Economy")
 local JadeData = require("Data/JadeData")
+local Pack = require("Core/Pack")
+local Species = require("Data/Species")
+local Cuts = require("Data/Cuts")
 local Audio = require("Core/Audio")
 local Gfx = require("Core/Gfx")
 local Warehouse = require("Gui/Warehouse")
+local OwnedPicker = require("Gui/OwnedPicker")
 local App = require("App")
 
 local M = {}
@@ -118,6 +122,98 @@ local function openWarehouseBench()
             if r then App.Goto("jadecut", { rough = r, fromWorkshop = true, publicMode = true }) end
         end,
         onChanged = refreshOpenBtn,
+    })
+end
+
+local function openSemiWarehouse()
+    local flushed = false
+    for _, sl in ipairs(Store.state.jadeSlabs or {}) do
+        local _, updated = Store.EnsureSlabFitVals(sl)
+        if updated then flushed = true end
+    end
+    if flushed then Store.Flush() end
+
+    local items = {}
+    for _, sl in ipairs(Store.state.jadeSlabs or {}) do
+        Pack.InitRoughShape(sl.rough)
+        local fitNames = {}
+        for _, pk in ipairs(JadeData.PlanProductsForStone(sl.rough.stone)) do
+            if Store.JadeSlabSupportsProduct(sl, pk) then
+                local info = JadeData.PRODUCTS[pk]
+                if info then fitNames[#fitNames + 1] = info.name end
+            end
+        end
+        local sName = JadeData.StoneName(sl.rough.stone)
+        local zw = JadeData.ZhongWord(sl.rough.zhong or 0.6, sl.rough.stone)
+        local subStr = (#fitNames > 0)
+            and string.format("可做:%s · 估%s金", table.concat(fitNames, "/"), Kit.FmtMoney(sl.bestVal or 0))
+            or "料薄/跨裂 · 点击回收"
+        items[#items + 1] = {
+            key = sl.id,
+            label = string.format("%s · %s", sName, zw),
+            sub = subStr,
+            icon = sl.rough.sprite,
+            active = true,
+            dotCol = (#fitNames > 0) and C.jade or C.warn,
+            kind = "slab",
+            slab = sl,
+        }
+    end
+    for _, lg in ipairs(Store.state.looseGems or {}) do
+        local sp = Species.SPECIES[lg.rough.species]
+        local cut = Cuts.CUTS[lg.cutId]
+        items[#items + 1] = {
+            key = lg.id,
+            label = string.format("%s · %s", sp and sp.name or "宝石", cut and cut.name or "切工"),
+            sub = string.format("%.2fct · 抛光%d%%", tonumber(lg.carat) or 1.0, floor((lg.polish or 0.96) * 100 + 0.5)),
+            piece = {
+                kind = "gem",
+                loose = true,
+                species = lg.rough.species,
+                cut = lg.cutId,
+                sat = lg.rough.sat,
+                phenom = lg.rough.phenom or lg.rough.rare,
+            },
+            active = true,
+            dotCol = C.gold,
+            kind = "gem",
+            gem = lg,
+        }
+    end
+
+    OwnedPicker.Open({
+        title = "半料仓库",
+        items = items,
+        confirmText = "前往加工",
+        emptyText = "暂无半料与裸石",
+        footerAction = (#items > 0)
+            and { text = "去精工台", onClick = function() App.Goto("crafthub", {}) end }
+            or { text = "去下料", onClick = openWarehouseBench },
+        onSelect = function(it)
+            if not it then return end
+            if it.kind == "slab" and it.slab then
+                App.Goto("jadeplan", {
+                    slabId = it.slab.id,
+                    rough = it.slab.rough,
+                    cut = it.slab.cut,
+                    usedB = it.slab.usedB,
+                    usedA = it.slab.usedA,
+                    returnStage = "workshop",
+                })
+            elseif it.kind == "gem" and it.gem then
+                if Store.TotalIngots() > 0 then
+                    App.session = Store.BuildSessionFromLooseGem(it.gem)
+                    App.Goto("setting", {
+                        looseGemId = it.gem.id,
+                        metal = Store.BestOwnedMetal(1),
+                        returnStage = "workshop",
+                    })
+                else
+                    Kit.ShowToast("暂无金银锭，先备锭镶嵌")
+                    App.Goto("crafthub", { tab = "mount" })
+                end
+            end
+        end,
     })
 end
 
@@ -284,7 +380,25 @@ function M.Build()
             Draw.TextFit(vg, w * 0.5, 62, string.format("匠心工坊 · 第 %d 天", Store.state.day or 1), w - 32, 12.5, C.gold, "c", "m", "serif", "bold", 0.5)
 
             local haulN = #(Store.state.warehouse or {})
+            local slabN = #(Store.state.jadeSlabs or {})
+            local gemN = #(Store.state.looseGems or {})
+            local semiN = slabN + gemN
             local pw, ph = 114, 44
+
+            -- 0. 左侧木盘：半料仓库（切好半片与抛光裸石）
+            local tx1, ty1 = ox + dw * 0.175, oy + dh * 0.472
+            local px1 = clampPlaqueX(ox + dw * 0.195, pw, w)
+            local py1 = floor(oy + dh * 0.345)
+            local semiSub = semiN > 0 and string.format("切料%d · 裸石%d", slabN, gemN) or "空置 · 切后存此"
+            local r1 = Draw.CalloutPlaque(vg, {
+                x = px1, y = py1, w = pw, h = ph,
+                tx = tx1, ty = ty1,
+                bx = tx1, by = py1 + ph + 14,
+                title = "半料仓库",
+                sub = semiSub,
+                showDot = semiN > 0,
+                dotColor = C.gold,
+            })
 
             -- 1. 右侧磨盘研习：铭牌移至右下空木桌面，金线向上引至铜制刻面磨盘
             local tx2, ty2 = ox + dw * 0.85, oy + dh * 0.50
@@ -314,6 +428,8 @@ function M.Build()
             })
 
             S.hotspots = {
+                { act = "semis",   x = r1.x, y = r1.y, w = r1.w, h = r1.h },
+                { act = "semis",   x = max(0, ox), y = oy + dh * 0.41, w = dw * 0.44, h = dh * 0.135 },
                 { act = "upgrade", x = r2.x, y = r2.y, w = r2.w, h = r2.h },
                 { act = "upgrade", x = min(w * 0.58, ox + dw * 0.60), y = oy + dh * 0.41, w = max(w * 0.42, dw * 0.40), h = dh * 0.18 },
                 { act = "open",    x = r3.x, y = r3.y, w = r3.w, h = r3.h },
@@ -334,6 +450,8 @@ function M.Build()
                     Audio.Play("click", 0.75)
                     if hs.act == "upgrade" then
                         openUpgradeModal()
+                    elseif hs.act == "semis" then
+                        openSemiWarehouse()
                     else
                         openWarehouseBench()
                     end
@@ -380,6 +498,8 @@ function M.Enter(data)
         openUpgradeModal()
     elseif data.modal == "warehouse" then
         openWarehouseBench()
+    elseif data.modal == "semis" then
+        openSemiWarehouse()
     end
 end
 
@@ -387,6 +507,7 @@ function M.Update(_)
 end
 
 function M.Exit()
+    OwnedPicker.Close()
     if upgradeMask then upgradeMask:SetVisible(false) end
     S = nil
 end
@@ -399,6 +520,8 @@ function M._GetQa()
         vaultBtn = vaultBtn,
         upgradeMask = upgradeMask,
         openUpgradeModal = openUpgradeModal,
+        openSemiWarehouse = openSemiWarehouse,
+        OwnedPicker = OwnedPicker,
         refreshUpgradeModal = refreshUpgradeModal,
         upgPrevBtn = upgPrevBtn,
         upgNextBtn = upgNextBtn,

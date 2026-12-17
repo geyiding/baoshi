@@ -29,7 +29,8 @@ local page, topbar, goBtn, clearBtn, saveBtn
 ---@type table<integer, table>
 local prodSlotBtns = {}
 
-local MAX_ITEMS = 4
+local MAX_ITEMS = 16
+local MAX_RECOMMEND_ITEMS = 10
 
 local function isCarvePlan()
     return S ~= nil and S.items[1] ~= nil and S.items[1].kind == "carving"
@@ -257,7 +258,7 @@ local function addOrPlaceProduct(kind)
     end
 
     if #S.items >= MAX_ITEMS then
-        Kit.ShowToast("单片最多规划 4 件", true)
+        Kit.ShowToast(string.format("单片最多规划 %d 件", MAX_ITEMS), true)
         return
     end
 
@@ -311,7 +312,7 @@ local function recommendLayout()
             S.sel = 1
         end
     else
-        while #S.items < MAX_ITEMS do
+        while #S.items < MAX_RECOMMEND_ITEMS do
             local added = false
             for _, k in ipairs(ranked) do
                 local en = makePlannedEntry(k, S.rough, S.fieldB, S.cut, S.bests, S.items)
@@ -370,9 +371,13 @@ local function saveRemainingAndLeave(silent)
     local bv = bestSingleValue()
     if not S.committed and not S.scrapMode and S.rough and S.origCut and not S.slabId and bv > 0 then
         local opts = (S.halfKey == "A") and { usedB = true, usedA = false } or { usedB = false, usedA = true }
+        opts.fitVals = Pick.ExtractFitVals(S.bests)
         local slab = Store.AddJadeSlab(S.rough, S.origCut, bv, opts)
         if slab then
             S.slabId = slab.id
+            if Store.slabBestsCache and S.bests then
+                Store.slabBestsCache[slab.id] = S.bests
+            end
             Store.Flush()
             if not silent then Kit.ShowToast("切料已暂存") end
         end
@@ -802,8 +807,21 @@ function M.Enter(data)
         field:ClipPlane(origCut.n.x, origCut.n.y, origCut.n.z, origCut.d, halfKey == "A")
     end
 
-    local bests = data.bests or (halfKey == "A" and data.bestsA) or Pick.BestPlacements(rough, field, activeCut)
-    if not bests.carving then
+    local preferKind = data.preferKind
+    local lockProduct = (data.lockProduct == true and preferKind ~= nil)
+    local bests = data.bests
+        or (halfKey == "A" and data.bestsA)
+        or (data.slabId and Store.slabBestsCache and Store.slabBestsCache[data.slabId])
+    if not bests then
+        if lockProduct then
+            bests = { [preferKind] = Pick.BestPlacement(rough, field, activeCut, preferKind) }
+        else
+            bests = Pick.BestPlacements(rough, field, activeCut)
+            if data.slabId and Store.slabBestsCache then
+                Store.slabBestsCache[data.slabId] = bests
+            end
+        end
+    elseif not bests.carving and not (lockProduct and preferKind ~= "carving") then
         bests.carving = Pick.BestPlacement(rough, field, activeCut, "carving")
     end
 
@@ -823,8 +841,6 @@ function M.Enter(data)
 
     local bMat = JadeMat.BoulderMaterial(rough, { revealCore = true })
     local prodOrder = JadeData.PlanProductsForStone(rough.stone)
-    local preferKind = data.preferKind
-    local lockProduct = (data.lockProduct == true and preferKind ~= nil)
 
     local stoneNode = root:CreateChild("JadeSlabSingle")
     local outNorm = Vector3(-activeCut.n.x, -activeCut.n.y, -activeCut.n.z)
@@ -850,12 +866,12 @@ function M.Enter(data)
     end
     local items = {}
     if defKind and bests[defKind] and bests[defKind].f then
-        local bf = bests[defKind].f
-        local it = { kind = defKind, f = V(bf.x, bf.y, bf.z), rotA = 0.0, M = nil, eval = nil, conflict = false }
-        it.M = Pick.PickMatrix(it.kind, activeCut.n, it.f, 0.0)
-        it.eval = Pick.EvalPick(rough, field, it.kind, it.M)
-        if not it.eval.outOfBounds and not it.eval.crackBlocked and (it.eval.fit or 0) > 0.985 and it.eval.value > 0 then
-            items[1] = it
+        local defB = bests[defKind]
+        local bf = defB.f
+        local m = defB.M or Pick.PickMatrix(defKind, activeCut.n, bf, 0.0)
+        local ev = defB.e or Pick.EvalPick(rough, field, defKind, m)
+        if ev and not ev.outOfBounds and not ev.crackBlocked and (ev.fit or 0) > 0.985 and (ev.value or 0) > 0 then
+            items[1] = { kind = defKind, f = V(bf.x, bf.y, bf.z), rotA = 0.0, M = m, eval = ev, conflict = false }
         end
     end
 

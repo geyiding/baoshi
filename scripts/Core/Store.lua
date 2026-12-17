@@ -321,6 +321,18 @@ local function sanitizeJadeSlab(s)
     local dVal = tonumber(s.cut.d) or 0
     local rough = cloneRoughForStore(s.rough)
     if not rough then return nil end
+    local fitVals = nil
+    if type(s.fitVals) == "table" then
+        fitVals = {}
+        for k, v in pairs(s.fitVals) do
+            if type(k) == "string" then
+                local iv = math.floor(tonumber(v) or 0)
+                if iv > 0 then
+                    fitVals[k] = iv
+                end
+            end
+        end
+    end
     return {
         id = (type(s.id) == "string" and s.id ~= "") and s.id or M.NewId(),
         rough = rough,
@@ -328,6 +340,7 @@ local function sanitizeJadeSlab(s)
         bestVal = math.max(0, math.floor(tonumber(s.bestVal) or 0)),
         usedB = usedB,
         usedA = usedA,
+        fitVals = fitVals,
         day = math.max(1, math.floor(tonumber(s.day) or 1)),
     }
 end
@@ -530,6 +543,7 @@ local function normalizeState(d)
             if not r.stone or not JadeData.STONES[r.stone] then r.stone = "jade" end
         end
     end
+    M.slabBestsCache = {}
     st.jadeSlabs = {}
     if type(d.jadeSlabs) == "table" then
         local cap = M.JADE_SLAB_CAP or 40
@@ -1481,6 +1495,7 @@ end
 
 M.JADE_SLAB_CAP = 40
 M.LOOSE_GEM_CAP = 30
+M.slabBestsCache = {}
 
 function M.AddJadeSlab(rough, cut, bestVal, opts)
     if not M.state or type(rough) ~= "table" or type(cut) ~= "table" then
@@ -1498,6 +1513,7 @@ function M.AddJadeSlab(rough, cut, bestVal, opts)
         bestVal = bestVal,
         usedB = opts.usedB == true,
         usedA = opts.usedA == true,
+        fitVals = opts.fitVals,
         day = M.state.day or 1,
     })
     if not clean then
@@ -1518,6 +1534,7 @@ end
 
 function M.RemoveJadeSlab(id)
     if not id or not M.state or type(M.state.jadeSlabs) ~= "table" then return nil end
+    M.slabBestsCache[id] = nil
     local list = M.state.jadeSlabs
     for i = 1, #list do
         if list[i].id == id then
@@ -1542,9 +1559,29 @@ function M.MarkJadeSlabHalves(id, usedB, usedA)
     return true
 end
 
+function M.EnsureSlabFitVals(slab)
+    if type(slab) ~= "table" or (slab.usedB and slab.usedA) or type(slab.rough) ~= "table" then
+        return {}, false
+    end
+    if type(slab.fitVals) == "table" then
+        return slab.fitVals, false
+    end
+    local Pick = require("Jade/Pick")
+    local fv, bests = Pick.ComputeSlabFitVals(slab)
+    slab.fitVals = fv
+    if slab.id and bests then
+        M.slabBestsCache[slab.id] = bests
+    end
+    M.MarkDirty()
+    return fv, true
+end
+
 function M.JadeSlabSupportsProduct(slab, prodKind)
     if type(slab) ~= "table" or (slab.usedB and slab.usedA) or type(slab.rough) ~= "table" then
         return false
+    end
+    if type(slab.fitVals) == "table" then
+        return (tonumber(slab.fitVals[prodKind]) or 0) > 0
     end
     local stone = slab.rough.stone or "jade"
     for _, k in ipairs(JadeData.PlanProductsForStone(stone)) do

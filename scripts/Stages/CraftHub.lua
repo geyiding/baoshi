@@ -412,8 +412,20 @@ local function evalRecipe(rec)
     return { ready = false, reqText = "", ownText = "", btnText = "前往", btnVariant = "secondary" }
 end
 
-local function refreshSelection()
+local function ensureAllSlabFitVals()
+    local flushed = false
+    for _, sl in ipairs(Store.state.jadeSlabs or {}) do
+        local _, updated = Store.EnsureSlabFitVals(sl)
+        if updated then flushed = true end
+    end
+    if flushed then
+        Store.Flush()
+    end
+end
+
+local function refreshSelection(preferSelKey)
     if not S then return end
+    ensureAllSlabFitVals()
     local ord = S.focusOrder or (Store.state.orders and Store.state.orders[1]) or nil
     for _, tb in ipairs(TABS) do
         local btn = tabBtns[tb.key]
@@ -426,29 +438,67 @@ local function refreshSelection()
         end
     end
 
-    local list = RECIPES[S.tab] or {}
-    S.selIdx = max(1, min(#list, S.selIdx or 1))
-    local rec = list[S.selIdx]
-    local ev = rec and evalRecipe(rec) or nil
+    local rawList = RECIPES[S.tab] or {}
+    local evalCache = {}
+    local visibleList = {}
+    for _, r in ipairs(rawList) do
+        local ev = evalRecipe(r)
+        evalCache[r.key] = ev
+        if S.tab ~= "jade" or ev.ready then
+            visibleList[#visibleList + 1] = r
+        end
+    end
+    S.evalCache = evalCache
+    S.visibleList = visibleList
+
+    if #visibleList == 0 then
+        S.selIdx = 0
+    elseif preferSelKey then
+        local foundIdx = nil
+        for i, r in ipairs(visibleList) do
+            if r.key == preferSelKey then foundIdx = i; break end
+        end
+        S.selIdx = foundIdx or 1
+    else
+        S.selIdx = max(1, min(#visibleList, S.selIdx or 1))
+    end
+
+    local rec = (S.selIdx >= 1) and visibleList[S.selIdx] or nil
+    local ev = rec and evalCache[rec.key] or nil
     S.curEval = ev
 
-    if actionBtn and ev then
-        actionBtn:SetText(ev.btnText or "开始加工")
-        actionBtn:SetVisualState(ev.btnVariant == "gold" and "gold" or "jade", ev.btnVariant == "gold" and { 24, 28, 24, 255 } or { 246, 252, 244, 255 }, 1.0)
+    if actionBtn then
+        if rec and ev then
+            local blockedJade = (rec.cat == "jade" and not ev.ready)
+            actionBtn:SetDisabled(blockedJade)
+            actionBtn:SetText(blockedJade and "暂无符合半料" or (ev.btnText or "开始加工"))
+            actionBtn:SetVisualState(
+                ev.btnVariant == "gold" and "gold" or "jade",
+                ev.btnVariant == "gold" and { 24, 28, 24, 255 } or { 246, 252, 244, 255 },
+                blockedJade and 0.65 or 1.0
+            )
+        else
+            actionBtn:SetDisabled(true)
+            actionBtn:SetText("暂无符合半料")
+            actionBtn:SetVisualState("jade", { 196, 188, 174, 195 }, 0.60)
+        end
     end
 end
 
-local function switchTab(tabKey, selKey)
+local function switchTab(tabKey, selKey, warnMissing)
     if not S or not RECIPES[tabKey] then return end
     S.tab = tabKey
-    local idx = 1
-    if selKey then
-        for i, r in ipairs(RECIPES[tabKey]) do
-            if r.key == selKey then idx = i; break end
+    refreshSelection(selKey)
+    if warnMissing and selKey and tabKey == "jade" then
+        local cur = (S.selIdx and S.selIdx >= 1) and (S.visibleList or {})[S.selIdx] or nil
+        if not cur or cur.key ~= selKey then
+            local targetName = selKey
+            for _, r in ipairs(RECIPES.jade or {}) do
+                if r.key == selKey then targetName = r.name; break end
+            end
+            Kit.ShowToast(string.format("暂无可做「%s」的半料", targetName), true)
         end
     end
-    S.selIdx = idx
-    refreshSelection()
 end
 
 local function launchJadeEntry(entry, rec)
@@ -513,9 +563,14 @@ end
 
 local function triggerAction()
     if not S then return end
-    local rec = (RECIPES[S.tab] or {})[S.selIdx or 1]
+    local list = S.visibleList or {}
+    local rec = (S.selIdx and S.selIdx >= 1) and list[S.selIdx] or nil
     local ev = rec and evalRecipe(rec) or nil
     if not rec or not ev then return end
+    if rec.cat == "jade" and not ev.ready then
+        refreshSelection()
+        return
+    end
 
     if not ev.ready then
         goLackTarget(ev.lackKind)
@@ -747,7 +802,8 @@ function M.Build()
             local y0 = floor(gridTop + max(4, (innerH - totalGridH) * 0.5))
 
             S.cellRects = {}
-            local list = RECIPES[S.tab] or {}
+            local list = S.visibleList or {}
+            local evalCache = S.evalCache or {}
             for slot = 0, 5 do
                 local idx = slot + 1
                 local col = slot % 3
@@ -756,7 +812,7 @@ function M.Build()
                 local sy = y0 + row * rowStride
                 local rec = list[idx]
                 local isSel = (rec ~= nil and idx == (S.selIdx or 1))
-                local ev = rec and evalRecipe(rec) or nil
+                local ev = rec and (evalCache[rec.key] or evalRecipe(rec)) or nil
 
                 if rec then
                     S.cellRects[idx] = { x = sx, y = sy, w = cs, h = cs + 24 }
@@ -806,13 +862,16 @@ function M.Build()
                     nvgStroke(vg)
                 end
             end
+            if #list == 0 then
+                Draw.TextFit(vg, w * 0.5, y0 + rowStride - 10, "暂无可加工半料", gw - 16, 14, { 228, 218, 196, 215 }, "c", "m", "serif", "normal")
+            end
 
             -- 底部洁净素宣详情卡
             local slipX, slipW = 16, w - 32
             Draw.NineSlice(vg, "Textures/UI/card_order_ivory.png", slipX, dockY, slipW, dockH, ORDER_CARD_SLICE, 1.0)
 
-            local curRec = list[S.selIdx or 1]
-            local curEv = curRec and (S.curEval or evalRecipe(curRec)) or nil
+            local curRec = (S.selIdx and S.selIdx >= 1) and list[S.selIdx] or nil
+            local curEv = curRec and (S.curEval or evalCache[curRec.key]) or nil
             if curRec and curEv then
                 local lcx, lcy = slipX + 54, dockY + 58
                 if nvgRadialGradient then
@@ -854,6 +913,10 @@ function M.Build()
                 Draw.Text(vg, rx, dockY + 90, "当前库存", 12, { 112, 92, 68, 255 }, "l", "m", "serif", "normal")
                 local ownCol = curEv.ready and { 36, 122, 74, 255 } or { 164, 58, 44, 255 }
                 Draw.TextFit(vg, slipX + slipW - 18, dockY + 90, curEv.ownText or "", rw - 58, 12, ownCol, "r", "m", "serif", "normal")
+            elseif S.tab == "jade" then
+                Draw.TextFit(vg, slipX + slipW * 0.5, dockY + 46, "暂无符合半料", slipW - 36, 16, { 68, 52, 36, 235 }, "c", "m", "serif", "bold")
+                local subEmpty = (#(Store.state.jadeSlabs or {}) > 0) and "现有切料暂无适配坯型" or "请先前往工坊下料切石"
+                Draw.TextFit(vg, slipX + slipW * 0.5, dockY + 74, subEmpty, slipW - 36, 12, { 112, 92, 68, 225 }, "c", "m", "serif", "normal")
             end
         end,
         onDown = function(x, y)
@@ -871,7 +934,7 @@ function M.Build()
                 local ot, ok = orderTargetTabAndKey(ord)
                 if ot then
                     Audio.Play("click", 0.65)
-                    switchTab(ot, ok)
+                    switchTab(ot, ok, true)
                 end
                 return
             end
@@ -937,6 +1000,8 @@ function M.Enter(data)
         returnStage = data.returnStage,
         returnData = data.returnData,
         cellRects = {},
+        visibleList = {},
+        evalCache = {},
     }
     if topbar and topbar.backBtn then
         topbar.backBtn:SetText(S.returnStage == "market" and "经营" or "工坊")

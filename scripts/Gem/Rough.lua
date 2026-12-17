@@ -70,19 +70,19 @@ function M.MakeRough(seed, opts)
         end
     end
     local sp = Species.SPECIES[species]
-    local sat = species == "diamond" and ((r() ^ 1.4) * 0.65) or (0.55 + r() * 0.75)
-    local clarity = (r() ^ 1.7) * (species == "emerald" and 0.95 or 0.7)
+    local sat = species == "diamond" and ((r() ^ 1.6) * 0.55) or (0.28 + (r() ^ 1.5) * 0.92)
+    local clarity = (r() ^ 1.10) * (species == "emerald" and 0.98 or 0.88)
     return {
         id = "r" .. toBase36(seed),
         seed = seed,
         species = species,
         habit = sp.habit,
         matrix = sp.matrix,
-        size = 0.62 + r() * 0.38,
+        size = 0.48 + r() * 0.44,
         lump = 1.0 + r() * 0.35,
         sat = sat,
         clarity = clarity,
-        rare = r() < 0.06 and "galaxy" or nil,
+        rare = r() < 0.015 and "galaxy" or nil,
     }
 end
 

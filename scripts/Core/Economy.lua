@@ -412,10 +412,10 @@ function M.GenerateDailyMarket(day)
     for _ = 1, 3 do rng() end
     local list = {}
 
-    -- 槽 1：亲民练手全皮料（40% 入门玉石 / 60% 新场或老后江）
+    -- 槽 1：亲民练手全皮料（入门青金/南红或新场/老后江，确保 3000 起步金买得起）
     local s1 = day * 977 + 150
-    if rng() < 0.40 then
-        local nonJade = { "lapis", "nanhong", "hetian" }
+    if rng() < 0.45 then
+        local nonJade = (fame < 20) and { "lapis", "nanhong" } or { "lapis", "nanhong", "hetian" }
         local nonJadeOrig = { lapis = "青金原石", nanhong = "南红联合料", hetian = "和田山流水" }
         local st = nonJade[floor(rng() * #nonJade) + 1]
         list[1] = JadeData.MakeJadeRough(s1, {
@@ -425,14 +425,15 @@ function M.GenerateDailyMarket(day)
             form = "raw",
         })
     else
-        local oid = JadeData.PickJadeOrigin(rng, { { "xinchang", 70 }, { "houjiang", 30 } })
+        local oidPool1 = (fame < 20) and { { "xinchang", 88 }, { "houjiang", 12 } } or { { "xinchang", 70 }, { "houjiang", 30 } }
+        local oid = JadeData.PickJadeOrigin(rng, oidPool1)
         list[1] = JadeData.MakeJadeRough(s1, { stone = "jade", originId = oid, form = "raw" })
     end
 
     -- 槽 2：进度贴合场口料（50% 开窗 / 50% 全皮）
     local s2 = day * 977 + 281
     local pool2 = fame < 20
-        and { { "xinchang", 35 }, { "houjiang", 40 }, { "nanqi", 25 } }
+        and { { "xinchang", 60 }, { "houjiang", 30 }, { "nanqi", 10 } }
         or (fame < 60
             and { { "houjiang", 25 }, { "nanqi", 35 }, { "huika", 25 }, { "muna", 15 } }
             or { { "nanqi", 15 }, { "huika", 25 }, { "muna", 30 }, { "mowanji", 20 }, { "moxisha", 10 } })
@@ -463,7 +464,7 @@ function M.GenerateDailyMarket(day)
     list[3] = r3
 
     -- 破产兜底：身无余金且仓囊皆空时，摊主免费让一块试手毛料
-    if (Store.state.money or 0) < 500 and #(Store.state.warehouse or {}) == 0 and #(Store.state.haul or {}) == 0 then
+    if (Store.state.money or 0) < 600 and #(Store.state.warehouse or {}) == 0 and #(Store.state.haul or {}) == 0 then
         local rescue = JadeData.MakeJadeRough(day * 43 + 7, {
             stone = "jade", originId = "xinchang", zhong = 0.44, hue = "green", colorAmt = 0.36,
             form = "window",

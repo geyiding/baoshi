@@ -6,7 +6,7 @@ local Judge = require("Core/Judge")
 
 local M = {}
 
-local sin, cos, abs, min, max, sqrt, PI = math.sin, math.cos, math.abs, math.min, math.max, math.sqrt, math.pi
+local sin, cos, abs, min, max, sqrt, floor, PI = math.sin, math.cos, math.abs, math.min, math.max, math.sqrt, math.floor, math.pi
 local V = Poly.V3
 
 M.JADE_UNIT_MM = 50.0
@@ -165,34 +165,204 @@ function M.EvalPick(rough, fieldB, kind, mat, fast)
     local vx, vy, vz = mat[9] * invS, mat[10] * invS, mat[11] * invS
     local offN = ((M.HALF_T[kind] or 0.16) + 0.03) * s
     local fx0, fy0, fz0 = mat[13] - nx * offN, mat[14] - ny * offN, mat[15] - nz * offN
+    local m1, m2, m3 = mat[1], mat[2], mat[3]
+    local m5, m6, m7 = mat[5], mat[6], mat[7]
+    local m9, m10, m11 = mat[9], mat[10], mat[11]
+    local m13, m14, m15 = mat[13], mat[14], mat[15]
 
     local depthFn = fieldB.depthFn
+    local useOrig = (fieldB.origD ~= nil and fieldB.SampleOrig ~= nil)
+    local function sampleDepth(x, y, z)
+        if useOrig then
+            return fieldB:SampleOrig(x, y, z) * 0.25
+        elseif depthFn then
+            return depthFn(x, y, z)
+        end
+        return 1.0
+    end
+    local needDepth = useOrig or (depthFn ~= nil)
+
     local cracks = JadeData.CracksOf(rough)
+    local nCracks = #cracks
     local cSeed = rough and rough.J and rough.J.seed or 0
     local crPos, crNeg = {}, {}
-    for ci = 1, #cracks do
+    for ci = 1, nCracks do
         crPos[ci] = 0
         crNeg[ci] = 0
     end
-    local function markCrackPt(qx, qy, qz)
-        for ci = 1, #cracks do
-            local cr = cracks[ci]
-            local cx, cy, cz = cr.n[1] * cr.d, cr.n[2] * cr.d, cr.n[3] * cr.d
-            local dx, dy, dz = qx - cx, qy - cy, qz - cz
-            if sqrt(dx * dx + dy * dy + dz * dz) < cr.r then
-                local sd = JadeField.CrackSD(qx, qy, qz, cr, cSeed)
-                if sd > 0 then crPos[ci] = crPos[ci] + 1 else crNeg[ci] = crNeg[ci] + 1 end
-            end
-        end
+    local isCarveOrSeal = (kind == "carving" or kind == "seal")
+
+    local function invalidResult(fitVal, outOfBounds, crackBlocked, crackCount, majorCracks, minorCracks)
+        return {
+            fit = fitVal,
+            outOfBounds = outOfBounds,
+            crackBlocked = crackBlocked,
+            green = 0,
+            cotton = rough and rough.J and rough.J.cotton or 0,
+            dirt = rough and rough.J and rough.J.dirt or 0,
+            moss = rough and rough.J and rough.J.moss or 0,
+            cracked = (crackCount or 0) > 0,
+            crackCount = crackCount or 0,
+            majorCracks = majorCracks or 0,
+            minorCracks = minorCracks or 0,
+            value = 0,
+            words = {},
+        }
     end
 
-    -- 1. 轮廓边缘全周贴肉校验（杜绝金圈半悬空或压进黄沙皮壳）
+    -- 1. 轮廓边缘与内部体积校验（fast 模式下首点出界/越界即早退）
     local loops = M.Outline(kind)
     local perimTot, perimIn = 0, 0
     local perimStride = fast and 4 or 2
     local backMul = (kind == "bangle" or kind == "buckle") and 1.15 or 1.80
     local backDepth = (M.HALF_T[kind] or 0.0) * backMul * s + 0.02
     local checkBack = (kind ~= "cabochon") and backDepth > 0.03
+
+    if fast then
+        for _, L in ipairs(loops) do
+            for idx = 1, #L, perimStride do
+                local pt = L[idx]
+                local lx = fx0 + ux * (pt[1] * s) + vx * (pt[2] * s)
+                local ly = fy0 + uy * (pt[1] * s) + vy * (pt[2] * s)
+                local lz = fz0 + uz * (pt[1] * s) + vz * (pt[2] * s)
+                local faceOk = (not needDepth or sampleDepth(lx, ly, lz) >= FLESH_MIN)
+                    and (fieldB:Sample(lx + nx * 0.03, ly + ny * 0.03, lz + nz * 0.03) > 0.02)
+                local backOk = (not checkBack)
+                    or (fieldB:Sample(lx + nx * backDepth, ly + ny * backDepth, lz + nz * backDepth) > 0.02)
+                if not (faceOk and backOk) then
+                    return invalidResult(0, true, false, 0, 0, 0)
+                end
+            end
+        end
+
+        local misses = 0
+        local maxMiss = floor(#P * 0.01)
+        local pts = {}
+        local sampledPts = 0
+        local stride = 4
+        for idx = 1, #P do
+            local p = P[idx]
+            local px, py, pz = p.x, p.y, p.z
+            local qx = m1 * px + m5 * py + m9 * pz + m13
+            local qy = m2 * px + m6 * py + m10 * pz + m14
+            local qz = m3 * px + m7 * py + m11 * pz + m15
+            if fieldB:Sample(qx, qy, qz) <= 0.02 or (needDepth and sampleDepth(qx, qy, qz) < 0.045) then
+                misses = misses + 1
+                if misses > maxMiss then
+                    return invalidResult(max(0, 1.0 - misses / max(1, #P)), true, false, 0, 0, 0)
+                end
+            end
+            if (idx - 1) % stride == 0 then
+                sampledPts = sampledPts + 1
+                pts[sampledPts] = { qx, qy, qz }
+            end
+        end
+
+        if nCracks > 0 then
+            local function checkCrackFast(qx, qy, qz)
+                for ci = 1, nCracks do
+                    local cr = cracks[ci]
+                    local cx, cy, cz = cr.n[1] * cr.d, cr.n[2] * cr.d, cr.n[3] * cr.d
+                    local dx, dy, dz = qx - cx, qy - cy, qz - cz
+                    if (dx * dx + dy * dy + dz * dz) < (cr.r * cr.r) then
+                        local sd = JadeField.CrackSD(qx, qy, qz, cr, cSeed)
+                        if sd > 0 then crPos[ci] = crPos[ci] + 1 else crNeg[ci] = crNeg[ci] + 1 end
+                        if crPos[ci] > 0 and crNeg[ci] > 0 then
+                            local isMaj = (cr.kind == "major")
+                            if isMaj or not isCarveOrSeal then
+                                return true, isMaj and 1 or 0, isMaj and 0 or 1
+                            end
+                        end
+                    end
+                end
+                return false
+            end
+
+            for _, L in ipairs(loops) do
+                for idx = 1, #L, perimStride do
+                    local pt = L[idx]
+                    local lx = fx0 + ux * (pt[1] * s) + vx * (pt[2] * s)
+                    local ly = fy0 + uy * (pt[1] * s) + vy * (pt[2] * s)
+                    local lz = fz0 + uz * (pt[1] * s) + vz * (pt[2] * s)
+                    local blocked, maj, mnr = checkCrackFast(lx + nx * 0.03, ly + ny * 0.03, lz + nz * 0.03)
+                    if blocked then
+                        return invalidResult(1.0, false, true, 1, maj, mnr)
+                    end
+                end
+            end
+
+            for idx = 1, #P do
+                local p = P[idx]
+                local px, py, pz = p.x, p.y, p.z
+                local qx = m1 * px + m5 * py + m9 * pz + m13
+                local qy = m2 * px + m6 * py + m10 * pz + m14
+                local qz = m3 * px + m7 * py + m11 * pz + m15
+                local blocked, maj, mnr = checkCrackFast(qx, qy, qz)
+                if blocked then
+                    return invalidResult(1.0, false, true, 1, maj, mnr)
+                end
+            end
+        end
+
+        local majorCracks, minorCracks = 0, 0
+        for ci = 1, nCracks do
+            if crPos[ci] > 0 and crNeg[ci] > 0 then
+                if cracks[ci].kind == "major" then
+                    majorCracks = majorCracks + 1
+                else
+                    minorCracks = minorCracks + 1
+                end
+            end
+        end
+        local crackCount = majorCracks + minorCracks
+        local st = JadeData.SampleStats(rough, pts)
+        local green = min(1.0, st.green * 0.72 + st.gmax * 0.28)
+        local j = Judge.JudgeJade({
+            stone = rough.stone or "jade",
+            zhong = rough.zhong,
+            hue = rough.hue,
+            green = green,
+            cotton = st.cotton,
+            dirt = st.dirt or 0,
+            moss = st.moss or 0,
+            cracked = crackCount > 0,
+            crackCount = crackCount,
+            majorCracks = majorCracks,
+            minorCracks = minorCracks,
+            phenom = rough.phenom,
+            polish = 1.0,
+            shape = 1.0,
+            product = kind,
+        })
+        return {
+            fit = 1.0,
+            outOfBounds = false,
+            crackBlocked = false,
+            green = green,
+            cotton = st.cotton,
+            dirt = st.dirt or 0,
+            moss = st.moss or 0,
+            cracked = crackCount > 0,
+            crackCount = crackCount,
+            majorCracks = majorCracks,
+            minorCracks = minorCracks,
+            value = j.value,
+            words = j.words,
+        }
+    end
+
+    local function markCrackPt(qx, qy, qz)
+        for ci = 1, nCracks do
+            local cr = cracks[ci]
+            local cx, cy, cz = cr.n[1] * cr.d, cr.n[2] * cr.d, cr.n[3] * cr.d
+            local dx, dy, dz = qx - cx, qy - cy, qz - cz
+            if (dx * dx + dy * dy + dz * dz) < (cr.r * cr.r) then
+                local sd = JadeField.CrackSD(qx, qy, qz, cr, cSeed)
+                if sd > 0 then crPos[ci] = crPos[ci] + 1 else crNeg[ci] = crNeg[ci] + 1 end
+            end
+        end
+    end
+
     for _, L in ipairs(loops) do
         for idx = 1, #L, perimStride do
             local pt = L[idx]
@@ -200,7 +370,7 @@ function M.EvalPick(rough, fieldB, kind, mat, fast)
             local ly = fy0 + uy * (pt[1] * s) + vy * (pt[2] * s)
             local lz = fz0 + uz * (pt[1] * s) + vz * (pt[2] * s)
             perimTot = perimTot + 1
-            local faceOk = (not depthFn or depthFn(lx, ly, lz) >= FLESH_MIN)
+            local faceOk = (not needDepth or sampleDepth(lx, ly, lz) >= FLESH_MIN)
                 and (fieldB:Sample(lx + nx * 0.03, ly + ny * 0.03, lz + nz * 0.03) > 0.02)
             local backOk = (not checkBack)
                 or (fieldB:Sample(lx + nx * backDepth, ly + ny * backDepth, lz + nz * backDepth) > 0.02)
@@ -214,23 +384,23 @@ function M.EvalPick(rough, fieldB, kind, mat, fast)
     -- 2. 成品内部体积与料性/裂隙采样
     local pts = {}
     local inside = 0
-    local stride = fast and 2 or 1
     local sampledPts = 0
     for idx = 1, #P do
         local p = P[idx]
-        local q = Poly.ApplyMat4(p, mat)
-        if fieldB:Sample(q.x, q.y, q.z) > 0.02 and (not depthFn or depthFn(q.x, q.y, q.z) >= 0.045) then
+        local px, py, pz = p.x, p.y, p.z
+        local qx = m1 * px + m5 * py + m9 * pz + m13
+        local qy = m2 * px + m6 * py + m10 * pz + m14
+        local qz = m3 * px + m7 * py + m11 * pz + m15
+        if fieldB:Sample(qx, qy, qz) > 0.02 and (not needDepth or sampleDepth(qx, qy, qz) >= 0.045) then
             inside = inside + 1
         end
-        if (idx - 1) % stride == 0 then
-            sampledPts = sampledPts + 1
-            pts[sampledPts] = { q.x, q.y, q.z }
-        end
-        markCrackPt(q.x, q.y, q.z)
+        sampledPts = sampledPts + 1
+        pts[sampledPts] = { qx, qy, qz }
+        markCrackPt(qx, qy, qz)
     end
 
     local majorCracks, minorCracks = 0, 0
-    for ci = 1, #cracks do
+    for ci = 1, nCracks do
         if crPos[ci] > 0 and crNeg[ci] > 0 then
             if cracks[ci].kind == "major" then
                 majorCracks = majorCracks + 1
@@ -240,30 +410,13 @@ function M.EvalPick(rough, fieldB, kind, mat, fast)
         end
     end
     local crackCount = majorCracks + minorCracks
-    local crackBlocked = (majorCracks > 0) or (minorCracks > 0 and kind ~= "carving" and kind ~= "seal")
+    local crackBlocked = (majorCracks > 0) or (minorCracks > 0 and not isCarveOrSeal)
     local perimFit = perimIn / max(1, perimTot)
     local volFit = inside / max(1, #P)
     local outOfBounds = (perimIn < perimTot) or (volFit < 0.99)
     local invalid = outOfBounds or crackBlocked
     local fit = outOfBounds and min(0.98, min(perimFit, volFit)) or 1.0
 
-    if fast and invalid then
-        return {
-            fit = fit,
-            outOfBounds = outOfBounds,
-            crackBlocked = crackBlocked,
-            green = 0,
-            cotton = rough.J.cotton,
-            dirt = rough.J.dirt or 0,
-            moss = rough.J.moss or 0,
-            cracked = crackCount > 0,
-            crackCount = crackCount,
-            majorCracks = majorCracks,
-            minorCracks = minorCracks,
-            value = 0,
-            words = {},
-        }
-    end
     local st = JadeData.SampleStats(rough, pts)
     local green = min(1.0, st.green * 0.72 + st.gmax * 0.28)
     local cracked = crackCount > 0
@@ -306,25 +459,58 @@ function M.BestPlacement(rough, fieldB, cut, kind)
     local u, v = M.FaceBasis(n)
     local c0 = Poly.Scale3(n, d)
     local best = { value = -1e9 }
-    local R = fieldB.R0 or 0.9
-    for i = -6, 6 do
-        for j = -6, 6 do
-            local f = Poly.Add3(
-                Poly.Add3(c0, Poly.Scale3(u, (i / 6.0) * R * 0.85)),
-                Poly.Scale3(v, (j / 6.0) * R * 0.85)
-            )
-            local mat = M.PickMatrix(kind, n, f)
-            local e = M.EvalPick(rough, fieldB, kind, mat, true)
-            local score = (not e.outOfBounds and not e.crackBlocked and e.value > 0)
-                and (e.value + 1000.0)
-                or (e.fit * 10.0 - (e.crackBlocked and 5.0 or 0.0))
-            if score > best.value then
-                best = { value = score, f = f, e = e }
+    local bestI, bestJ = 0, 0
+    local R = (fieldB.R0 or 0.9) * 0.85
+
+    local function probe(uf, vf, gridI, gridJ)
+        local f = Poly.Add3(
+            Poly.Add3(c0, Poly.Scale3(u, uf * R)),
+            Poly.Scale3(v, vf * R)
+        )
+        local mat = M.PickMatrix(kind, n, f)
+        local e = M.EvalPick(rough, fieldB, kind, mat, true)
+        local score
+        if not e.outOfBounds and not e.crackBlocked and e.value > 0 then
+            score = e.value + 1000.0
+        elseif not e.outOfBounds and e.crackBlocked then
+            score = 5.0
+        else
+            score = e.fit or 0.0
+        end
+        if score > best.value then
+            best = { value = score, f = f, e = e, M = mat }
+            if gridI ~= nil then
+                bestI, bestJ = gridI, gridJ
             end
         end
     end
+
+    for i = -4, 4 do
+        local uf = i / 4.0
+        for j = -4, 4 do
+            local vf = j / 4.0
+            if (uf * uf + vf * vf) <= 1.15 then
+                probe(uf, vf, i, j)
+            end
+        end
+    end
+
+    for di = -1, 1 do
+        for dj = -1, 1 do
+            if di ~= 0 or dj ~= 0 then
+                local uf = (bestI + di * 0.5) / 4.0
+                local vf = (bestJ + dj * 0.5) / 4.0
+                if (uf * uf + vf * vf) <= 1.15 then
+                    probe(uf, vf, nil, nil)
+                end
+            end
+        end
+    end
+
     if best.f then
-        local fullE = M.EvalPick(rough, fieldB, kind, M.PickMatrix(kind, n, best.f), false)
+        local mat = best.M or M.PickMatrix(kind, n, best.f)
+        local fullE = M.EvalPick(rough, fieldB, kind, mat, false)
+        best.M = mat
         best.e = fullE
         best.value = fullE.value + fullE.fit * 10.0
     end
@@ -333,11 +519,44 @@ end
 
 function M.BestPlacements(rough, fieldB, cut)
     local out = {}
-    local list = JadeData.ProductsForStone(rough.stone)
+    local list = JadeData.PlanProductsForStone(rough.stone)
     for _, k in ipairs(list) do
         out[k] = M.BestPlacement(rough, fieldB, cut, k)
     end
     return out
+end
+
+function M.ExtractFitVals(bests)
+    local fv = {}
+    for k, b in pairs(bests or {}) do
+        local e = b and b.e
+        if type(k) == "string" and e and not e.outOfBounds and not e.crackBlocked and (e.fit or 0) > 0.985 and (e.value or 0) > 0 then
+            fv[k] = math.floor(e.value)
+        end
+    end
+    return fv
+end
+
+function M.ComputeSlabFitVals(slab)
+    if type(slab) ~= "table" or type(slab.rough) ~= "table" or type(slab.cut) ~= "table" then
+        return {}, {}
+    end
+    local cn = slab.cut.n
+    if type(cn) ~= "table" then return {}, {} end
+    local origCut = {
+        n = V(cn.x or cn[1] or 0, cn.y or cn[2] or 0, cn.z or cn[3] or 1),
+        d = tonumber(slab.cut.d) or 0,
+    }
+    local isA = (slab.usedB == true and slab.usedA ~= true)
+    local activeCut = isA
+        and { n = V(-origCut.n.x, -origCut.n.y, -origCut.n.z), d = -origCut.d }
+        or origCut
+    local Boulder = require("Jade/Boulder")
+    local f = Boulder.BuildBoulderField(slab.rough)
+    f:ClipPlane(origCut.n.x, origCut.n.y, origCut.n.z, origCut.d, isA)
+    local bests = M.BestPlacements(slab.rough, f, activeCut)
+    f:Destroy()
+    return M.ExtractFitVals(bests), bests
 end
 
 function M.Footprint(kind)
@@ -413,12 +632,16 @@ function M.FindFreeSpot(rough, fieldB, cut, kind, existingItems)
 
     local R = fieldB.R0 or 0.9
     for i = -5, 5 do
+        local uf = i / 5.0
         for j = -5, 5 do
-            local f = Poly.Add3(
-                Poly.Add3(c0, Poly.Scale3(u, (i / 5.0) * R * 0.85)),
-                Poly.Scale3(v, (j / 5.0) * R * 0.85)
-            )
-            testPos(f)
+            local vf = j / 5.0
+            if (uf * uf + vf * vf) <= 1.15 then
+                local f = Poly.Add3(
+                    Poly.Add3(c0, Poly.Scale3(u, uf * R * 0.85)),
+                    Poly.Scale3(v, vf * R * 0.85)
+                )
+                testPos(f)
+            end
         end
     end
 

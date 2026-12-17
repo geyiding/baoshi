@@ -19,6 +19,9 @@ local function makeDepthFn(rough)
     local function depthFn(x, y, z)
         local ex, ey, ez = x / ax, y / ay, z / az
         local ell = sqrt(ex * ex + ey * ey + ez * ez)
+        if ell > 1.24 then
+            return 1.0 - ell
+        end
         local n1 = Field.Fbm(x * 1.5, y * 1.5, z * 1.5, 3, s)
         local n2 = Field.VNoise(x * 4.0, y * 4.0, z * 4.0, s + 19)
         local d = 1.0 - ell + 0.13 * n1 + 0.04 * n2

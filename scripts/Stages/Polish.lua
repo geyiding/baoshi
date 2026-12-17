@@ -119,24 +119,46 @@ local function rubAt(x, y, w, h, dt)
     if not plHit then return false end
     local hn = plHit.n
     local lp = hit.localPos
-    local R = 0.36
+    local DOT_MIN = 0.86
+    local R_CENTER = 0.22
+    local R_CENTER2 = R_CENTER * R_CENTER
+    local R_PLANE = 0.14
     local changed = false
+    local centers = S.faceCenters or {}
     for _, idx in ipairs(S.live) do
         local pl = S.gem.planes[idx]
-        local dot = pl.n.x * hn.x + pl.n.y * hn.y + pl.n.z * hn.z
-        if dot >= 0.35 then
-            local dist = abs((pl.n.x * lp.x + pl.n.y * lp.y + pl.n.z * lp.z) - pl.d)
-            if idx == fid or dist <= R then
-                local wt = idx == fid and 1.0 or (1.0 - dist / R)
-                local before = S.gem.polish[idx] or 0.2
-                if before < 1.0 then
-                    S.gem.polish[idx] = min(1.0, before + dt * 2.8 * wt * (0.6 + S.speed))
-                    if before < 1.0 and S.gem.polish[idx] >= 1.0 then
-                        Audio.Play("tink")
-                        S.glint:Emit(hit.worldPos, 4, { speed = 0.5, up = 0.15, life = 0.45 })
-                    end
-                    changed = true
+        local wt = 0
+        if idx == fid then
+            wt = 1.0
+        else
+            local dot = pl.n.x * hn.x + pl.n.y * hn.y + pl.n.z * hn.z
+            if dot >= DOT_MIN then
+                local fc = centers[idx]
+                local cdist2
+                if fc then
+                    local dx, dy, dz = fc.x - lp.x, fc.y - lp.y, fc.z - lp.z
+                    cdist2 = dx * dx + dy * dy + dz * dz
+                else
+                    local pd = abs((pl.n.x * lp.x + pl.n.y * lp.y + pl.n.z * lp.z) - pl.d)
+                    cdist2 = (pd <= R_PLANE) and (pd * pd) or (R_CENTER2 + 1)
                 end
+                if cdist2 <= R_CENTER2 then
+                    local pd = abs((pl.n.x * lp.x + pl.n.y * lp.y + pl.n.z * lp.z) - pl.d)
+                    if pd <= R_PLANE then
+                        wt = (1.0 - sqrt(cdist2) / R_CENTER) * 0.65
+                    end
+                end
+            end
+        end
+        if wt > 0 then
+            local before = S.gem.polish[idx] or 0.2
+            if before < 1.0 then
+                S.gem.polish[idx] = min(1.0, before + dt * 2.4 * wt * (0.65 + S.speed))
+                if S.gem.polish[idx] >= 1.0 then
+                    Audio.Play("tink")
+                    S.glint:Emit(hit.worldPos, 4, { speed = 0.5, up = 0.15, life = 0.45 })
+                end
+                changed = true
             end
         end
     end
@@ -206,6 +228,9 @@ function M.Build()
                 S.mode = "rub"
                 S.turn.auto = 0
                 Audio.Loop("rub", 0.45)
+                if rubAt(x, y, w, h, 0.025) then
+                    refreshProgress()
+                end
             else
                 S.mode = "turn"
                 S.turn:Start()
@@ -302,12 +327,25 @@ function M.Enter(data)
     gem:UploadPlanes()
 
     local poly = Poly.BuildPolytope(planes)
-    local liveSet, live = {}, {}
+    local liveSet, live, fSum, fCnt = {}, {}, {}, {}
     for _, f in ipairs(poly.faces) do
-        if not liveSet[f.pid] then
-            liveSet[f.pid] = true
-            live[#live + 1] = f.pid
+        local pid = f.pid
+        if not liveSet[pid] then
+            liveSet[pid] = true
+            live[#live + 1] = pid
+            fSum[pid] = { 0, 0, 0 }
+            fCnt[pid] = 0
         end
+        local s = fSum[pid]
+        for _, v in ipairs(f.verts) do
+            s[1], s[2], s[3] = s[1] + v.x, s[2] + v.y, s[3] + v.z
+            fCnt[pid] = fCnt[pid] + 1
+        end
+    end
+    local faceCenters = {}
+    for pid, s in pairs(fSum) do
+        local c = max(1, fCnt[pid])
+        faceCenters[pid] = { x = s[1] / c, y = s[2] / c, z = s[3] / c }
     end
 
     S = {
@@ -316,6 +354,7 @@ function M.Enter(data)
         spin = spin,
         gem = gem,
         live = live,
+        faceCenters = faceCenters,
         turn = Bench.Turn.new(spin, { mode = "trackball", yaw = 0, pitch = -22, auto = 0.0 }),
         powder = Fx.Puffs.new(root, { max = 60, size = 0.11, color = { 0.95, 0.92, 0.88 }, opacity = 0.45, drag = 2.4, gravity = 0.5 }),
         glint = Fx.Puffs.new(root, { max = 40, size = 0.28, color = { 1.0, 0.96, 0.90 }, additive = true, opacity = 1.0, drag = 2.0 }),
@@ -345,6 +384,15 @@ function M.Exit()
         if S.root then S.root:Remove() end
     end
     S = nil
+end
+
+function M._GetQa()
+    return {
+        S = S,
+        rubAt = rubAt,
+        refreshProgress = refreshProgress,
+        calcProgress = calcProgress,
+    }
 end
 
 return M

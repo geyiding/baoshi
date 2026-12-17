@@ -175,24 +175,24 @@ end
 
 M.NON_JADE_TIERS = {
     lapis = {
-        entry = { zLo = 0.12, zHi = 0.52, zBurst = 0.70, burstP = 0.06, zPow = 1.40, askBase = 1600, shiftBias = -0.04, shiftSpread = 0.10, blindP = 0.12 },
-        std   = { zLo = 0.18, zHi = 0.68, zBurst = 0.84, burstP = 0.07, zPow = 1.50, askBase = 2550, shiftBias = -0.04, shiftSpread = 0.12, blindP = 0.14 },
+        entry = { zLo = 0.05, zHi = 0.40, zBurst = 0.58, burstP = 0.04, zPow = 1.90, askBase = 1000, shiftBias = -0.05, shiftSpread = 0.10, blindP = 0.12 },
+        std   = { zLo = 0.14, zHi = 0.64, zBurst = 0.82, burstP = 0.05, zPow = 1.85, askBase = 2550, shiftBias = -0.05, shiftSpread = 0.12, blindP = 0.14 },
     },
     nanhong = {
-        entry = { zLo = 0.10, zHi = 0.40, zBurst = 0.56, burstP = 0.06, zPow = 1.45, askBase = 1150, shiftBias = -0.06, shiftSpread = 0.12, blindP = 0.12 },
-        std   = { zLo = 0.18, zHi = 0.66, zBurst = 0.84, burstP = 0.07, zPow = 1.60, askBase = 6400, shiftBias = -0.06, shiftSpread = 0.14, blindP = 0.16 },
+        entry = { zLo = 0.04, zHi = 0.32, zBurst = 0.48, burstP = 0.04, zPow = 1.95, askBase = 850, shiftBias = -0.07, shiftSpread = 0.12, blindP = 0.12 },
+        std   = { zLo = 0.14, zHi = 0.62, zBurst = 0.82, burstP = 0.05, zPow = 1.95, askBase = 6400, shiftBias = -0.07, shiftSpread = 0.14, blindP = 0.16 },
     },
     hetian = {
-        entry = { zLo = 0.08, zHi = 0.34, zBurst = 0.48, burstP = 0.05, zPow = 1.45, askBase = 4100, shiftBias = -0.06, shiftSpread = 0.12, blindP = 0.12 },
-        std   = { zLo = 0.22, zHi = 0.64, zBurst = 0.82, burstP = 0.06, zPow = 1.65, askBase = 42000, shiftBias = -0.05, shiftSpread = 0.14, blindP = 0.16 },
+        entry = { zLo = 0.04, zHi = 0.26, zBurst = 0.42, burstP = 0.03, zPow = 1.95, askBase = 2600, shiftBias = -0.07, shiftSpread = 0.12, blindP = 0.12 },
+        std   = { zLo = 0.18, zHi = 0.60, zBurst = 0.80, burstP = 0.05, zPow = 1.90, askBase = 42000, shiftBias = -0.06, shiftSpread = 0.14, blindP = 0.16 },
     },
     jixue = {
-        entry = { zLo = 0.12, zHi = 0.42, zBurst = 0.58, burstP = 0.06, zPow = 1.45, askBase = 11800, shiftBias = -0.05, shiftSpread = 0.12, blindP = 0.14 },
-        std   = { zLo = 0.22, zHi = 0.68, zBurst = 0.86, burstP = 0.07, zPow = 1.55, askBase = 44000, shiftBias = -0.05, shiftSpread = 0.14, blindP = 0.18 },
+        entry = { zLo = 0.08, zHi = 0.38, zBurst = 0.54, burstP = 0.04, zPow = 1.80, askBase = 9800, shiftBias = -0.06, shiftSpread = 0.12, blindP = 0.14 },
+        std   = { zLo = 0.18, zHi = 0.64, zBurst = 0.84, burstP = 0.05, zPow = 1.90, askBase = 44000, shiftBias = -0.06, shiftSpread = 0.14, blindP = 0.18 },
     },
     tianhuang = {
-        entry = { zLo = 0.08, zHi = 0.38, zBurst = 0.54, burstP = 0.05, zPow = 1.45, askBase = 205000, shiftBias = -0.04, shiftSpread = 0.12, blindP = 0.14 },
-        std   = { zLo = 0.18, zHi = 0.66, zBurst = 0.84, burstP = 0.06, zPow = 1.60, askBase = 630000, shiftBias = -0.04, shiftSpread = 0.14, blindP = 0.20 },
+        entry = { zLo = 0.06, zHi = 0.34, zBurst = 0.50, burstP = 0.04, zPow = 1.80, askBase = 185000, shiftBias = -0.05, shiftSpread = 0.12, blindP = 0.14 },
+        std   = { zLo = 0.14, zHi = 0.62, zBurst = 0.82, burstP = 0.05, zPow = 1.95, askBase = 630000, shiftBias = -0.05, shiftSpread = 0.14, blindP = 0.20 },
     },
 }
 
@@ -208,52 +208,52 @@ M.ORIGIN_ORDER = { "xinchang", "houjiang", "nanqi", "huika", "muna", "mowanji", 
 M.ORIGINS = {
     xinchang = {
         id = "xinchang", name = "新场", rinds = { "huangsha", "baiyan" }, note = "种嫩水短 · 偶见糯冰",
-        zLo = 0.12, zHi = 0.39, zBurst = 0.52, burstP = 0.05, zPow = 1.35,
-        cLo = 0.08, cHi = 0.36, cBurst = 0.50, defect = 1.28, lumpLo = 0.90, lumpHi = 1.18,
-        askBase = 2800, greenP = 0.46, rindNoise = 0.11, blindP = 0.12, phenomP = 0.00, phenoms = {},
-        shiftBias = -0.08, shiftSpread = 0.14,
+        zLo = 0.03, zHi = 0.28, zBurst = 0.44, burstP = 0.03, zPow = 2.05,
+        cLo = 0.01, cHi = 0.24, cBurst = 0.40, defect = 1.60, lumpLo = 0.90, lumpHi = 1.18,
+        askBase = 1350, greenP = 0.28, rindNoise = 0.11, blindP = 0.12, phenomP = 0.00, phenoms = {},
+        shiftBias = -0.10, shiftSpread = 0.14,
     },
     houjiang = {
         id = "houjiang", name = "老后江", rinds = { "huangsha", "baiyan" }, note = "体小皮薄 · 色易翻阳",
-        zLo = 0.28, zHi = 0.57, zBurst = 0.72, burstP = 0.06, zPow = 1.40,
-        cLo = 0.20, cHi = 0.60, cBurst = 0.76, defect = 1.02, lumpLo = 0.80, lumpHi = 0.96,
-        askBase = 15000, greenP = 0.56, rindNoise = 0.10, blindP = 0.10, phenomP = 0.02, phenoms = { "spring_color" },
-        shiftBias = -0.04, shiftSpread = 0.15,
+        zLo = 0.18, zHi = 0.52, zBurst = 0.68, burstP = 0.04, zPow = 1.80,
+        cLo = 0.12, cHi = 0.52, cBurst = 0.72, defect = 1.18, lumpLo = 0.80, lumpHi = 0.96,
+        askBase = 15000, greenP = 0.44, rindNoise = 0.10, blindP = 0.10, phenomP = 0.02, phenoms = { "spring_color" },
+        shiftBias = -0.07, shiftSpread = 0.15,
     },
     nanqi = {
         id = "nanqi", name = "南齐", rinds = { "wusha", "huangsha" }, note = "皮紧棉少 · 常见阳绿",
-        zLo = 0.34, zHi = 0.63, zBurst = 0.78, burstP = 0.07, zPow = 1.40,
-        cLo = 0.24, cHi = 0.66, cBurst = 0.82, defect = 1.00, lumpLo = 0.86, lumpHi = 1.06,
-        askBase = 21500, greenP = 0.58, rindNoise = 0.11, blindP = 0.18, phenomP = 0.03, phenoms = { "spring_color", "sky_blue" },
-        shiftBias = -0.05, shiftSpread = 0.16,
+        zLo = 0.24, zHi = 0.58, zBurst = 0.74, burstP = 0.05, zPow = 1.80,
+        cLo = 0.14, cHi = 0.58, cBurst = 0.78, defect = 1.16, lumpLo = 0.86, lumpHi = 1.06,
+        askBase = 21500, greenP = 0.46, rindNoise = 0.11, blindP = 0.18, phenomP = 0.03, phenoms = { "spring_color", "sky_blue" },
+        shiftBias = -0.08, shiftSpread = 0.16,
     },
     huika = {
         id = "huika", name = "帕敢·会卡", rinds = { "hongpi", "huangsha" }, note = "十有九裂 · 压灯查裂",
-        zLo = 0.38, zHi = 0.71, zBurst = 0.86, burstP = 0.08, zPow = 1.40,
-        cLo = 0.28, cHi = 0.74, cBurst = 0.88, defect = 1.48, lumpLo = 0.94, lumpHi = 1.24,
-        askBase = 44000, greenP = 0.64, rindNoise = 0.10, blindP = 0.14, phenomP = 0.05, phenoms = { "spring_color", "tricolor", "imperial_green" },
-        shiftBias = -0.08, shiftSpread = 0.19,
+        zLo = 0.28, zHi = 0.66, zBurst = 0.84, burstP = 0.06, zPow = 1.75,
+        cLo = 0.20, cHi = 0.68, cBurst = 0.86, defect = 1.62, lumpLo = 0.94, lumpHi = 1.24,
+        askBase = 44000, greenP = 0.52, rindNoise = 0.10, blindP = 0.14, phenomP = 0.04, phenoms = { "spring_color", "tricolor", "imperial_green" },
+        shiftBias = -0.10, shiftSpread = 0.19,
     },
     muna = {
         id = "muna", name = "帕敢·木那", rinds = { "huangsha", "baiyan" }, note = "雪花飘逸 · 种水均衡",
-        zLo = 0.44, zHi = 0.75, zBurst = 0.90, burstP = 0.08, zPow = 1.40,
-        cLo = 0.26, cHi = 0.72, cBurst = 0.86, defect = 0.96, lumpLo = 0.96, lumpHi = 1.26,
-        askBase = 60000, greenP = 0.58, rindNoise = 0.11, blindP = 0.12, phenomP = 0.07, phenoms = { "snow_cotton", "imperial_green", "spring_color" },
-        shiftBias = -0.04, shiftSpread = 0.18,
+        zLo = 0.34, zHi = 0.72, zBurst = 0.88, burstP = 0.06, zPow = 1.75,
+        cLo = 0.18, cHi = 0.66, cBurst = 0.84, defect = 1.10, lumpLo = 0.96, lumpHi = 1.26,
+        askBase = 60000, greenP = 0.48, rindNoise = 0.11, blindP = 0.12, phenomP = 0.06, phenoms = { "snow_cotton", "imperial_green", "spring_color" },
+        shiftBias = -0.06, shiftSpread = 0.18,
     },
     mowanji = {
         id = "mowanji", name = "帕敢·莫湾基", rinds = { "wusha" }, note = "黑皮玄机 · 大涨大垮",
-        zLo = 0.28, zHi = 0.77, zBurst = 0.94, burstP = 0.09, zPow = 1.45,
-        cLo = 0.14, cHi = 0.78, cBurst = 0.92, defect = 1.15, lumpLo = 0.96, lumpHi = 1.28,
-        askBase = 96000, greenP = 0.68, rindNoise = 0.14, blindP = 0.28, phenomP = 0.08, phenoms = { "imperial_green", "dragon_stone", "tricolor" },
-        shiftBias = -0.07, shiftSpread = 0.24,
+        zLo = 0.18, zHi = 0.74, zBurst = 0.92, burstP = 0.07, zPow = 1.80,
+        cLo = 0.10, cHi = 0.72, cBurst = 0.90, defect = 1.30, lumpLo = 0.96, lumpHi = 1.28,
+        askBase = 96000, greenP = 0.56, rindNoise = 0.14, blindP = 0.28, phenomP = 0.07, phenoms = { "imperial_green", "dragon_stone", "tricolor" },
+        shiftBias = -0.10, shiftSpread = 0.24,
     },
     moxisha = {
         id = "moxisha", name = "帕敢·莫西沙", rinds = { "baiyan" }, note = "种老水长 · 偶出高冰",
-        zLo = 0.52, zHi = 0.81, zBurst = 0.95, burstP = 0.09, zPow = 1.45,
-        cLo = 0.12, cHi = 0.56, cBurst = 0.84, defect = 0.90, lumpLo = 0.96, lumpHi = 1.26,
-        askBase = 88000, greenP = 0.44, rindNoise = 0.10, blindP = 0.12, phenomP = 0.09, phenoms = { "sky_blue", "imperial_green", "dragon_stone" },
-        shiftBias = -0.03, shiftSpread = 0.16,
+        zLo = 0.40, zHi = 0.78, zBurst = 0.94, burstP = 0.07, zPow = 1.80,
+        cLo = 0.08, cHi = 0.50, cBurst = 0.82, defect = 1.05, lumpLo = 0.96, lumpHi = 1.26,
+        askBase = 88000, greenP = 0.38, rindNoise = 0.10, blindP = 0.12, phenomP = 0.08, phenoms = { "sky_blue", "imperial_green", "dragon_stone" },
+        shiftBias = -0.05, shiftSpread = 0.16,
     },
 }
 
@@ -766,12 +766,12 @@ function M.MakeJadeRough(seed, force)
         elseif isBurst and r() < 0.60 then
             colorAmt = orig.cHi + (orig.cBurst - orig.cHi) * r()
         else
-            colorAmt = orig.cLo + (orig.cHi - orig.cLo) * (r() ^ 1.35)
+            colorAmt = orig.cLo + (orig.cHi - orig.cLo) * (r() ^ 1.85)
         end
         if force.hue ~= nil then
             hue = force.hue
         else
-            hue = r() < orig.greenP and "green" or (r() < 0.35 and "lavender" or (r() < 0.70 and "none" or "yellow"))
+            hue = r() < orig.greenP and "green" or (r() < 0.22 and "lavender" or (r() < 0.80 and "none" or "yellow"))
         end
         if force.rind ~= nil then
             rind = force.rind
@@ -797,7 +797,7 @@ function M.MakeJadeRough(seed, force)
             z = min(0.97, r() ^ 1.45)
         end
         hue = force.hue or pickHue(stone, r)
-        colorAmt = force.colorAmt ~= nil and force.colorAmt or (r() ^ 1.45)
+        colorAmt = force.colorAmt ~= nil and force.colorAmt or (r() ^ 1.90)
         rind = force.rind or pickRind(stone, z, r)
         lump = force.lump ~= nil and force.lump or (0.94 + r() * 0.32)
         defectMul = force.defectMul ~= nil and force.defectMul or 1.0
@@ -865,8 +865,8 @@ function M.MakeJadeRough(seed, force)
             end
         end
     else
-        local defect = max(0.45, min(1.65, (STONE_DEFECT[stone] or 1.0) * (1.12 - z * 0.18) * defectMul))
-        local p0 = max(0.06, min(0.45, 0.19 / defect))
+        local defect = max(0.55, min(1.85, (STONE_DEFECT[stone] or 1.0) * (1.12 - z * 0.18) * defectMul))
+        local p0 = max(0.04, min(0.32, 0.12 / defect))
         local rem = 1.0 - p0
         local p1 = rem * max(0.30, min(0.56, 0.45 / (0.85 + 0.15 * defect)))
         local p2 = rem * 0.36

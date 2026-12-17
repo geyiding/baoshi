@@ -232,16 +232,7 @@ local function refreshToolButtons()
         undoBtn:SetVisible(false)
     end
     if halfSwitchRow and halfBtnB and halfBtnA then
-        local showHalf = S.sliced and not S.cutting and not S.soldOut and ((not S.publicMode) or (S.viewMode == "closeup"))
-        halfSwitchRow:SetVisible(showHalf)
-        if showHalf then
-            if halfSwitchRow.SetStyle then
-                halfSwitchRow:SetStyle({ top = 156 })
-            end
-            local cur = S.activeHalf or "B"
-            halfBtnB:SetActive(cur == "B", "gold")
-            halfBtnA:SetActive(cur == "A", "gold")
-        end
+        halfSwitchRow:SetVisible(false)
     end
 end
 
@@ -450,6 +441,10 @@ end
 local function finishQuickSale(grossGold, soldVia)
     if not S or S.soldOut then return end
     S.soldOut = true
+    if S.autoStashedSlabId then
+        Store.RemoveJadeSlab(S.autoStashedSlabId)
+        S.autoStashedSlabId = nil
+    end
     local r = S.rough
     local isCo = r.partner ~= nil
     local netGold = isCo and floor(grossGold * 0.5) or floor(grossGold)
@@ -797,7 +792,6 @@ local function performSawCutPlane(n, d, cutTag)
         S.turn:SetQuaternion(targetSpinQ)
         S.turn.auto = 0
 
-        S.activeHalf = "B"
         S.cut = { n = cutN, d = d }
         S.cutA = { n = V(-cutN.x, -cutN.y, -cutN.z), d = -d }
         S.bests = Pick.BestPlacements(S.rough, fieldB, S.cut)
@@ -809,6 +803,26 @@ local function performSawCutPlane(n, d, cutTag)
         for _, v in pairs(S.bestsA) do
             if v.e and v.e.value > bestA then bestA = v.e.value end
         end
+
+        local keepKey = (bestB > 0 or bestA <= 0) and "B" or "A"
+        local otherKey = (keepKey == "B") and "A" or "B"
+        local bestOther = (otherKey == "A") and bestA or bestB
+        S.activeHalf = keepKey
+        if keepKey == "A" then
+            if S.halfBNode then S.halfBNode:SetDeepEnabled(false) end
+            if S.halfANode then S.halfANode:SetDeepEnabled(true) end
+            if S.spin and S.cutA and S.turn then
+                local q0 = Quaternion(S.spin.rotation)
+                local outA = (q0 * Vector3(-S.cutA.n.x, -S.cutA.n.y, -S.cutA.n.z)):Normalized()
+                local qA = (quatAlignOut(outA, Vector3(0, 0, -1)) * q0):Normalized()
+                S.spin.rotation = qA
+                S.turn:SetQuaternion(qA)
+            end
+            if S.publicMode and fieldA then
+                S.hullPts = PublicCut.SampleFieldHull(fieldA)
+            end
+        end
+
         local bestVal = bestA + bestB
         local ask = max(250, S.rough.costPaid or S.rough.ask or 2500)
         local verdict = "平局收手"
@@ -835,6 +849,37 @@ local function performSawCutPlane(n, d, cutTag)
         S.bestA = bestA
         S.savedB = false
         S.savedA = false
+        S.autoStashedSlabId = nil
+        S.topBanner = nil
+        if bestOther > 0 then
+            if not (S.rough and S.rough.partner) then
+                local otherBests = (otherKey == "A") and S.bestsA or S.bests
+                local otherOpts = (otherKey == "A") and { usedB = true, usedA = false } or { usedB = false, usedA = true }
+                otherOpts.fitVals = Pick.ExtractFitVals(otherBests)
+                local stashed, stashErr = Store.AddJadeSlab(S.rough, S.cut, bestOther, otherOpts)
+                if stashed then
+                    if otherKey == "A" then
+                        S.savedA = true
+                        if S.halfA then S.halfA:Destroy(); S.halfA = nil end
+                        if S.halfANode then S.halfANode:Remove(); S.halfANode = nil end
+                    else
+                        S.savedB = true
+                        if S.halfB then S.halfB:Destroy(); S.halfB = nil end
+                        if S.halfBNode then S.halfBNode:Remove(); S.halfBNode = nil end
+                    end
+                    S.autoStashedSlabId = stashed.id
+                    if Store.slabBestsCache then
+                        Store.slabBestsCache[stashed.id] = otherBests
+                    end
+                    Store.Flush()
+                    S.topBanner = { text = "另一片切料已自动存入半料仓库", timer = 4.6, dur = 4.6, warn = false }
+                else
+                    S.topBanner = { text = (stashErr or "半料仓库已满") .. "，请清理后再存", timer = 4.6, dur = 4.6, warn = true }
+                end
+            else
+                S.topBanner = { text = "买断后另一片将自动存入半料仓库", timer = 4.6, dur = 4.6, warn = false }
+            end
+        end
         S.bestVal = bestVal
         S.buyoutCost = S.rough.partner and floor(bestVal * 0.36) or 0
         S.sliced = true
@@ -885,11 +930,16 @@ local function saveSlicedSlab(silent)
         local val = isA and (S.bestA or 0) or (S.bestB or 0)
         local already = isA and S.savedA or S.savedB
         if val > 0 and not already then
+            local halfBests = isA and S.bestsA or S.bests
             local opts = isA and { usedB = true, usedA = false } or { usedB = false, usedA = true }
+            opts.fitVals = Pick.ExtractFitVals(halfBests)
             local slab, err = Store.AddJadeSlab(S.rough, S.cut, val, opts)
             if slab then
                 savedCount = savedCount + 1
                 if isA then S.savedA = true else S.savedB = true end
+                if Store.slabBestsCache and halfBests then
+                    Store.slabBestsCache[slab.id] = halfBests
+                end
             else
                 lastErr = err
             end
@@ -1240,9 +1290,15 @@ function M.Build()
             if bestOther > 0 then
                 local already = (otherKey == "A") and S.savedA or S.savedB
                 if not already then
+                    local otherBests = (otherKey == "A") and S.bestsA or S.bests
                     local opts = (otherKey == "A") and { usedB = true, usedA = false } or { usedB = false, usedA = true }
-                    if Store.AddJadeSlab(S.rough, S.cut, bestOther, opts) then
+                    opts.fitVals = Pick.ExtractFitVals(otherBests)
+                    local stashed = Store.AddJadeSlab(S.rough, S.cut, bestOther, opts)
+                    if stashed then
                         if otherKey == "A" then S.savedA = true else S.savedB = true end
+                        if Store.slabBestsCache and otherBests then
+                            Store.slabBestsCache[stashed.id] = otherBests
+                        end
                         Store.Flush()
                         Kit.ShowToast("另一片切料已自动存库")
                     end
@@ -1308,6 +1364,9 @@ function M.Build()
                     subStr = tagPre .. "主裂纵横 · 碎料回收"
                 elseif S.rough.partner then
                     subStr = string.format("%s估%s · 买断%s", tagPre, Kit.FmtMoney(S.bestVal or 0), Kit.FmtMoney(S.buyoutCost or 0))
+                elseif S.autoStashedSlabId and not S.publicMode then
+                    local curBest = (S.activeHalf == "A") and (S.bestA or 0) or (S.bestB or 0)
+                    subStr = string.format("%s本片估 %s · 另一片已存库", tagPre, Kit.FmtMoney(curBest, true))
                 elseif hasShift then
                     subStr = string.format("%s%s→%s · 估%s金", tagPre, shift.surfWord or "", zw, Kit.FmtMoney(S.bestVal or 0))
                 else
@@ -1339,7 +1398,26 @@ function M.Build()
                 Draw.TextFit(vg, tx + 10, ty + 31, tr.crack or "透光顺畅", 174, 10.5, cCol, "l", "m", "serif", "bold")
             end
 
-            -- 擦窗砂轮圆环（按住擦窗中实时跟随；切换大小时居中短暂示意）
+            if S.topBanner and (S.topBanner.timer or 0) > 0 then
+                local tb = S.topBanner
+                local dur = tb.dur or 4.6
+                local elapsed = dur - tb.timer
+                local a = min(1.0, elapsed / 0.22, tb.timer / 0.65)
+                if a > 0.02 then
+                    local bw = min(332, floor(w - 28))
+                    local bx = floor((w - bw) * 0.5)
+                    local by = 156
+                    local bh = 32
+                    local bgCol = tb.warn and nvgRGBA(68, 42, 18, floor(236 * a)) or nvgRGBA(14, 48, 38, floor(236 * a))
+                    Draw.RoundRect(vg, bx, by, bw, bh, 9, bgCol, nvgRGBA(223, 193, 134, floor(225 * a)), 1.2)
+                    local dotX = bx + 16
+                    nvgBeginPath(vg)
+                    nvgCircle(vg, dotX, by + bh * 0.5, 4.0)
+                    nvgFillColor(vg, tb.warn and nvgRGBA(240, 178, 84, floor(245 * a)) or nvgRGBA(102, 224, 158, floor(245 * a)))
+                    nvgFill(vg)
+                    Draw.TextFit(vg, w * 0.5 + 4, by + bh * 0.5, tb.text, bw - 34, 12.5, { 252, 242, 214, floor(255 * a) }, "c", "m", "serif", "bold")
+                end
+            end
             if S.rubbing and S.rubLastWp and not S.sliced then
                 local rx, ry = Kit.WorldToCanvas(S.rubLastWp, w, h)
                 if rx and ry then
@@ -1849,6 +1927,12 @@ function M.Update(dt)
     if (S.lastTorchTimer or 0) > 0 and not S.torching then
         S.lastTorchTimer = max(0, S.lastTorchTimer - dt)
     end
+    if S.topBanner and (S.topBanner.timer or 0) > 0 then
+        S.topBanner.timer = max(0, S.topBanner.timer - dt)
+        if S.topBanner.timer <= 0 then
+            S.topBanner = nil
+        end
+    end
     if S.brushDragging and (isInputBlocked() or not isBrushBarVisible()) then
         S.brushDragging = false
     end
@@ -1995,6 +2079,8 @@ function M._GetQa()
         end,
         SwitchHalf = switchActiveHalf,
         SetCamLevel = setStudioCamLevel,
+        halfSwitchRow = halfSwitchRow,
+        FinishQuickSale = finishQuickSale,
     }
 end
 

@@ -1,7 +1,7 @@
 -- 全局配置、升级档位、兑换码与舞台常量
 local M = {}
 
-M.START_MONEY = 30000
+M.START_MONEY = 3000
 M.PRICE_VER = 2
 M.BASE_STAMINA = 40
 M.TRIPS_PER_DAY = 2

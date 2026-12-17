@@ -15,14 +15,14 @@ M.STRATA = {
         id = 1,
         name = "浅岩砾层",
         geodeChance = 0.20,
-        goldMin = 300,
-        goldMax = 550,
+        goldMin = 120,
+        goldMax = 280,
         stabDrain = 0,
         jadeChance = 0.34,
         rareBias = 0,
-        bigChance = 0.16,
-        galaxyChance = 0.04,
-        zhongMin = 0.12,
+        bigChance = 0.14,
+        galaxyChance = 0.02,
+        zhongMin = 0.05,
         lampColor = { 1.0, 0.94, 0.84 },
         rimColor = { 0.44, 0.58, 0.78 },
         bgColor = { 0.010, 0.008, 0.008 },
@@ -145,12 +145,12 @@ M.DISTRICTS = {
         unlockCost = 0,
         leaseCost = 12000,
         leaseBatch = 2,
-        permitCost = 2000,
-        oddsTag = "玉44% · 宝56% · 异象9%",
-        bigTag = "大料34%",
+        permitCost = 600,
+        oddsTag = "玉34% · 宝66% · 异象2%",
+        bigTag = "大料14%",
         riskTag = "平稳",
         fragileMul = 1.0,
-        specialty = "和田·田黄·入门料",
+        specialty = "新场·青金·普通彩宝",
         icon = "Textures/Compare/hetian.png",
     },
     hpakant = {
@@ -251,13 +251,13 @@ M.HPAKANT_ORIGINS = {
 local DISTRICT_THEME = {
     local_pit = {
         title = "深岩老坑",
-        jadeChance = 0.44,
-        geodeChance = 0.58,
-        goldMin = 450,
-        goldMax = 900,
-        bigChance = 0.34,
-        galaxyChance = 0.09,
-        zhongMin = 0.28,
+        jadeChance = 0.34,
+        geodeChance = 0.28,
+        goldMin = 120,
+        goldMax = 300,
+        bigChance = 0.14,
+        galaxyChance = 0.02,
+        zhongMin = 0.05,
         stabDrain = 0,
         lampColor = { 1.0, 0.95, 0.88 },
         rimColor = { 0.66, 0.78, 0.96 },
@@ -478,7 +478,7 @@ end
 
 function M.CanUseRescuePermit(st, districtId)
     if districtId ~= "local_pit" then return false end
-    local minCost = (M.DISTRICTS.local_pit and M.DISTRICTS.local_pit.permitCost) or 2000
+    local minCost = (M.DISTRICTS.local_pit and M.DISTRICTS.local_pit.permitCost) or 600
     if (st and tonumber(st.money) or 0) >= minCost then return false end
     if not st then return true end
     local oreG = (st.ores and ((tonumber(st.ores.gold) or 0) + (tonumber(st.ores.silver) or 0))) or 0
@@ -499,7 +499,7 @@ function M.PermitFee(st, districtId)
         return 0, true
     end
     local d = M.GetDistrict(dId)
-    return (d and d.permitCost) or 2000, false
+    return (d and d.permitCost) or 600, false
 end
 
 function M.GetStratum(floorNum, districtId)
@@ -549,22 +549,21 @@ end
 
 local GEM_WEIGHTS_BY_FLOOR = {
     [1] = {
-        { "amethyst", 15 }, { "aquamarine", 14 }, { "garnet", 13 }, { "topaz", 11 },
-        { "moonstone", 10 }, { "tourmaline", 9 }, { "emerald", 8 }, { "ruby", 6 },
-        { "sapphire", 6 }, { "tanzanite", 3 }, { "spinel", 2 }, { "demantoid", 1 },
-        { "opal", 1 }, { "padparadscha", 0.5 }, { "diamond", 0.5 },
+        { "garnet", 28 }, { "amethyst", 26 }, { "moonstone", 16 }, { "aquamarine", 14 },
+        { "topaz", 10 }, { "tourmaline", 3.5 }, { "emerald", 1.0 }, { "sapphire", 0.8 },
+        { "ruby", 0.5 }, { "tanzanite", 0.2 },
     },
     [2] = {
-        { "amethyst", 8 }, { "aquamarine", 10 }, { "garnet", 10 }, { "topaz", 10 },
-        { "moonstone", 9 }, { "tourmaline", 10 }, { "emerald", 10 }, { "ruby", 9 },
-        { "sapphire", 9 }, { "tanzanite", 5 }, { "spinel", 4 }, { "demantoid", 2 },
-        { "opal", 2 }, { "padparadscha", 1 }, { "diamond", 1 },
+        { "garnet", 16 }, { "amethyst", 16 }, { "moonstone", 13 }, { "aquamarine", 13 },
+        { "topaz", 12 }, { "tourmaline", 9 }, { "emerald", 6 }, { "sapphire", 5 },
+        { "ruby", 4.5 }, { "tanzanite", 2.5 }, { "spinel", 1.5 }, { "demantoid", 0.6 },
+        { "opal", 0.5 }, { "padparadscha", 0.2 }, { "diamond", 0.2 },
     },
     [3] = {
-        { "amethyst", 4 }, { "aquamarine", 6 }, { "garnet", 7 }, { "topaz", 8 },
-        { "moonstone", 8 }, { "tourmaline", 10 }, { "emerald", 12 }, { "ruby", 11 },
-        { "sapphire", 10 }, { "tanzanite", 7 }, { "spinel", 6 }, { "demantoid", 4 },
-        { "opal", 3 }, { "padparadscha", 2 }, { "diamond", 2 },
+        { "garnet", 10 }, { "amethyst", 10 }, { "moonstone", 10 }, { "aquamarine", 10 },
+        { "topaz", 10 }, { "tourmaline", 10 }, { "emerald", 9 }, { "ruby", 8 },
+        { "sapphire", 8 }, { "tanzanite", 5 }, { "spinel", 4 }, { "demantoid", 2.2 },
+        { "opal", 1.8 }, { "padparadscha", 1.0 }, { "diamond", 1.0 },
     },
 }
 GEM_WEIGHTS_BY_FLOOR[4] = GEM_WEIGHTS_BY_FLOOR[3]
@@ -669,22 +668,22 @@ function M.MakeFloorRough(seed, floorNum, rareBonus, opts)
         else
             local depthTier = dTier
             local stWeights = (depthTier >= 3)
-                and { { "jade", 38 }, { "nanhong", 16 }, { "lapis", 12 }, { "hetian", 16 }, { "jixue", 14 }, { "tianhuang", 4 } }
+                and { { "jade", 38 }, { "nanhong", 20 }, { "lapis", 16 }, { "hetian", 14 }, { "jixue", 10.5 }, { "tianhuang", 1.5 } }
                 or ((depthTier == 2)
-                    and { { "jade", 38 }, { "nanhong", 20 }, { "lapis", 18 }, { "hetian", 13 }, { "jixue", 9 }, { "tianhuang", 2 } }
-                    or { { "jade", 36 }, { "nanhong", 24 }, { "lapis", 24 }, { "hetian", 10 }, { "jixue", 5 }, { "tianhuang", 1 } })
+                    and { { "jade", 36 }, { "nanhong", 24 }, { "lapis", 24 }, { "hetian", 10 }, { "jixue", 5.5 }, { "tianhuang", 0.5 } }
+                    or { { "lapis", 36 }, { "nanhong", 30 }, { "jade", 29 }, { "hetian", 4 }, { "jixue", 1 } })
             local stone = pickWeighted(stWeights, rng)
             if stone == "jade" then
                 local originPool = (depthTier >= 3)
-                    and { { "houjiang", 20 }, { "nanqi", 28 }, { "huika", 28 }, { "muna", 24 } }
+                    and { { "xinchang", 15 }, { "houjiang", 25 }, { "nanqi", 28 }, { "huika", 20 }, { "muna", 12 } }
                     or ((depthTier == 2)
-                        and { { "xinchang", 25 }, { "houjiang", 35 }, { "nanqi", 28 }, { "huika", 12 } }
-                        or { { "xinchang", 55 }, { "houjiang", 30 }, { "nanqi", 15 } })
+                        and { { "xinchang", 52 }, { "houjiang", 28 }, { "nanqi", 15 }, { "huika", 5 } }
+                        or { { "xinchang", 84 }, { "houjiang", 12 }, { "nanqi", 4 } })
                 local zFloor = (depthTier >= 3)
-                    and ((minTier >= 2 and 0.70) or (minTier >= 1 and 0.56 or 0.0))
+                    and ((minTier >= 2 and 0.66) or (minTier >= 1 and 0.52 or 0.0))
                     or ((depthTier == 2)
-                        and ((minTier >= 2 and 0.64) or (minTier >= 1 and 0.48 or 0.0))
-                        or ((minTier >= 2 and 0.56) or (minTier >= 1 and 0.42 or 0.0)))
+                        and ((minTier >= 2 and 0.58) or (minTier >= 1 and 0.44 or 0.0))
+                        or ((minTier >= 2 and 0.48) or (minTier >= 1 and 0.30 or 0.0)))
                 local oid = JadeData.PickJadeOrigin(rng, originPool)
                 rough = JadeData.MakeJadeRough(seed, { stone = "jade", originId = oid })
                 local lifted = min(0.97, max(zFloor, (rough.zhong or 0.25) + rb * 0.015))
@@ -696,11 +695,14 @@ function M.MakeFloorRough(seed, floorNum, rareBonus, opts)
                 rough.originId = oid
                 rough.originName = (orig and orig.name) or (DEPTH_SHORT[dTier] or dist.name)
             else
-                local zBase = (depthTier == 1 and 0.14) or (depthTier == 2 and 0.28) or 0.44
+                local zBase = (depthTier == 1 and 0.03) or (depthTier == 2 and 0.12) or 0.24
                 local zMin = zBase + rb * 0.03
-                if minTier >= 2 then zMin = max(zMin, 0.80)
-                elseif minTier >= 1 then zMin = max(zMin, 0.62) end
-                local z = min(0.97, zMin + (1.0 - zMin) * (rng() ^ 1.45))
+                if minTier >= 2 then
+                    zMin = max(zMin, depthTier == 1 and 0.60 or 0.80)
+                elseif minTier >= 1 then
+                    zMin = max(zMin, depthTier == 1 and 0.42 or 0.62)
+                end
+                local z = min(0.97, zMin + (1.0 - zMin) * (rng() ^ 2.35))
                 rough = JadeData.MakeJadeRough(seed, { stone = stone, zhong = z, stoneTier = (depthTier == 1) and "entry" or "std" })
                 rough.originId = dId
                 rough.originName = (dId == "local_pit") and (DEPTH_SHORT[dTier] or dist.name) or dist.name
