@@ -1115,14 +1115,37 @@ function M.EstimateOrderPayout(ord, piece, day)
     end
     return {
         payout = pay,
+        contract = contract,
         basePay = basePay,
         budgetCap = budgetCap,
+        earlyAmt = max(0, pay - basePay),
+        extraAmt = max(0, pay - contract),
         diff = pay - piecePrice,
         isLoss = pay < piecePrice,
         earlyBonus = earlyBonus,
         certed = cb ~= nil,
         fameGain = fameGain,
     }
+end
+
+function M.FormatOrderPayoutTag(est)
+    if type(est) ~= "table" then return "如约交付" end
+    local c = tonumber(est.contract) or 0
+    local bp = tonumber(est.basePay) or c
+    local ea = tonumber(est.earlyAmt) or 0
+    local xa = tonumber(est.extraAmt) or 0
+    if est.certed and ea > 0 then
+        return string.format("约赏%s · 带证提前+%s", Config.FmtMoney(c), Config.FmtMoney(xa))
+    elseif ea > 0 and bp > c then
+        return string.format("约赏%s · 溢价提前+%s", Config.FmtMoney(c), Config.FmtMoney(xa))
+    elseif ea > 0 then
+        return string.format("约赏%s + 提前奖%s", Config.FmtMoney(bp), Config.FmtMoney(ea))
+    elseif est.certed then
+        return string.format("约赏%s + 带证奖%s", Config.FmtMoney(c), Config.FmtMoney(xa))
+    elseif bp > c then
+        return string.format("约赏%s + 品相溢价%s", Config.FmtMoney(c), Config.FmtMoney(bp - c))
+    end
+    return "如约交付"
 end
 
 local function settleOrderDelivery(ord, piece)
@@ -1132,7 +1155,7 @@ local function settleOrderDelivery(ord, piece)
     Store.RemovePiece(piece.id)
     M.AddMoney(est.payout, "委托交付：" .. (ord.title or ""))
     M.AddFame(est.fameGain, "委托交付：" .. (ord.title or ""))
-    return est.payout, est.fameGain, est.earlyBonus, est.certed
+    return est.payout, est.fameGain, est.earlyBonus, est.certed, est
 end
 
 function M.DeliverOrder(orderIdx, pieceId)
@@ -1141,7 +1164,7 @@ function M.DeliverOrder(orderIdx, pieceId)
     if not ord or not piece or not M.PieceMatchesOrder(piece, ord) then
         return false, "成件不符合委托要求"
     end
-    local reward, fameGain, earlyBonus, certed = settleOrderDelivery(ord, piece)
+    local reward, fameGain, earlyBonus, certed, est = settleOrderDelivery(ord, piece)
     table.remove(Store.state.orders, orderIdx)
     if not Store.state.tutorialDone and (ord.tutorial or ord.id == Store.state.tutorialOrderId or (Store.state.stats.sold or 0) >= 1) then
         Store.state.tutorialDone = true
@@ -1150,7 +1173,7 @@ function M.DeliverOrder(orderIdx, pieceId)
     end
     Store.MarkDirty()
     Store.Flush()
-    return true, reward, fameGain, earlyBonus, certed
+    return true, reward, fameGain, earlyBonus, certed, est
 end
 
 function M.AcceptParlorOrder(queueIdx)
@@ -1189,7 +1212,7 @@ function M.DeliverParlorOrder(queueIdx, pieceId)
     if not piece or not M.PieceMatchesOrder(piece, q.order) then
         return false, "成件不符合委托要求"
     end
-    local reward, fameGain, earlyBonus, certed = settleOrderDelivery(q.order, piece)
+    local reward, fameGain, earlyBonus, certed, est = settleOrderDelivery(q.order, piece)
     q.handled = true
     if not Store.state.tutorialDone and (q.order.tutorial or q.order.id == Store.state.tutorialOrderId or (Store.state.stats.sold or 0) >= 1) then
         Store.state.tutorialDone = true
@@ -1198,7 +1221,7 @@ function M.DeliverParlorOrder(queueIdx, pieceId)
     end
     Store.MarkDirty()
     Store.Flush()
-    return true, reward, fameGain, earlyBonus, certed
+    return true, reward, fameGain, earlyBonus, certed, est
 end
 
 function M.DeclineParlorOrder(queueIdx)

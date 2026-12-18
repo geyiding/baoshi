@@ -561,6 +561,23 @@ function M.ItemAtCell(haul, gx, gy)
     return nil, nil
 end
 
+function M.SlabSprite(r)
+    if not r then return "Textures/Rough/slab_jade_green.png" end
+    local st = r.stone or "jade"
+    if st == "lapis" then
+        return "Textures/Rough/slab_lapis_blue.png"
+    elseif st == "tianhuang" or (st == "jade" and r.hue == "yellow") then
+        return "Textures/Rough/slab_tianhuang_gold.png"
+    elseif st == "nanhong" or st == "jixue" then
+        return "Textures/Rough/slab_red_agate.png"
+    elseif st == "hetian" or (st == "jade" and r.hue == "none") then
+        return "Textures/Rough/slab_hetian_white.png"
+    elseif st == "jade" and r.hue == "lavender" then
+        return "Textures/Rough/slab_jade_lavender.png"
+    end
+    return "Textures/Rough/slab_jade_green.png"
+end
+
 function M.RoughSprite(r)
     if not r then return "Textures/Rough/boulder_2x2.png" end
     M.InitRoughShape(r)

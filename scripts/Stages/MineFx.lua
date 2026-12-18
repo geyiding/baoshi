@@ -675,7 +675,7 @@ function M.NewOverlay()
     }, Overlay)
 end
 
-function Overlay:SpawnBagFly(worldPos, rough, rgb, delay)
+function Overlay:SpawnBagFly(worldPos, rough, rgb, delay, silentArrive)
     if not worldPos or not rough then return end
     Pack.InitRoughShape(rough)
     local d = delay or 0
@@ -686,6 +686,7 @@ function Overlay:SpawnBagFly(worldPos, rough, rgb, delay)
         t = -d,
         dur = 0.72,
         arrived = false,
+        silentArrive = (silentArrive == true),
     }
 end
 
@@ -793,7 +794,9 @@ function Overlay:Update(dt)
             bf.arrived = true
             self.bagPulse = 1.0
             self.bagPopChips[#self.bagPopChips + 1] = { t = 0, dur = 0.65, label = "+1 入囊" }
-            Audio.Play("sparkle", 0.55)
+            if not bf.silentArrive then
+                Audio.Play("bag_rustle", 0.36)
+            end
             table.remove(self.bagFlies, i)
         end
     end

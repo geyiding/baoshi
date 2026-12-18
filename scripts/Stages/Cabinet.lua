@@ -5,6 +5,7 @@ local Draw = require("Gui/Draw")
 local Kit = require("Gui/Kit")
 local PieceIcon2D = require("Gui/PieceIcon2D")
 local PieceDetailModal = require("Gui/PieceDetailModal")
+local CelebrateOverlay = require("Gui/CelebrateOverlay")
 local CertData = require("Data/CertData")
 local Store = require("Core/Store")
 local Economy = require("Core/Economy")
@@ -39,7 +40,7 @@ local vaultCatBtns = {}
 ---@type table|nil
 local chrBar, chrPageLbl, chrPrevBtn, chrNextBtn
 ---@type table|nil
-local certTitleLbl, certSubLbl, certQuoteLbl, certSellBtn, certDeliverBtn, certVipBtn, certCarveBtn, certMountBtn, certMoveBtn, certShowcaseBtn, certLabBtn, certViewBtn, lightBtn
+local certTitleLbl, certSubLbl, certQuoteLbl, certSellBtn, certDeliverBtn, certVipBtn, certCarveBtn, certMountBtn, certMoveBtn, certShowcaseBtn, certViewBtn, lightBtn
 ---@type table|nil
 local qaMountHooks = nil
 ---@type table|nil
@@ -382,7 +383,6 @@ local function openInspect(piece)
     if certMountBtn then
         certMountBtn:SetVisible(Store.CanMountPiece(piece))
     end
-    if certLabBtn then certLabBtn:SetVisible(not piece.master and piece.kind ~= "metal") end
     if certViewBtn then
         local hasCert = type(piece.cert) == "table"
         certViewBtn:SetText(hasCert and "证书" or "详档")
@@ -711,12 +711,27 @@ function M.Build()
             local piece = S.inspectPiece
             local ordIdx = S.matchOrderIdx
             local function doDeliver()
-                local ok, a, b = Economy.DeliverOrder(ordIdx, piece.id)
+                local ok, a, b, early, certed, est = Economy.DeliverOrder(ordIdx, piece.id)
                 if ok then
                     Audio.Play("coin")
                     closeInspect()
                     Kit.RefreshChrome()
-                    Kit.ShowToast(string.format("交货 +%s元 +%d声望", Kit.FmtMoney(a), b))
+                    local tagTxt = Economy.FormatOrderPayoutTag(est)
+                    CelebrateOverlay.PlayOrderPayout({
+                        payout = a,
+                        fame = b,
+                        piece = piece,
+                        ribbon = "委托成交",
+                        title = (ord and ord.title) or "定制委托",
+                        tag = tagTxt,
+                    })
+                    if certed then
+                        Kit.ShowToast(string.format("%s = +%s元", tagTxt, Kit.FmtMoney(a)))
+                    elseif early and est and (est.earlyAmt or 0) > 0 then
+                        Kit.ShowToast(string.format("约赏%s + 提前奖%s = +%s元", Kit.FmtMoney(est.basePay), Kit.FmtMoney(est.earlyAmt), Kit.FmtMoney(a)))
+                    else
+                        Kit.ShowToast(string.format("交货 +%s元 +%d声望", Kit.FmtMoney(a), b))
+                    end
                 end
             end
             if ord and deliverCfmMask then
@@ -797,18 +812,6 @@ function M.Build()
         end,
     }
 
-    certLabBtn = Kit.Btn {
-        text = "鉴伪", variant = "secondary", flexGrow = 1, flexBasis = 0, height = 38, paddingHorizontal = 2, fontSize = 11,
-        onClick = function()
-            if not S or not S.inspectPiece then return end
-            local p = S.inspectPiece
-            local rTab = S.tab or 1
-            local rFromWs = (S.fromWorkshop == true)
-            closeInspect()
-            App.Goto("lab", { piece = p, fromCabinet = true, returnTab = rTab, returnFromWorkshop = rFromWs })
-        end,
-    }
-
     certViewBtn = Kit.Btn {
         text = "详档", variant = "secondary", flexGrow = 1, flexBasis = 0, height = 38, paddingHorizontal = 2, fontSize = 11,
         onClick = function()
@@ -816,10 +819,6 @@ function M.Build()
             local p = S.inspectPiece
             PieceDetailModal.Open(p, {
                 contextTag = Store.IsInVault(p) and "库存藏品" or "展柜藏品",
-                onCertify = not p.master and function(piece)
-                    closeInspect()
-                    App.Goto("market_hub", { view = "cert_agency", pieceId = piece.id })
-                end or nil,
             })
         end,
     }
@@ -892,7 +891,7 @@ function M.Build()
             UI.Panel { width = "100%", flexDirection = "row", paddingVertical = 2, children = factCols },
             certQuoteLbl,
             UI.Panel { width = "100%", flexDirection = "row", gap = 4, marginTop = 2, children = { certDeliverBtn, certCarveBtn, certMountBtn, certVipBtn, certSellBtn } },
-            UI.Panel { width = "100%", flexDirection = "row", gap = 4, children = { putBackBtn, certMoveBtn, certViewBtn, certLabBtn, certShowcaseBtn } },
+            UI.Panel { width = "100%", flexDirection = "row", gap = 4, children = { putBackBtn, certMoveBtn, certViewBtn, certShowcaseBtn } },
         },
     }
 

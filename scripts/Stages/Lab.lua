@@ -24,13 +24,27 @@ local min, max, floor, sin, cos, exp, sqrt, PI =
 ---@type table|nil
 local S = nil
 ---@type table|nil
-local page, loupeBtn, uvBtn, specBtn, sendBtn, actionRow, buyBtn, haggleBtn, refuseBtn, backCabBtn
+local page, torchBtn, loupeBtn, paidBtn, paidMask, uvBtn, specBtn, sendBtn, actionRow, buyBtn, haggleBtn, refuseBtn, backCabBtn
 
 local TREAT_MSG = {
     b_jade     = { loupe = "发现酸蚀蛛网裂纹", uv = "充胶脉络泛强蓝白荧光", spec = "2870/2930 树脂特征峰", final = "确认为 B 货（酸洗充胶）" },
     lead_glass = { loupe = "裂隙见蓝橙闪光效应", uv = "裂隙见斑驳橙蓝荧光",   spec = "检出 Pb 铅玻璃充填峰",   final = "确认为铅玻璃充填处理" },
     oil        = { loupe = "裂隙含无色微油痕",   uv = "隙间微弱黄绿荧光",     spec = "检出常规净度优化油峰",   final = "常规注油优化，可放心收" },
 }
+
+local function inspectTorchClue(piece)
+    local h = ((tonumber(piece and piece.seed) or 17) * 37 + 13) % 100
+    local tr = piece and piece.treat
+    local kind = (type(tr) == "table") and tr.kind or "natural"
+    if kind == "b_jade" then
+        return (h < 65) and "手电透光：内部微散发闷，疑有注胶，可收费复检" or "手电透光：表层光感尚可，深层难辨"
+    elseif kind == "lead_glass" then
+        return (h < 65) and "手电透光：裂隙现玻璃闪光，疑为充填，可收费复检" or "手电透光：火彩偏强，细节待复检"
+    elseif kind == "oil" then
+        return "手电透光：隙间微见油润丝纹，多属常规优化"
+    end
+    return (h < 85) and "手电透光：水头清润连贯，未见明显异象" or "手电透光：微有棉丝杂点，建议细看"
+end
 
 local function toolOwned(key)
     local lab = Store.state.lab
@@ -80,13 +94,24 @@ local function refreshButtons()
     local hasUv = (tools.uv or 0) >= 1
     local hasSpec = (tools.spec or 0) >= 1
 
+    if torchBtn then
+        torchBtn:SetText(S.tool == "torch" and "关手电" or "手电打灯")
+        torchBtn:SetActive(S.tool == "torch", "jade")
+    end
+
     loupeBtn:SetText(S.tool == "loupe" and "关十倍镜" or "十倍镜")
     loupeBtn:SetActive(S.tool == "loupe", "jade")
 
-    uvBtn:SetText(hasUv and (S.tool == "uv" and "关紫外" or "紫外灯") or ("紫外" .. Kit.FmtMoney(Config.LAB_TOOLS.uv.price)))
+    if paidBtn then
+        local paidOn = (S.tool == "uv" or S.tool == "spec")
+        paidBtn:SetText(paidOn and "收费检查·开" or "收费检查")
+        paidBtn:SetActive(paidOn, "gold")
+    end
+
+    uvBtn:SetText(hasUv and (S.tool == "uv" and "关紫外" or "启用") or ("购 " .. Kit.FmtMoney(Config.LAB_TOOLS.uv.price)))
     uvBtn:SetActive(S.tool == "uv", "jade")
 
-    specBtn:SetText(hasSpec and ((S.tool == "spec" and S.specDone) and "关光谱" or "光谱仪") or ("光谱" .. Kit.FmtMoney(Config.LAB_TOOLS.spec.price)))
+    specBtn:SetText(hasSpec and ((S.tool == "spec" and S.specDone) and "关光谱" or "启用") or ("购 " .. Kit.FmtMoney(Config.LAB_TOOLS.spec.price)))
     specBtn:SetActive(S.tool == "spec", "gold")
 
     local fromCab = S.fromCabinet == true
@@ -118,6 +143,7 @@ end
 local function applyEnvironment()
     if not S then return end
     local isUv = (S.tool == "uv")
+    local isTorch = (S.tool == "torch")
     local isLoupe = (S.tool == "loupe")
     if isUv then
         Gfx.SetBgColor(0.010, 0.010, 0.022)
@@ -127,6 +153,14 @@ local function applyEnvironment()
         end
         if Gfx.rimLight then Gfx.rimLight.brightness = 0.45 end
         if S.handle then S.handle:SetLight(0.32) end
+    elseif isTorch then
+        Gfx.SetBgColor(0.012, 0.015, 0.017)
+        if Gfx.keyLight then
+            Gfx.keyLight.color = Color(1.0, 0.96, 0.86)
+            Gfx.keyLight.brightness = 2.45
+        end
+        if Gfx.rimLight then Gfx.rimLight.brightness = 1.35 end
+        if S.handle then S.handle:SetLight(2.15) end
     else
         Gfx.SetBgColor(0.036, 0.029, 0.026)
         if Gfx.keyLight then
@@ -190,6 +224,8 @@ local function selectTool(key)
 
     if key == "uv" and S.tool == "uv" then
         S.tool = "idle"
+    elseif key == "torch" and S.tool == "torch" then
+        S.tool = "idle"
     elseif key == "loupe" and S.tool == "loupe" then
         S.tool = "idle"
     elseif key == "spec" and S.tool == "spec" and S.specDone then
@@ -197,9 +233,14 @@ local function selectTool(key)
     else
         S.tool = key
     end
-    Audio.Play("click", 0.7)
+    if (key == "uv" or key == "spec") and paidMask then
+        paidMask:SetVisible(false)
+    end
+    Audio.Play(S.tool == "torch" and "lantern_on" or "click", 0.72)
 
-    if S.tool == "uv" then
+    if S.tool == "torch" then
+        S.verdict = inspectTorchClue(S.piece)
+    elseif S.tool == "uv" then
         markFound("uv", S.piece.treat and TREAT_MSG[S.piece.treat.kind] and TREAT_MSG[S.piece.treat.kind].uv)
     elseif S.tool == "spec" then
         S.specProg = 0.0
@@ -210,7 +251,7 @@ local function selectTool(key)
         S.loupeAutoDone = (S.piece and S.piece.treat and S.piece.treat.found and S.piece.treat.found.loupe) == true
         S.verdict = "拖动360°细察 · 再点「关十倍镜」恢复"
     else
-        S.verdict = "选择仪器 · 拖动旋转360°鉴伪"
+        S.verdict = "点「手电」「十倍镜」免费初检或选「收费检查」"
     end
     applyEnvironment()
     refreshButtons()
@@ -221,7 +262,7 @@ local function drawSpectrumCard(vg, w, h)
     local ch = 120
     local cx = floor((w - cw) * 0.5)
     local cy = h - 134 - ch
-    Draw.RoundRect(vg, cx, cy, cw, ch, 10, nvgRGBA(16, 14, 18, 240), nvgRGBA(201, 166, 107, 170), 1.2)
+    Draw.NineSlice(vg, "Textures/UI/card_jade_item.png", cx, cy, cw, ch, { dstX = 12, dstY = 12, srcX = 24, srcY = 24 }, 0.96)
 
     local gx, gy, gw, gh = cx + 14, cy + 28, cw - 28, ch - 46
     nvgBeginPath(vg)
@@ -285,20 +326,28 @@ function M.Build()
         end,
     }
 
+    torchBtn = Kit.Btn { text = "手电打灯", variant = "secondary", flexGrow = 1, flexBasis = 0, flexShrink = 1, height = 38, fontSize = 11.5, paddingHorizontal = 2, onClick = function() selectTool("torch") end }
     loupeBtn = Kit.Btn { text = "十倍镜", variant = "secondary", flexGrow = 1, flexBasis = 0, flexShrink = 1, height = 38, fontSize = 11.5, paddingHorizontal = 2, onClick = function() selectTool("loupe") end }
-    uvBtn    = Kit.Btn { text = "紫外灯", variant = "secondary", flexGrow = 1, flexBasis = 0, flexShrink = 1, height = 38, fontSize = 11.5, paddingHorizontal = 2, onClick = function() selectTool("uv") end }
-    specBtn  = Kit.Btn { text = "光谱仪", variant = "secondary", flexGrow = 1, flexBasis = 0, flexShrink = 1, height = 38, fontSize = 11.5, paddingHorizontal = 2, onClick = function() selectTool("spec") end }
+    paidBtn  = Kit.Btn {
+        text = "收费检查", variant = "gold", flexGrow = 1, flexBasis = 0, flexShrink = 1, height = 38, fontSize = 11.5, paddingHorizontal = 2,
+        onClick = function()
+            Audio.Play("click", 0.65)
+            refreshButtons()
+            if paidMask then paidMask:SetVisible(true) end
+        end,
+    }
+    uvBtn    = Kit.Btn { text = "启用", variant = "secondary", width = 104, height = 34, fontSize = 11.5, paddingHorizontal = 4, onClick = function() selectTool("uv") end }
+    specBtn  = Kit.Btn { text = "启用", variant = "secondary", width = 104, height = 34, fontSize = 11.5, paddingHorizontal = 4, onClick = function() selectTool("spec") end }
     sendBtn  = Kit.Btn {
         text = "外检",
         variant = "gold",
-        flexGrow = 1,
-        flexBasis = 0,
-        flexShrink = 1,
-        height = 38,
+        width = 104,
+        height = 34,
         fontSize = 11.5,
-        paddingHorizontal = 2,
+        paddingHorizontal = 4,
         onClick = function()
             if not S or not S.piece then return end
+            if paidMask then paidMask:SetVisible(false) end
             if S.fromCabinet and type(S.piece.cert) == "table" then
                 PieceDetailModal.Open(S.piece, {})
                 return
@@ -333,30 +382,101 @@ function M.Build()
                 end)
                 return
             end
-            local ok, res, cert = Economy.SendToLab(S.piece, false)
-            if not ok then
-                Kit.ShowToast(tostring(res), true)
-                return
-            end
-            S.tool = "spec"
-            S.specProg = 1.0
-            S.specDone = true
-            local tr = S.piece.treat
-            S.verdict = (type(tr) == "table" and TREAT_MSG[tr.kind] and TREAT_MSG[tr.kind].final) or "权威外检：天然正品"
-            Audio.Play("sparkle")
-            Kit.RefreshChrome()
-            applyEnvironment()
-            refreshButtons()
-            if S.fromCabinet and cert then
-                Kit.ShowToast(cert.authentic and "已出具权威证书" or "检出非天然处理", not cert.authentic)
-                PieceDetailModal.Open(S.piece, {})
-            end
+            local target = S.piece
+            local fee = Economy.LabSendFee(target)
+            PieceDetailModal.OpenLabSendConfirm(target, fee, function()
+                if not S or S.piece ~= target then return end
+                local ok, res = Economy.SendToLab(target, false)
+                if not ok then
+                    Kit.ShowToast(tostring(res), true)
+                    return
+                end
+                S.tool = "spec"
+                S.specProg = 1.0
+                S.specDone = true
+                local tr = S.piece.treat
+                S.verdict = (type(tr) == "table" and TREAT_MSG[tr.kind] and TREAT_MSG[tr.kind].final) or "权威外检：天然正品"
+                Audio.Play("sparkle")
+                Kit.RefreshChrome()
+                applyEnvironment()
+                refreshButtons()
+            end)
         end,
+    }
+    local function makePaidRow(title, sub, btn)
+        return Kit.SkinPanel {
+            skin = "card",
+            width = "100%",
+            paddingHorizontal = 12,
+            paddingVertical = 9,
+            flexDirection = "row",
+            alignItems = "center",
+            justifyContent = "space-between",
+            gap = 8,
+            children = {
+                UI.Panel {
+                    flexGrow = 1,
+                    flexShrink = 1,
+                    gap = 2,
+                    children = {
+                        UI.Label { text = title, fontSize = 13, fontFamily = "serif", fontWeight = "bold", fontColor = C.paper, whiteSpace = "nowrap" },
+                        UI.Label { text = sub, fontSize = 10.5, fontColor = C.text2, whiteSpace = "nowrap" },
+                    },
+                },
+                btn,
+            },
+        }
+    end
+    paidMask = UI.Panel {
+        id = "labPaidMask",
+        position = "absolute",
+        left = 0, top = 0, width = "100%", height = "100%",
+        backgroundColor = { 8, 10, 9, 176 },
+        justifyContent = "center",
+        alignItems = "center",
+        visible = false,
+        zIndex = 60,
+        pointerEvents = "auto",
+        onClick = function() if paidMask then paidMask:SetVisible(false) end end,
+        children = {
+            Kit.SkinPanel {
+                skin = "modal",
+                width = "90%",
+                maxWidth = 376,
+                padding = 14,
+                gap = 8,
+                pointerEvents = "auto",
+                onClick = function() end,
+                children = {
+                    UI.Panel {
+                        width = "100%",
+                        flexDirection = "row",
+                        justifyContent = "space-between",
+                        alignItems = "center",
+                        children = {
+                            UI.Label { text = "收费检查", fontSize = 16, fontFamily = "serif", fontWeight = "bold", fontColor = C.gold },
+                            Kit.Btn { text = "×", variant = "secondary", width = 30, height = 28, fontSize = 15, paddingHorizontal = 2, onClick = function() if paidMask then paidMask:SetVisible(false) end end },
+                        },
+                    },
+                    makePaidRow("365nm 紫外荧光", "识破注胶与充填荧光脉络", uvBtn),
+                    makePaidRow("激光拉曼光谱", "定标树脂与铅玻璃特征峰", specBtn),
+                    makePaidRow("权威机构外检", "查明真伪底细（限2件/日）", sendBtn),
+                    UI.Label {
+                        text = "风险提示：外检若查出处理货将定性贬值",
+                        width = "100%",
+                        fontSize = 11.5,
+                        fontColor = { 248, 122, 102, 255 },
+                        whiteSpace = "normal",
+                        textAlign = "center",
+                    },
+                },
+            },
+        },
     }
     local toolRow = UI.Panel {
         position = "absolute", left = 12, right = 12, bottom = 78,
-        flexDirection = "row", gap = 5, pointerEvents = "auto",
-        children = { loupeBtn, uvBtn, specBtn, sendBtn },
+        flexDirection = "row", gap = 6, pointerEvents = "auto",
+        children = { torchBtn, loupeBtn, paidBtn },
     }
 
     buyBtn = Kit.Btn {
@@ -445,11 +565,18 @@ function M.Build()
         onDraw = function(vg, _, _, w, h)
             if not S or not S.piece then return end
             local p = S.piece
+            if S.tool == "torch" and nvgRadialGradient then
+                local tg = nvgRadialGradient(vg, w * 0.5, h * 0.44, 14, 136, nvgRGBA(255, 246, 214, 86), nvgRGBA(255, 246, 214, 0))
+                nvgBeginPath(vg)
+                nvgCircle(vg, w * 0.5, h * 0.44, 136)
+                nvgFillPaint(vg, tg)
+                nvgFill(vg)
+            end
             local hw = min(336, w - 24)
             local hx = floor((w - hw) * 0.5)
-            Draw.RoundRect(vg, hx, 52, hw, 48, 10, nvgRGBA(20, 16, 14, 224), nvgRGBA(201, 166, 107, 130), 1.0)
-            Draw.TextFit(vg, w * 0.5, 68, "鉴定台 · " .. (p.name or "待检藏品"), hw - 20, 13.5, C.gold, "c", "m", "serif", "bold")
-            local sub = S.verdict or "拖动360°检视"
+            Draw.NineSlice(vg, "Textures/UI/card_jade_item.png", hx, 52, hw, 48, { dstX = 12, dstY = 12, srcX = 24, srcY = 24 }, 0.94)
+            Draw.TextFit(vg, w * 0.5, 68, "验货台 · " .. (p.name or "待检藏品"), hw - 20, 13.5, C.gold, "c", "m", "serif", "bold")
+            local sub = S.verdict or "点「手电」「十倍镜」免费初检或选「收费检查」"
             Draw.TextFit(vg, w * 0.5, 88, sub, hw - 20, 11, (p.treat and p.treat.known and p.treat.level == "处理") and C.danger or C.text2, "c", "m", "serif")
 
             -- 10× 光学放大镜圆环准星（真实 3D 视口中心缩放）
@@ -506,7 +633,7 @@ function M.Build()
         id = "labPage",
         width = "100%", height = "100%",
         visible = false, pointerEvents = "box-none",
-        children = { canvas, topbar, toolRow, actionRow },
+        children = { canvas, topbar, toolRow, actionRow, paidMask },
     }
     M.page = page
     return page
@@ -593,7 +720,7 @@ function M.Enter(data)
         laserHit = laserHit,
         sparks = sparks,
         markers = markers,
-        verdict = "拖动 3D 实物 · 用光学仪器验货",
+        verdict = "点「手电」「十倍镜」免费初检或选「收费检查」",
     }
 
     if S.tool == "uv" then
@@ -677,6 +804,7 @@ function M.Update(dt)
 end
 
 function M.Exit()
+    if paidMask then paidMask:SetVisible(false) end
     if Gfx.keyLight then Gfx.keyLight.color = Color(1.0, 1.0, 1.0); Gfx.keyLight.brightness = 1.65 end
     if Gfx.rimLight then Gfx.rimLight.brightness = 0.90 end
     if S then
@@ -690,7 +818,10 @@ end
 function M._GetQa()
     return {
         S = S,
+        torchBtn = torchBtn,
         loupeBtn = loupeBtn,
+        paidBtn = paidBtn,
+        paidMask = paidMask,
         uvBtn = uvBtn,
         specBtn = specBtn,
         sendBtn = sendBtn,

@@ -11,8 +11,18 @@ local cacheS = {}
 local loops = {}
 local sfxPool = {}
 local sfxCursor = 1
+local lastPlayT = {}
+local playCounts = {}
+local dedupBlocked = 0
 local enabled = true
 local musicEnabled = true
+
+local function nowSec()
+    if time and time.elapsedTime then
+        return tonumber(time.elapsedTime) or os.clock()
+    end
+    return os.clock()
+end
 
 local SFX_POOL_SIZE = 16
 local BGM_RETRY_SEC = 0.35
@@ -389,6 +399,13 @@ function M.Play(name, gain, pitchJitter)
     if not enabled or not node_ then return end
     local path = SFX[name]
     if not path then return end
+    local tNow = nowSec()
+    if lastPlayT[name] and (tNow - lastPlayT[name]) < 0.06 and (tNow - lastPlayT[name]) >= 0 then
+        dedupBlocked = dedupBlocked + 1
+        return
+    end
+    lastPlayT[name] = tNow
+    playCounts[name] = (playCounts[name] or 0) + 1
     ensureAudioPlaying()
     local s = getSound(path, false)
     if not isSoundReady(s) then return end
@@ -479,6 +496,8 @@ function M._GetStats()
         bgmLooped = (bgmCur and bgmCur.sound and bgmCur.sound.looped) or false,
         activeLoops = activeLoops,
         sceneMatches = (scene_ ~= nil and node_ ~= nil),
+        playCounts = playCounts,
+        dedupBlocked = dedupBlocked,
     }
 end
 

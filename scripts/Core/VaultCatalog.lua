@@ -107,7 +107,7 @@ local function buildSemiItems()
                 sub = (sl.bestVal or 0) > 0 and string.format("未规划取件 · 估%s", fmtPrice(sl.bestVal)) or "边角薄料 · 可点开调整",
                 badge = "片",
                 slab = sl,
-                sprite = Pack.RoughSprite(sl.rough),
+                sprite = Pack.SlabSprite(sl.rough),
                 glowRgb = Pack.RoughGlowRgb(sl.rough),
                 act1Label = "去取料",
             }

@@ -424,8 +424,9 @@ function M.MakeTutorialRough(seed)
     rough.J.cotton = 0.05
     rough.J.dirt = 0
     rough.J.moss = 0
-    rough.size = 1.02
-    rough.shapeId = "s2x2"
+    rough.size = 0.78
+    rough.lump = 0.94
+    rough.shapeId = "s1x1"
     rough.surfaceZhong = rough.zhong
     rough.tutorialRough = true
     return rough

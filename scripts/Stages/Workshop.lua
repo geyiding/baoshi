@@ -166,22 +166,28 @@ local function openSemiWarehouse()
     for _, sl in ipairs(Store.state.jadeSlabs or {}) do
         Pack.InitRoughShape(sl.rough)
         local fitNames = {}
+        local SHORT_PROD = { bangle = "镯", buckle = "扣", cabochon = "蛋面", plaque = "牌", seal = "章", carving = "雕" }
+        local shortFit = {}
         for _, pk in ipairs(JadeData.PlanProductsForStone(sl.rough.stone)) do
             if Store.JadeSlabSupportsProduct(sl, pk) then
                 local info = JadeData.PRODUCTS[pk]
-                if info then fitNames[#fitNames + 1] = info.name end
+                if info then
+                    fitNames[#fitNames + 1] = info.name
+                    shortFit[#shortFit + 1] = SHORT_PROD[pk] or info.name
+                end
             end
         end
         local sName = JadeData.StoneName(sl.rough.stone)
         local zw = JadeData.ZhongWord(sl.rough.zhong or 0.6, sl.rough.stone)
+        local joinedFit = (#fitNames > 2) and table.concat(shortFit, "/") or table.concat(fitNames, "/")
         local subStr = (#fitNames > 0)
-            and string.format("可做:%s · 估%s元", table.concat(fitNames, "/"), Kit.FmtMoney(sl.bestVal or 0))
+            and string.format("可做:%s · 估%s元", joinedFit, Kit.FmtMoney(sl.bestVal or 0))
             or "料薄/跨裂 · 点击回收"
         items[#items + 1] = {
             key = sl.id,
             label = string.format("%s · %s", sName, zw),
             sub = subStr,
-            icon = sl.rough.sprite,
+            icon = Pack.SlabSprite(sl.rough),
             active = true,
             dotCol = (#fitNames > 0) and C.jade or C.warn,
             kind = "slab",

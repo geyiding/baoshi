@@ -15,7 +15,7 @@ local C = Theme.C
 local floor, max, min, sqrt = math.floor, math.max, math.min, math.sqrt
 
 local mask, modalCard, zoomMask
-local confirmMask, confirmTitleLbl, confirmItemLbl, confirmFeeLbl, confirmBalLbl, confirmOkBtn
+local confirmMask, confirmTitleLbl, confirmItemLbl, confirmFeeLbl, confirmRiskLbl, confirmBalLbl, confirmOkBtn
 local confirmCb = nil
 local actionCertBtn, actionZoomBtn, actionLabBtn, actionCloseBtn
 local certHitArea = nil
@@ -145,7 +145,7 @@ local function drawFullCertificate(vg, w, h, p, isZoom, hideTruth)
         nvgStrokeWidth(vg, 0.9)
         nvgStroke(vg)
         local footHint = p.master and "恩师珍藏 · 无需再检"
-            or (hideTruth and "真伪未明 · 可赴实验台鉴伪" or "可前往坊市鉴证中心出证")
+            or (hideTruth and "真伪未明 · 可先手电自检或收费检查" or "未出证 · 可自行前往坊市鉴证中心")
         Draw.TextFit(vg, w * 0.5, h - 15, footHint, w - 24, 11, { 126, 72, 46, 255 }, "c", "m", "serif", "bold")
         return false
     end
@@ -313,7 +313,7 @@ function M.EnsureBuilt()
         end,
     }
     actionLabBtn = Kit.Btn {
-        text = "去鉴定",
+        text = "验货检查",
         variant = "gold",
         flexGrow = 1,
         flexBasis = 0,
@@ -465,6 +465,16 @@ function M.EnsureBuilt()
         alignSelf = "center",
         whiteSpace = "nowrap",
     }
+    confirmRiskLbl = UI.Label {
+        text = "风险提示：若检出处理货将大幅贬值",
+        width = "100%",
+        fontSize = 12,
+        fontFamily = "sans",
+        fontColor = { 248, 122, 102, 255 },
+        whiteSpace = "normal",
+        textAlign = "center",
+        alignSelf = "center",
+    }
     confirmBalLbl = UI.Label {
         text = "余额：0 → 0 元",
         fontSize = 11.5,
@@ -506,6 +516,7 @@ function M.EnsureBuilt()
             confirmTitleLbl,
             confirmItemLbl,
             confirmFeeLbl,
+            confirmRiskLbl,
             confirmBalLbl,
             UI.Panel {
                 width = "100%",
@@ -574,10 +585,35 @@ function M.OpenCertConfirm(piece, tier, onConfirm)
     local fee = CertData.Fee(piece, req)
     local bal = floor((Store.state and Store.state.money) or 0)
     local after = bal - fee
-    confirmTitleLbl:SetText("确认出证缴费")
+    confirmTitleLbl:SetText(isUpgrade and "确认升大证缴费" or "鉴定风险与缴费确认")
     confirmItemLbl:SetText(string.format("%s · %s", piece.name or "藏品", tierName))
     confirmFeeLbl:SetText("鉴证费：" .. Kit.FmtMoney(fee, true))
     confirmFeeLbl:SetStyle({ fontColor = after >= 0 and C.gold or C.warn })
+    if confirmRiskLbl then
+        confirmRiskLbl:SetText(isUpgrade and "已验天然正品 · 升大证认产地增值" or "风险提示：若检出仿品/处理货，\n将标注结论并大幅贬值！")
+        confirmRiskLbl:SetStyle({ fontColor = isUpgrade and { 126, 224, 174, 255 } or { 248, 122, 102, 255 } })
+    end
+    confirmBalLbl:SetText(after >= 0 and string.format("余额：%s → %s 元", Kit.FmtMoney(bal), Kit.FmtMoney(after)) or ("余额不足（现有 " .. Kit.FmtMoney(bal, true) .. "）"))
+    confirmBalLbl:SetStyle({ fontColor = after >= 0 and C.text2 or C.warn })
+    confirmOkBtn:SetDisabled(after < 0)
+    confirmCb = onConfirm
+    if confirmMask then confirmMask:SetVisible(true) end
+end
+
+function M.OpenLabSendConfirm(piece, fee, onConfirm)
+    if not piece then return end
+    if not mask then M.EnsureBuilt() end
+    fee = floor(tonumber(fee) or 0)
+    local bal = floor((Store.state and Store.state.money) or 0)
+    local after = bal - fee
+    confirmTitleLbl:SetText("外检风险与缴费确认")
+    confirmItemLbl:SetText(string.format("%s · 权威机构外检", piece.name or "待检货品"))
+    confirmFeeLbl:SetText("外检费：" .. Kit.FmtMoney(fee, true))
+    confirmFeeLbl:SetStyle({ fontColor = after >= 0 and C.gold or C.warn })
+    if confirmRiskLbl then
+        confirmRiskLbl:SetText("风险提示：若查出处理货，\n将定性并大幅贬值！")
+        confirmRiskLbl:SetStyle({ fontColor = { 248, 122, 102, 255 } })
+    end
     confirmBalLbl:SetText(after >= 0 and string.format("余额：%s → %s 元", Kit.FmtMoney(bal), Kit.FmtMoney(after)) or ("余额不足（现有 " .. Kit.FmtMoney(bal, true) .. "）"))
     confirmBalLbl:SetStyle({ fontColor = after >= 0 and C.text2 or C.warn })
     confirmOkBtn:SetDisabled(after < 0)

@@ -303,10 +303,8 @@ local function collectNodule(nd)
             Audio.Play("sparkle", 0.80)
         elseif rTier == 2 then
             Audio.Play("pop", 0.95)
-            Audio.Play("sparkle", 0.65)
         else
             Audio.Play("pop", 0.92)
-            Audio.Play("sparkle", 0.50)
         end
 
         if savedPos then S.lampTarget = savedPos end
@@ -758,8 +756,12 @@ local function collectSpecial(sp)
         local purity = tonumber(ore.purity) or 0
         local isBigReveal = (addedG >= 1000 and purity >= 0.88)
         local rgb = (sp.kind == "gold") and { 255, 206, 78 } or { 196, 222, 250 }
-        Audio.Play("coin", sp.kind == "gold" and 0.95 or 0.92)
-        Audio.Play("sparkle", isBigReveal and 0.85 or 0.55)
+        if isBigReveal then
+            Audio.Play("coin", sp.kind == "gold" and 0.95 or 0.92)
+            Audio.Play("reveal", 0.85)
+        else
+            Audio.Play("coin", sp.kind == "gold" and 0.90 or 0.86)
+        end
         if savedPos then S.lampTarget = savedPos end
         S.recentItem = targetItem or ore
         S.recentItemT = 0.85
@@ -792,12 +794,12 @@ local function collectSpecial(sp)
                 rgb = rgb,
             }, function()
                 if S and S.overlay and savedPos then
-                    S.overlay:SpawnBagFly(savedPos, ore, sp.glowRgb, 0)
+                    S.overlay:SpawnBagFly(savedPos, ore, sp.glowRgb, 0, true)
                 end
                 refreshMineButtons()
             end)
         elseif S.overlay and savedPos then
-            S.overlay:SpawnBagFly(savedPos, ore, sp.glowRgb or rgb, 0)
+            S.overlay:SpawnBagFly(savedPos, ore, sp.glowRgb or rgb, 0, true)
             local lbl = sp.kind == "gold" and "金矿" or "银矿"
             S.overlay:SpawnFloat(savedPos, string.format("%s +%s", lbl, MetalData.FormatWeight(addedG)), rgb, 0.96)
         end

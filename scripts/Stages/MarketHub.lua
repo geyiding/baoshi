@@ -823,7 +823,7 @@ refreshAll = function()
         end
         shopMetaLbl:SetText(string.format("已解锁 %d/%d 套模具 · 可无限浇铸", ownCnt, #MetalData.MOLD_ORDER))
     else
-        shopMetaLbl:SetText("常规鉴证定级 · 珍品大证认产地")
+        shopMetaLbl:SetText("出证定级 · 若为处理货将大幅贬值")
     end
 
     shopPageLbl:SetText(string.format("%d / %d", S.shopPage, totalP))

@@ -139,21 +139,22 @@ local function deliverCurrentOrder()
     if not g or g.guestType ~= "commission" then return end
     local ord, qIdx = g.order, g.queueIdx
     local cands = Economy.FindMatchingPieces(ord)
-    local function onDelivered(rew, fg, early, certed, deliveredPiece)
+    local function onDelivered(rew, fg, early, certed, deliveredPiece, est)
         Audio.Play("coin")
         refreshAll()
+        local tagTxt = Economy.FormatOrderPayoutTag(est)
         CelebrateOverlay.PlayOrderPayout({
             payout = rew,
             fame = fg,
             piece = deliveredPiece,
             ribbon = "委托成交",
             title = ord.title or "定制委托",
-            tag = certed and "带证加成" or (early and "提前+10%" or "如约交付"),
+            tag = tagTxt,
         })
         if certed then
-            Kit.ShowToast(string.format("带证加成！+%s元 +%d声望", Kit.FmtMoney(rew), fg))
-        elseif early then
-            Kit.ShowToast(string.format("提前交付+10%%！+%s元 +%d声望", Kit.FmtMoney(rew), fg))
+            Kit.ShowToast(string.format("%s = +%s元", tagTxt, Kit.FmtMoney(rew)))
+        elseif early and est and (est.earlyAmt or 0) > 0 then
+            Kit.ShowToast(string.format("约赏%s + 提前奖%s = +%s元", Kit.FmtMoney(est.basePay), Kit.FmtMoney(est.earlyAmt), Kit.FmtMoney(rew)))
         else
             Kit.ShowToast(string.format("成交 +%s元 +%d声望", Kit.FmtMoney(rew), fg))
         end
@@ -161,14 +162,14 @@ local function deliverCurrentOrder()
     if #cands == 1 then
         local targetPiece = cands[1]
         confirmAndDeliver(ord, targetPiece, function()
-            local ok, rew, fg, early, certed = Economy.DeliverParlorOrder(qIdx, targetPiece.id)
-            if ok then onDelivered(rew, fg, early, certed, targetPiece) end
+            local ok, rew, fg, early, certed, est = Economy.DeliverParlorOrder(qIdx, targetPiece.id)
+            if ok then onDelivered(rew, fg, early, certed, targetPiece, est) end
         end)
     elseif #cands > 1 then
         openPiecePicker(cands, function(p)
             confirmAndDeliver(ord, p, function()
-                local ok, rew, fg, early, certed = Economy.DeliverParlorOrder(qIdx, p.id)
-                if ok then onDelivered(rew, fg, early, certed, p) end
+                local ok, rew, fg, early, certed, est = Economy.DeliverParlorOrder(qIdx, p.id)
+                if ok then onDelivered(rew, fg, early, certed, p, est) end
             end)
         end, ord)
     end
@@ -369,68 +370,73 @@ local function makeUnderlineTab(props)
     }
 end
 
+local function quietQuoteHeight(lines, hasSub)
+    local nL = max(1, #(lines or {}))
+    return 10 + 20 + 6 + nL * 20 + (hasSub and 22 or 0) + 10
+end
+
 local function drawQuietQuote(vg, opts)
     local x, y, w = opts.x, opts.y, opts.w
-    if nvgRadialGradient then
-        local bg = nvgRadialGradient(vg, x + w * 0.48, y + 48, 12, max(w * 0.72, 118), nvgRGBA(14, 10, 8, 168), nvgRGBA(14, 10, 8, 0))
-        nvgBeginPath(vg)
-        nvgCircle(vg, x + w * 0.48, y + 48, max(w * 0.72, 118))
-        nvgFillPaint(vg, bg)
-        nvgFill(vg)
-    end
-
-    local nameY = y + 12
-    local trait = opts.traitName or ""
-    local tagW = (trait ~= "") and max(48, floor(Draw.MeasureWidth(vg, trait, 9.5, "serif", "normal") + 12)) or 0
-    local tagGap = (tagW > 0) and 8 or 0
-    local maxNameW = w - tagW - tagGap
-    Draw.TextFit(vg, x, nameY, opts.name or "", maxNameW, 15.5, { 248, 238, 214, 255 }, "l", "m", "serif", "normal", 0, 255, 11.5)
-    if tagW > 0 then
-        local drawnW = min(maxNameW, Draw.MeasureWidth(vg, opts.name or "", 15.5, "serif", "normal"))
-        local tx = floor(x + drawnW + tagGap)
-        local ty = floor(nameY - 9.5)
-        nvgBeginPath(vg)
-        nvgRect(vg, tx, ty, tagW, 19)
-        nvgFillColor(vg, nvgRGBA(24, 18, 14, 150))
-        nvgFill(vg)
-        nvgStrokeColor(vg, nvgRGBA(198, 174, 128, 135))
-        nvgStrokeWidth(vg, 0.8)
-        nvgStroke(vg)
-        Draw.TextFit(vg, tx + tagW * 0.5, nameY, trait, tagW - 6, 9.5, { 222, 204, 170, 242 }, "c", "m", "serif", "normal")
-    end
-
     local lines = opts.lines or {}
     local nL = max(1, #lines)
-    local qSz = (nL >= 2) and 12.5 or 13
-    local lineStep = 22
-    local firstY = y + 40
-    local barTop = firstY - 8
-    local barH = (nL >= 2) and (lineStep + 16) or 18
-    nvgBeginPath(vg)
-    nvgRect(vg, x, barTop, 2, barH)
-    nvgFillColor(vg, nvgRGBA(220, 188, 128, 225))
-    nvgFill(vg)
-    for i = 1, nL do
-        Draw.TextFit(vg, x + 11, firstY + (i - 1) * lineStep, lines[i] or "", w - 12, qSz, { 246, 238, 224, 248 }, "l", "m", "serif", "normal", 0, 255, 10.0)
+    local pMax = opts.patienceMax or 0
+    local hasSub = (opts.subText and opts.subText ~= "") or (pMax > 0)
+    local bh = quietQuoteHeight(lines, hasSub)
+
+    Draw.RoundRect(vg, x + 2, y + 3, w - 4, bh - 2, 6, nvgRGBA(0, 0, 0, 108))
+    Draw.NineSlice(vg, "Textures/UI/card_jade_item.png", x, y, w, bh, { dstX = 12, dstY = 12, srcX = 24, srcY = 24 }, 0.95)
+
+    local padX, padTop = 11, 10
+    local ix, iy, iw = x + padX, y + padTop, max(80, w - padX * 2)
+    local nameY = iy + 10
+    local trait = opts.traitName or ""
+    local tagW = (trait ~= "") and max(46, floor(Draw.MeasureWidth(vg, trait, 9.5, "serif", "normal") + 10)) or 0
+    local tagGap = (tagW > 0) and 6 or 0
+    local maxNameW = iw - tagW - tagGap
+    Draw.TextFit(vg, ix, nameY, opts.name or "", maxNameW, 14.5, { 248, 238, 214, 255 }, "l", "m", "serif", "normal", 0, 255, 11.0)
+    if tagW > 0 then
+        local drawnW = min(maxNameW, Draw.MeasureWidth(vg, opts.name or "", 14.5, "serif", "normal"))
+        local tx = floor(ix + drawnW + tagGap)
+        local ty = floor(nameY - 9)
+        nvgBeginPath(vg)
+        nvgRect(vg, tx, ty, tagW, 18)
+        nvgFillColor(vg, nvgRGBA(16, 28, 24, 185))
+        nvgFill(vg)
+        nvgStrokeColor(vg, nvgRGBA(208, 178, 126, 150))
+        nvgStrokeWidth(vg, 0.8)
+        nvgStroke(vg)
+        Draw.TextFit(vg, tx + tagW * 0.5, nameY, trait, tagW - 6, 9.5, { 226, 208, 174, 245 }, "c", "m", "serif", "normal")
     end
 
-    local subY = firstY + nL * lineStep + 6
-    local pMax = opts.patienceMax or 0
+    local qSz = (nL >= 2) and 12.0 or 12.5
+    local lineStep = 20
+    local firstY = iy + 34
+    local barTop = firstY - 7
+    local barH = max(14, nL * lineStep - 4)
+    nvgBeginPath(vg)
+    nvgRect(vg, ix, barTop, 2, barH)
+    nvgFillColor(vg, nvgRGBA(224, 192, 130, 230))
+    nvgFill(vg)
+    for i = 1, nL do
+        Draw.TextFit(vg, ix + 9, firstY + (i - 1) * lineStep, lines[i] or "", iw - 10, qSz, { 246, 238, 224, 248 }, "l", "m", "serif", "normal", 0, 255, 10.0)
+    end
+
+    local subY = firstY + nL * lineStep + 5
     local pipBlockW = (pMax > 0) and (pMax * 11 + 6) or 0
     if opts.subText and opts.subText ~= "" then
-        Draw.TextFit(vg, x + 11, subY, opts.subText, w - 14 - pipBlockW, 11.5, opts.subColor or { 230, 198, 138, 245 }, "l", "m", "sans", "normal")
+        Draw.TextFit(vg, ix + 9, subY, opts.subText, iw - 10 - pipBlockW, 11.5, opts.subColor or { 232, 200, 138, 248 }, "l", "m", "sans", "normal")
     end
     if pMax > 0 then
         local curP = opts.patienceCur or 0
         local pipSz, pipGap = 7, 4
-        local startX = x + w - 2 - pMax * pipSz - (pMax - 1) * pipGap
+        local startX = ix + iw - 1 - pMax * pipSz - (pMax - 1) * pipGap
         for pi = 1, pMax do
             local px0 = startX + (pi - 1) * (pipSz + pipGap)
             nvgBeginPath(vg)
             nvgRect(vg, px0, floor(subY - pipSz * 0.5), pipSz, pipSz)
-            nvgFillColor(vg, (pi <= curP) and nvgRGBA(220, 186, 122, 240) or nvgRGBA(220, 186, 122, 52))
+            nvgFillColor(vg, (pi <= curP) and nvgRGBA(224, 190, 124, 242) or nvgRGBA(224, 190, 124, 52))
             nvgFill(vg)
-            nvgStrokeColor(vg, nvgRGBA(220, 186, 122, 125))
+            nvgStrokeColor(vg, nvgRGBA(224, 190, 124, 135))
             nvgStrokeWidth(vg, 0.7)
             nvgStroke(vg)
         end
@@ -1016,7 +1022,7 @@ function M.Build()
     dockSellIdxLbl = UI.Label { text = "来客 1/2", fontSize = 12.5, fontFamily = "serif", fontWeight = "normal", fontColor = C.gold, whiteSpace = "nowrap", flexShrink = 1 }
     dockSellSubLbl = UI.Label { text = "开价", fontSize = 12, fontColor = C.paper, whiteSpace = "nowrap" }
     sellLabBtn = Kit.Btn {
-        text = "拿去鉴定", variant = "gold", flexGrow = 1.15, flexBasis = 0, height = 44, paddingHorizontal = 4, fontSize = 12.5,
+        text = "验货检查", variant = "gold", flexGrow = 1.15, flexBasis = 0, height = 44, paddingHorizontal = 4, fontSize = 12.5,
         onClick = function()
             local g = Economy.GetCurrentParlorGuest()
             if not g or g.guestType ~= "seller" then return end
@@ -1274,21 +1280,22 @@ function M.Build()
                 local cands = Economy.FindMatchingPieces(ord)
                 local function finishDeliver(p)
                     confirmAndDeliver(ord, p, function()
-                        local ok, rew, fg, early, certed = Economy.DeliverOrder(targetIdx, p.id)
+                        local ok, rew, fg, early, certed, est = Economy.DeliverOrder(targetIdx, p.id)
                         if ok then
                             Audio.Play("coin")
+                            local tagTxt = Economy.FormatOrderPayoutTag(est)
                             CelebrateOverlay.PlayOrderPayout({
                                 payout = rew,
                                 fame = fg,
                                 piece = p,
                                 ribbon = "委托成交",
                                 title = ord.title or "定制委托",
-                                tag = certed and "带证加成" or (early and "提前+10%" or "如约交付"),
+                                tag = tagTxt,
                             })
                             if certed then
-                                Kit.ShowToast(string.format("带证！+%s元 +%d声望", Kit.FmtMoney(rew), fg))
-                            elseif early then
-                                Kit.ShowToast(string.format("提前+10%%！+%s元", Kit.FmtMoney(rew)))
+                                Kit.ShowToast(string.format("%s = +%s元", tagTxt, Kit.FmtMoney(rew)))
+                            elseif early and est and (est.earlyAmt or 0) > 0 then
+                                Kit.ShowToast(string.format("约赏%s + 提前奖%s = +%s元", Kit.FmtMoney(est.basePay), Kit.FmtMoney(est.earlyAmt), Kit.FmtMoney(rew)))
                             else
                                 Kit.ShowToast(string.format("成交 +%s元 +%d声望", Kit.FmtMoney(rew), fg))
                             end
@@ -1604,17 +1611,18 @@ function M.Build()
                         nvgRestore(vg)
                     end
 
-                    -- 右侧暗景静谧话术区（去大白框、去菱形浮针，全来客态统一）
-                    local qx = hasPortrait and 188 or 28
-                    local qw = hasPortrait and max(168, w - qx - 16) or (w - 56)
-                    local qy = isComm and floor(max(128, slipY - pH * 0.68)) or floor(max(126, deskRearY - pH * 0.78))
+                    -- 右侧翡翠镶金对话气泡（自适应框高并防遮底部委托单/桌沿）
+                    local qx = hasPortrait and 178 or 24
+                    local qw = hasPortrait and max(172, w - qx - 14) or (w - 48)
+                    local qBaseY = isComm and floor(max(122, slipY - pH * 0.68)) or floor(max(122, deskRearY - pH * 0.78))
 
                     if isSeller then
                         ---@type table
                         local sl = g.seller
                         ---@type table
                         local tr = Economy.GetGuestTrait(sl)
-                        local lines = wrapLines(vg, Economy.SellerSpeakLine(sl), qw - 14, 12.5, "serif", "normal", 2)
+                        local lines = wrapLines(vg, Economy.SellerSpeakLine(sl), qw - 34, 12.0, "serif", "normal", 2)
+                        local qy = max(116, min(qBaseY, anchorY - quietQuoteHeight(lines, true) - 8))
                         st.lastQuote = { x = qx, y = qy, w = qw, lines = lines }
                         drawQuietQuote(vg, {
                             x = qx, y = qy, w = qw,
@@ -1645,7 +1653,8 @@ function M.Build()
                         local ord = g.order
                         ---@type table
                         local tr = Economy.GetGuestTrait(ord)
-                        local lines = wrapLines(vg, Economy.OrderSpeakLine(ord), qw - 14, 12.5, "serif", "normal", 2)
+                        local lines = wrapLines(vg, Economy.OrderSpeakLine(ord), qw - 34, 12.0, "serif", "normal", 2)
+                        local qy = max(116, min(qBaseY, anchorY - quietQuoteHeight(lines, false) - 8))
                         st.lastQuote = { x = qx, y = qy, w = qw, lines = lines }
                         drawQuietQuote(vg, {
                             x = qx, y = qy, w = qw,
@@ -1792,7 +1801,8 @@ function M.Build()
                         local b = g.buyer
                         ---@type table
                         local tr = Economy.BUYER_TRAITS[b.trait] or Economy.BUYER_TRAITS.easygoing
-                        local lines = wrapLines(vg, b.moodLine or tr.lines.intro, qw - 14, 12.5, "serif", "normal", 2)
+                        local lines = wrapLines(vg, b.moodLine or tr.lines.intro, qw - 34, 12.0, "serif", "normal", 2)
+                        local qy = max(116, min(qBaseY, anchorY - quietQuoteHeight(lines, true) - 8))
                         st.lastQuote = { x = qx, y = qy, w = qw, lines = lines }
                         drawQuietQuote(vg, {
                             x = qx, y = qy, w = qw,
@@ -1924,9 +1934,6 @@ function M.Build()
                     PieceDetailModal.Open(p, {
                         hideTruth = false,
                         contextTag = string.format("展柜第%d位", math.floor(tonumber(p.slot) or 1)),
-                        onCertify = function(piece)
-                            App.Goto("market_hub", { view = "cert_agency", pieceId = piece.id })
-                        end,
                     })
                 end
             end

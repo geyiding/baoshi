@@ -679,7 +679,7 @@ local function triggerAction()
                     key = sl.id,
                     label = string.format("%s · %s", sName, zw),
                     sub = string.format("%s · 估%s元", halfLeft, Kit.FmtMoney(sl.bestVal or 0)),
-                    icon = sl.rough.sprite,
+                    icon = Pack.SlabSprite(sl.rough),
                     active = true,
                     data = en,
                 }

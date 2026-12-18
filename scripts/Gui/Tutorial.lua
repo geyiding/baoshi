@@ -192,6 +192,10 @@ local function resolveStep(w, h, absX, absY)
             local rc = widgetRect(curQa.collectBtn, absX, absY)
             if rc then return { step = "7/7", title = "成品出炉", body = "成品出炉，点「上架展柜」收好", icon = JADE_ICO, rect = rc, lightScrim = true } end
         elseif curName == "cabinet" then
+            if curQa and isWidgetShown(curQa.certDeliverBtn) then
+                local rc = widgetRect(curQa.certDeliverBtn, absX, absY)
+                if rc then return { step = "7/7", title = "直接交单", body = "点「交委托」完成首单领赏", icon = JADE_ICO, rect = rc, cardTop = true, cardY = 96, noScrim = true } end
+            end
             return backTargetStep("7/7", "回厅交单", "点「大厅」返回准备交单", JADE_ICO, curQa, absX, absY, true)
         elseif curName == "home" then
             local rc = curMod.GetTutorialRect and curMod.GetTutorialRect("commission")
@@ -309,12 +313,12 @@ local function resolveStep(w, h, absX, absY)
         end
         if hasBuckle then
             local rc = widgetRect(curQa.goBtn, absX, absY)
-            if rc then return { step = "6/7", title = "打磨成型", body = "平安扣就绪，点「去成型」抛光", icon = JADE_ICO, rect = rc, lightScrim = true } end
+            if rc then return { step = "6/7", title = "打磨成型", body = "平安扣就绪，点「去成型」抛光", icon = JADE_ICO, rect = rc, cardTop = true, cardY = 96, noScrim = true } end
         else
             for idx, k in ipairs(curQa.S.prodOrder or {}) do
                 if k == "buckle" then
                     local rc = widgetRect(curQa.prodSlotBtns and curQa.prodSlotBtns[idx], absX, absY)
-                    if rc then return { step = "6/7", title = "选平安扣", body = "点「平安扣」按首单形制取料", icon = JADE_ICO, rect = rc, lightScrim = true } end
+                    if rc then return { step = "6/7", title = "选平安扣", body = "点「平安扣」按首单形制取料", icon = JADE_ICO, rect = rc, cardTop = true, cardY = 96, noScrim = true } end
                     break
                 end
             end

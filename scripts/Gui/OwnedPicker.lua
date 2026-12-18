@@ -206,21 +206,25 @@ function M.EnsureBuilt()
 
     detailTitleLbl = UI.Label {
         text = "",
+        width = "100%",
         height = 23,
         fontSize = 14,
         fontFamily = "serif",
         fontWeight = "normal",
         fontColor = C.paper,
         whiteSpace = "nowrap",
+        flexShrink = 1,
     }
     detailSubLbl = UI.Label {
         text = "",
+        width = "100%",
         height = 20,
-        fontSize = 11.5,
+        fontSize = 11,
         fontFamily = "sans",
         fontWeight = "normal",
         fontColor = C.text2,
         whiteSpace = "nowrap",
+        flexShrink = 1,
     }
 
     footerBtn = Kit.Btn {
