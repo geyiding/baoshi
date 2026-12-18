@@ -118,18 +118,18 @@ local function computeLayout(w, h)
     local viewBtnY = bagY + 21
 
     local mw = min(w - 22, 368)
-    local mh = compact and 378 or 402
+    local mh = compact and 216 or 230
     local mx = floor((w - mw) * 0.5)
     local my = floor((h - mh) * 0.5)
-    local hdrH = compact and 44 or 48
-    local cardH = compact and 64 or 70
+    local hdrH = 44
+    local cardH = 68
     local rowX = mx + 14
     local rowW = mw - 28
-    local zonesY = my + hdrH + cardH + (compact and 12 or 16)
-    local zoneH = compact and 46 or 50
-    local zoneGap = compact and 8 or 10
-    local footY = my + mh - (compact and 72 or 80)
-    local btnY = my + mh - (compact and 48 or 54)
+    local zonesY = my + hdrH + cardH + 10
+    local zoneH = 44
+    local zoneGap = 8
+    local footY = my + mh - (compact and 72 or 76)
+    local btnY = my + mh - (compact and 48 or 52)
     local btnH = compact and 38 or 40
     local cancelW = 88
     local buyW = rowW - cancelW - 10
@@ -558,8 +558,8 @@ function M.Build()
             local permit = activePermit()
             local feeNow, isRescueNow = MineData.PermitFee(st, S.totalDepthM or 0)
             local tipTxt = permit
-                and "已持本次开采证 · 进矿后核销（点证看勘测）"
-                or (isRescueNow and "深渊矿洞单次证 · 本次可免费领学徒证" or string.format("深渊矿洞单次入矿证（%s金）· 随深度渐涨", Kit.FmtMoney(feeNow)))
+                and "已持本次开采证 · 进矿即核销"
+                or (isRescueNow and "深渊矿洞单次证 · 可免费领学徒证" or string.format("深渊矿洞单次证（%s金）", Kit.FmtMoney(feeNow)))
             local tipCol = permit and C.jade or C.gold
             Draw.TextFit(vg, w * 0.5, ly.startY - 13, tipTxt, w - 36, 11, tipCol, "c", "m", "serif", "normal")
         end,
@@ -630,7 +630,6 @@ function M.Build()
             local held = activePermit() ~= nil
             local fee, isRescue = MineData.PermitFee(st, S.totalDepthM or 0)
             local curM = S.totalDepthM or 0
-            local prof = MineData.DepthProfile(curM)
 
             nvgBeginPath(vg)
             nvgRect(vg, 0, 0, w, h)
@@ -638,68 +637,27 @@ function M.Build()
             nvgFill(vg)
 
             Draw.NineSlice(vg, "Textures/UI/panel_jade_modal.png", ly.mx, ly.my, ly.mw, ly.mh, MODAL_SLICE, 1.0)
-            Draw.TextFit(vg, ly.mx + 18, ly.my + ly.hdrH * 0.5, held and "深渊纵深勘测" or "单次开采证", 160, 17.5, C.gold, "l", "m", "serif", "bold", 0.8)
+            Draw.TextFit(vg, ly.mx + 18, ly.my + ly.hdrH * 0.5, held and "开采证已备" or "单次开采证", 160, 17.5, C.gold, "l", "m", "serif", "bold", 0.8)
             Draw.TextFit(vg, ly.mx + ly.mw - 18, ly.my + ly.hdrH * 0.5, string.format("余 %s金", Kit.FmtMoney(st and st.money or 0)), 140, 12, C.paper2, "r", "m", "sans", "normal")
 
-            -- 单一单次开采证卡片
+            -- 单一单次开采证卡片（清爽精简版）
             local cy = ly.my + ly.hdrH + 4
             Draw.NineSlice(vg, held and "Textures/UI/btn_ink_active.png" or "Textures/UI/card_jade_item.png", ly.rowX, cy, ly.rowW, ly.cardH, ACTIVE_ROW_SLICE, 0.98)
             local ix, iy = ly.rowX + 32, cy + ly.cardH * 0.5
-            Draw.ImageBox(vg, "Textures/Mine/gear_license.png", ix, iy, 46, 46, 0, 1.0)
+            Draw.ImageBox(vg, "Textures/Mine/gear_license.png", ix, iy, 44, 44, 0, 1.0)
             if held then
-                Draw.ImageBox(vg, "Textures/UI/cert_seal_gold.png", ix + 16, iy + 14, 18, 18, 0, 0.98)
+                Draw.ImageBox(vg, "Textures/UI/cert_seal_gold.png", ix + 15, iy + 13, 18, 18, 0, 0.98)
             end
             local mx0 = ly.rowX + 64
             local midW = ly.rowW - 64 - 94
-            Draw.TextFit(vg, mx0, cy + ly.cardH * 0.30, "深渊矿洞 · 单次开采证", midW, 13.5, C.gold, "l", "m", "serif", "bold")
-            Draw.TextFit(vg, mx0, cy + ly.cardH * 0.68, string.format("已掘 %.1f米 · 每次入矿办理", curM), midW, 11, C.paper2, "l", "m", "sans", "normal")
+            Draw.TextFit(vg, mx0, cy + ly.cardH * 0.34, "深渊矿洞 · 单次开采证", midW, 13.5, C.gold, "l", "m", "serif", "bold")
+            Draw.TextFit(vg, mx0, cy + ly.cardH * 0.68, string.format("已掘 %.1f米 · 进矿即核销", curM), midW, 11, C.paper2, "l", "m", "sans", "normal")
             local priceTxt = held and "本次已持" or (isRescue and "免费学徒" or (Kit.FmtMoney(fee) .. "金"))
             local pCol = held and C.jade or (((st and tonumber(st.money) or 0) >= fee or isRescue) and C.gold or C.danger)
             Draw.TextFit(vg, ly.rowX + ly.rowW - 12, cy + ly.cardH * 0.36, priceTxt, 76, 12.5, pCol, "r", "m", "sans", "bold")
-            Draw.TextFit(vg, ly.rowX + ly.rowW - 12, cy + ly.cardH * 0.70, held and "进矿核销" or "单次有效", 76, 10, held and C.jade or C.text3, "r", "m", "serif", "normal")
+            Draw.TextFit(vg, ly.rowX + ly.rowW - 12, cy + ly.cardH * 0.70, held and "待入矿" or "单次有效", 76, 10, held and C.jade or C.text3, "r", "m", "serif", "normal")
 
-            -- 3行无极连续纵深概率勘测条
-            local meters = {
-                {
-                    label = "珍稀矿脉浓度",
-                    val = string.format("%d%%", prof.rarePct),
-                    frac = prof.rarePct / 100.0,
-                    colA = nvgRGBA(58, 174, 118, 240),
-                    colB = nvgRGBA(242, 202, 98, 245),
-                },
-                {
-                    label = "巨晶老坑势能",
-                    val = string.format("最高 %.1f×", prof.giantScaleMax),
-                    frac = prof.p,
-                    colA = nvgRGBA(198, 146, 62, 240),
-                    colB = nvgRGBA(252, 218, 118, 250),
-                },
-                {
-                    label = "异象觉醒概率",
-                    val = string.format("%d%%", prof.phenomPct),
-                    frac = min(1.0, prof.phenomPct / 45.0),
-                    colA = nvgRGBA(64, 168, 186, 240),
-                    colB = nvgRGBA(130, 232, 206, 248),
-                },
-            }
-            for i, mt in ipairs(meters) do
-                local zy = ly.zonesY + (i - 1) * (ly.zoneH + ly.zoneGap)
-                Draw.NineSlice(vg, "Textures/UI/card_jade_item.png", ly.rowX, zy, ly.rowW, ly.zoneH, CARD_SLICE, 0.96)
-                Draw.TextFit(vg, ly.rowX + 12, zy + ly.zoneH * 0.36, mt.label, 140, 12, C.paper, "l", "m", "serif", "normal")
-                Draw.TextFit(vg, ly.rowX + ly.rowW - 12, zy + ly.zoneH * 0.36, mt.val, 110, 12, C.gold, "r", "m", "sans", "bold")
-                local mbx, mby, mbw, mbh = ly.rowX + 12, zy + ly.zoneH - 13, ly.rowW - 24, 6
-                nvgBeginPath(vg)
-                nvgRoundedRect(vg, mbx, mby, mbw, mbh, 3)
-                nvgFillColor(vg, nvgRGBA(14, 18, 17, 225))
-                nvgFill(vg)
-                local fillW = max(6, floor((mbw - 2) * max(0.03, min(1.0, mt.frac))))
-                nvgBeginPath(vg)
-                nvgRoundedRect(vg, mbx + 1, mby + 1, fillW, mbh - 2, 2)
-                nvgFillPaint(vg, nvgLinearGradient(vg, mbx, mby, mbx + mbw, mby, mt.colA, mt.colB))
-                nvgFill(vg)
-            end
-
-            Draw.TextFit(vg, ly.mx + ly.mw * 0.5, ly.footY + 12, "无极纵深 · 每掘进一米，极品与巨晶概率均平滑递增", ly.mw - 28, 11, C.paper2, "c", "m", "serif", "normal")
+            Draw.TextFit(vg, ly.mx + ly.mw * 0.5, ly.footY + 8, "无极纵深 · 愈深愈珍", ly.mw - 28, 11, C.paper2, "c", "m", "serif", "normal")
         end,
         onUp = function(x, y, w, h)
             if not S or not S.permitOpen then return end

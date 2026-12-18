@@ -371,7 +371,7 @@ function M.CoreShiftInfo(rough)
     }
 end
 
-function M.RecordFoundCrack(rough, lp, crackIdx, isMajor)
+function M.RecordFoundCrack(rough, lp, crackIdx, isMajor, field)
     if not rough or not lp or not crackIdx then return false, false end
     rough.foundCracks = rough.foundCracks or {}
     rough.foundCrackMarks = rough.foundCrackMarks or {}
@@ -391,21 +391,29 @@ function M.RecordFoundCrack(rough, lp, crackIdx, isMajor)
         local nx, ny, nz = cr.n[1] or 0, cr.n[2] or 1, cr.n[3] or 0
         local cSeed = (rough.J and rough.J.seed) or 0
         local sd = JadeField.CrackSD(px, py, pz, cr, cSeed)
-        local dotP = nx * px + ny * py + nz * pz
-        local wig = sd - (dotP - (cr.d or 0))
-        local dEff = (cr.d or 0) - wig
+        local step = max(-0.07, min(0.07, sd))
+        px = px - nx * step
+        py = py - ny * step
+        pz = pz - nz * step
+    end
+    if field and field.Sample then
         local rLen = sqrt(px * px + py * py + pz * pz)
-        local vx, vy, vz = px - nx * dotP, py - ny * dotP, pz - nz * dotP
-        local vLen = sqrt(vx * vx + vy * vy + vz * vz)
-        if vLen > 1e-4 and rLen > math.abs(dEff) + 0.04 then
-            local tLen = sqrt(max(0.0, rLen * rLen - dEff * dEff))
-            px = nx * dEff + (vx / vLen) * tLen
-            py = ny * dEff + (vy / vLen) * tLen
-            pz = nz * dEff + (vz / vLen) * tLen
-        else
-            px = px - nx * sd
-            py = py - ny * sd
-            pz = pz - nz * sd
+        if rLen > 0.05 then
+            local dx, dy, dz = px / rLen, py / rLen, pz / rLen
+            local baseR = max(rLen, 0.80)
+            local lo, hi = baseR * 0.30, baseR * 1.18
+            if field:Sample(dx * lo, dy * lo, dz * lo) > 0 and field:Sample(dx * hi, dy * hi, dz * hi) <= 0 then
+                for _ = 1, 7 do
+                    local mid = (lo + hi) * 0.5
+                    if field:Sample(dx * mid, dy * mid, dz * mid) > 0 then
+                        lo = mid
+                    else
+                        hi = mid
+                    end
+                end
+                local sr = (lo + hi) * 0.5
+                px, py, pz = dx * sr, dy * sr, dz * sr
+            end
         end
     end
     local tooClose = false

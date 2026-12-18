@@ -282,7 +282,38 @@ function M.ChooseOptimalCut(rough, field, carvedWindows, excludePlanes)
     }
 end
 
-function M.DrawCrackMarks(vg, rough, node, w, h)
+local function snapLocalToLiveSurface(field, x, y, z)
+    if not (field and field.Sample) then
+        return x, y, z, true, 0.0
+    end
+    local len = sqrt(x * x + y * y + z * z)
+    if len < 0.05 then
+        return x, y, z, false, 1.0
+    end
+    local dx, dy, dz = x / len, y / len, z / len
+    local baseR = max(len, 0.80)
+    local lo, hi = baseR * 0.30, baseR * 1.18
+    if field:Sample(dx * lo, dy * lo, dz * lo) <= 0 then
+        return x, y, z, false, 0.0
+    end
+    if field:Sample(dx * hi, dy * hi, dz * hi) > 0 then
+        return x, y, z, false, 0.0
+    end
+    for _ = 1, 7 do
+        local mid = (lo + hi) * 0.5
+        if field:Sample(dx * mid, dy * mid, dz * mid) > 0 then
+            lo = mid
+        else
+            hi = mid
+        end
+    end
+    local sr = (lo + hi) * 0.5
+    local sx, sy, sz = dx * sr, dy * sr, dz * sr
+    local origD = (field.SampleOrig and (field:SampleOrig(sx, sy, sz) * 0.25)) or 0.0
+    return sx, sy, sz, true, origD
+end
+
+function M.DrawCrackMarks(vg, rough, node, w, h, field)
     if not vg or not rough or type(rough.foundCrackMarks) ~= "table" or #rough.foundCrackMarks == 0 then
         return
     end
@@ -294,25 +325,29 @@ function M.DrawCrackMarks(vg, rough, node, w, h)
     local groups = {}
 
     for _, m in ipairs(rough.foundCrackMarks) do
-        local lp = Vector3(m.x or 0, m.y or 0, m.z or 0)
-        local wp = node:LocalToWorld(lp)
-        local outDir = (wp - nodePos):Normalized()
-        local toCam = (camPos - wp):Normalized()
-        local vis = outDir:DotProduct(toCam)
-        if vis >= -0.04 then
-            local sx, sy = Kit.WorldToCanvas(wp, w, h)
-            if sx and sy then
-                local ci = m.ci or 1
-                groups[ci] = groups[ci] or {}
-                local g = groups[ci]
-                g[#g + 1] = {
-                    x = lp.x, y = lp.y, z = lp.z,
-                    sx = sx, sy = sy,
-                    outDir = outDir,
-                    major = m.major == true,
-                    fade = min(1.0, (vis + 0.04) / 0.28),
-                    linked = false,
-                }
+        local lx, ly, lz, onSurf, origD = snapLocalToLiveSurface(field, m.x or 0, m.y or 0, m.z or 0)
+        -- 已擦开露肉区域由 JadeBoulder.shader 直接渲染真实内部裂纹，不再叠画2D悬空红线
+        if onSurf and origD < 0.045 then
+            local lp = Vector3(lx, ly, lz)
+            local wp = node:LocalToWorld(lp)
+            local outDir = (wp - nodePos):Normalized()
+            local toCam = (camPos - wp):Normalized()
+            local vis = outDir:DotProduct(toCam)
+            if vis >= 0.28 then
+                local sx, sy = Kit.WorldToCanvas(wp, w, h)
+                if sx and sy then
+                    local ci = m.ci or 1
+                    groups[ci] = groups[ci] or {}
+                    local g = groups[ci]
+                    g[#g + 1] = {
+                        x = lp.x, y = lp.y, z = lp.z,
+                        sx = sx, sy = sy,
+                        outDir = outDir,
+                        major = m.major == true,
+                        fade = min(1.0, (vis - 0.28) / 0.24),
+                        linked = false,
+                    }
+                end
             end
         end
     end
@@ -326,16 +361,30 @@ function M.DrawCrackMarks(vg, rough, node, w, h)
         nvgBeginPath(vg)
         nvgMoveTo(vg, x0, y0)
         nvgLineTo(vg, x1, y1)
-        nvgStrokeColor(vg, nvgRGBA(168, 28, 28, floor(36 * fade * aMul)))
-        nvgStrokeWidth(vg, 4.8 * widthScale)
+        nvgStrokeColor(vg, nvgRGBA(168, 28, 28, floor(34 * fade * aMul)))
+        nvgStrokeWidth(vg, 4.4 * widthScale)
         nvgStroke(vg)
 
         nvgBeginPath(vg)
         nvgMoveTo(vg, x0, y0)
         nvgLineTo(vg, x1, y1)
-        nvgStrokeColor(vg, nvgRGBA(232, 68, 60, floor(132 * fade * aMul)))
-        nvgStrokeWidth(vg, 1.6 * widthScale)
+        nvgStrokeColor(vg, nvgRGBA(232, 68, 60, floor(138 * fade * aMul)))
+        nvgStrokeWidth(vg, 1.5 * widthScale)
         nvgStroke(vg)
+    end
+
+    local function canLinkPts(a, b)
+        local dx, dy, dz = a.x - b.x, a.y - b.y, a.z - b.z
+        if sqrt(dx * dx + dy * dy + dz * dz) > 0.26 then
+            return false
+        end
+        if field then
+            local _, _, _, midOk, midOrig = snapLocalToLiveSurface(field, (a.x + b.x) * 0.5, (a.y + b.y) * 0.5, (a.z + b.z) * 0.5)
+            if not midOk or midOrig >= 0.045 then
+                return false
+            end
+        end
+        return true
     end
 
     for ci, pts in pairs(groups) do
@@ -351,8 +400,7 @@ function M.DrawCrackMarks(vg, rough, node, w, h)
 
         for i = 1, #pts - 1 do
             local a, b = pts[i], pts[i + 1]
-            local dx, dy, dz = a.x - b.x, a.y - b.y, a.z - b.z
-            if sqrt(dx * dx + dy * dy + dz * dz) <= 0.44 then
+            if canLinkPts(a, b) then
                 a.linked = true
                 b.linked = true
                 drawStroke(a.sx, a.sy, b.sx, b.sy, min(a.fade, b.fade), a.major or b.major, 1.0)
@@ -361,8 +409,7 @@ function M.DrawCrackMarks(vg, rough, node, w, h)
         if #pts >= 4 then
             local a, b = pts[#pts], pts[1]
             local angGap = (2 * math.pi) - (a.ang - b.ang)
-            local dx, dy, dz = a.x - b.x, a.y - b.y, a.z - b.z
-            if angGap <= 1.0 and sqrt(dx * dx + dy * dy + dz * dz) <= 0.44 then
+            if angGap <= 1.0 and canLinkPts(a, b) then
                 a.linked = true
                 b.linked = true
                 drawStroke(a.sx, a.sy, b.sx, b.sy, min(a.fade, b.fade), a.major or b.major, 1.0)
@@ -370,24 +417,28 @@ function M.DrawCrackMarks(vg, rough, node, w, h)
         end
         for _, p in ipairs(pts) do
             if not p.linked then
-                local worldN = (node:LocalToWorld(Vector3(crN[1], crN[2], crN[3])) - nodePos):Normalized()
-                local tan = worldN:CrossProduct(p.outDir)
-                if tan:Length() < 0.08 then
-                    tan = p.outDir:CrossProduct(Vector3(0, 1, 0))
-                    if tan:Length() < 0.08 then
-                        tan = p.outDir:CrossProduct(Vector3(1, 0, 0))
+                local crV = Vector3(crN[1], crN[2], crN[3])
+                local pV = Vector3(p.x, p.y, p.z)
+                local tanLoc = crV:CrossProduct(pV)
+                if tanLoc:Length() < 0.08 then
+                    tanLoc = pV:CrossProduct(Vector3(0, 1, 0))
+                    if tanLoc:Length() < 0.08 then
+                        tanLoc = pV:CrossProduct(Vector3(1, 0, 0))
                     end
                 end
-                tan = tan:Normalized()
-                local wp0 = node:LocalToWorld(Vector3(p.x, p.y, p.z))
-                local wx0, wy0 = Kit.WorldToCanvas(wp0 - tan * 0.07, w, h)
-                local wx1, wy1 = Kit.WorldToCanvas(wp0 + tan * 0.07, w, h)
-                if wx0 and wx1 then
-                    drawStroke(wx0, wy0, wx1, wy1, p.fade, p.major, 0.88)
+                tanLoc = tanLoc:Normalized()
+                local ax, ay, az, aOk, aOrig = snapLocalToLiveSurface(field, p.x - tanLoc.x * 0.026, p.y - tanLoc.y * 0.026, p.z - tanLoc.z * 0.026)
+                local bx, by, bz, bOk, bOrig = snapLocalToLiveSurface(field, p.x + tanLoc.x * 0.026, p.y + tanLoc.y * 0.026, p.z + tanLoc.z * 0.026)
+                if aOk and bOk and aOrig < 0.045 and bOrig < 0.045 then
+                    local wx0, wy0 = Kit.WorldToCanvas(node:LocalToWorld(Vector3(ax, ay, az)), w, h)
+                    local wx1, wy1 = Kit.WorldToCanvas(node:LocalToWorld(Vector3(bx, by, bz)), w, h)
+                    if wx0 and wx1 then
+                        drawStroke(wx0, wy0, wx1, wy1, p.fade, p.major, 0.88)
+                    end
                 end
                 nvgBeginPath(vg)
-                nvgCircle(vg, p.sx, p.sy, p.major and 3.0 or 2.4)
-                nvgFillColor(vg, nvgRGBA(232, 68, 60, floor(60 * p.fade)))
+                nvgCircle(vg, p.sx, p.sy, p.major and 2.8 or 2.2)
+                nvgFillColor(vg, nvgRGBA(232, 68, 60, floor(68 * p.fade)))
                 nvgFill(vg)
             end
         end

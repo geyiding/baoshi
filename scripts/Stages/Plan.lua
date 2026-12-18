@@ -292,7 +292,19 @@ end
 function M.Build()
     local topbar = Kit.Topbar {
         backText = "工坊",
-        onBack = function() App.Goto("workshop", {}) end,
+        onBack = function()
+            if S and S.sess and S.sess.rough and not S.returned then
+                S.returned = true
+                local r = S.sess.rough
+                r.preStripped = true
+                if S.sess.xtal then r.xtal = S.sess.xtal end
+                if S.sess.xtalVol then r.xtalVol = S.sess.xtalVol end
+                if S.sess.roughCt then r.roughCt = S.sess.roughCt end
+                Store.ReturnWarehouseRough(r)
+                Kit.ShowToast("原晶已退回原石仓库")
+            end
+            App.Goto("workshop", {})
+        end,
     }
 
     cutBtns = {}

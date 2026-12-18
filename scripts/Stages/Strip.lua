@@ -256,10 +256,25 @@ local function takeOut()
     nextBtn:SetVisible(true)
 end
 
+local topbar
+
 function M.Build()
-    local topbar = Kit.Topbar {
+    topbar = Kit.Topbar {
         backText = "工坊",
-        onBack = function() App.Goto("workshop", {}) end,
+        onBack = function()
+            if S and S.rough and not S.returned then
+                S.returned = true
+                if S.revealed and S.sess then
+                    S.rough.preStripped = true
+                    S.rough.xtal = S.sess.xtal
+                    S.rough.xtalVol = S.sess.xtalVol
+                    S.rough.roughCt = S.sess.roughCt
+                end
+                Store.ReturnWarehouseRough(S.rough)
+                Kit.ShowToast(S.revealed and "原晶已退回原石仓库" or "原石已退回原石仓库")
+            end
+            App.Goto("workshop", {})
+        end,
     }
 
     toolBtns = {
@@ -702,6 +717,10 @@ end
 
 function M.GetState()
     return S
+end
+
+function M._GetQa()
+    return { S = S, topbar = topbar }
 end
 
 return M

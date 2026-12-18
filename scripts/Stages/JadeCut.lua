@@ -378,7 +378,7 @@ local function sampleWindowCarve(lp)
     CutHelper.AddCarvedWindow(S.carvedWindows, lp, getBrush().radius, gr)
     local nearCrack, cr, ci = JadeData.AnyCrackNear(S.rough, lp.x, lp.y, lp.z, 0.22)
     if nearCrack and ci then
-        JadeData.RecordFoundCrack(S.rough, lp, ci, cr and cr.kind == "major")
+        JadeData.RecordFoundCrack(S.rough, lp, ci, cr and cr.kind == "major", S.field)
     end
     local effCot = max(cot or 0, (dirt or 0) * 0.9, (moss or 0) * 0.75)
     if S.pub then
@@ -491,7 +491,7 @@ setTorch = function(on, lp)
             S.lastTorchRead = tr
             S.lastTorchTimer = 2.6
             if tr.hasCrack and tr.crackIndex then
-                JadeData.RecordFoundCrack(S.rough, lp, tr.crackIndex, tr.isMajorCrack)
+                JadeData.RecordFoundCrack(S.rough, lp, tr.crackIndex, tr.isMajorCrack, S.field)
             end
         end
         if Gfx.keyLight then Gfx.keyLight.brightness = 0.16 end
@@ -954,6 +954,42 @@ local function saveSlicedSlab(silent)
     return savedCount > 0, savedCount
 end
 
+local function returnUncutRoughToWarehouse()
+    if not S or not S.rough or S.sliced or S.soldOut or S.roughReturned then return false end
+    local r = S.rough
+    if type(S.carvedWindows) == "table" and #S.carvedWindows > 0 then
+        r.preWindows = type(r.preWindows) == "table" and r.preWindows or {}
+        for _, cw in ipairs(S.carvedWindows) do
+            local dup = false
+            for _, pw in ipairs(r.preWindows) do
+                local dx = (cw.x or 0) - (pw.x or 0)
+                local dy = (cw.y or 0) - (pw.y or 0)
+                local dz = (cw.z or 0) - (pw.z or 0)
+                if dx * dx + dy * dy + dz * dz < 0.04 then
+                    pw.r = max(pw.r or 0.18, cw.r or 0.18)
+                    dup = true
+                    break
+                end
+            end
+            if not dup then
+                r.preWindows[#r.preWindows + 1] = {
+                    x = cw.x or 0, y = cw.y or 0, z = cw.z or -0.8,
+                    r = cw.r or 0.20,
+                }
+            end
+        end
+        while #r.preWindows > 12 do
+            table.remove(r.preWindows, 1)
+        end
+        if #r.preWindows > 0 then
+            r.form = "window"
+        end
+    end
+    Store.ReturnWarehouseRough(r)
+    S.roughReturned = true
+    return true
+end
+
 function M.Build()
     topbar = Kit.Topbar {
         backText = "工坊",
@@ -962,7 +998,15 @@ function M.Build()
             if S and S.publicMode and S.viewMode == "closeup" then
                 switchPublicView("overview", false)
             else
-                if S and S.sliced and not S.soldOut and not S.slabSaved and (S.bestVal or 0) > 0 and not (S.rough and S.rough.partner) then
+                if S and not S.sliced and not S.soldOut then
+                    if returnUncutRoughToWarehouse() then
+                        Kit.ShowToast("原石已退回原石仓库")
+                    end
+                elseif S and S.sliced and not S.soldOut and not S.slabSaved and (S.bestVal or 0) > 0 then
+                    if S.rough and S.rough.partner then
+                        Kit.ShowToast("合股料请先选择分红或买断", true)
+                        return
+                    end
                     if saveSlicedSlab(true) then
                         Kit.ShowToast("切料已自动暂存")
                     end
@@ -1386,7 +1430,7 @@ function M.Build()
 
             -- 已打灯显影裂痕与实时水头读数卡
             if not S.sliced and not S.cutting and S.rough and S.rough.kind == "jade" then
-                CutHelper.DrawCrackMarks(vg, S.rough, S.spin, w, h)
+                CutHelper.DrawCrackMarks(vg, S.rough, S.spin, w, h, S.field)
             end
             if not S.sliced and S.lastTorchRead and (S.torching or (S.lastTorchTimer or 0) > 0) then
                 local tr = S.lastTorchRead

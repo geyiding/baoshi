@@ -333,32 +333,39 @@ local function evalRecipe(rec)
             lackKind = hasWh and "warehouse_jade" or "market_jade",
         }
     elseif rec.cat == "bracelet" then
-        App.Goto("bracelet_diy", { returnStage = "crafthub", returnTab = "multi" })
+        local bCnt = Store.TotalBeadCount()
+        local cCnt = #Store.BraceletCharmCandidates()
+        local rdy = (bCnt > 0 or cCnt > 0)
+        return {
+            ready = true,
+            reqText = "散珠/绳结/挂件 自由配",
+            ownText = string.format("散珠%d颗 · 可挂%d件", bCnt, cCnt),
+            btnText = rdy and "打开手串台" or "进入手串台",
+            btnVariant = rdy and "gold" or "jade",
+        }
     elseif rec.cat == "bead_metal" then
-        local mKey = ev.bestMetal or Store.BestOwnedMetal(1)
-        if not mKey or not Store.ConsumeIngot(mKey, 1) then
-            Kit.ShowToast("金银锭不足", true)
-            refreshSelection()
-            return
+        local best = Store.BestOwnedMetal(1)
+        local tot = Store.TotalIngots()
+        if best then
+            local md = MetalData.IngotDef(best)
+            return {
+                ready = true,
+                reqText = "金属锭×1 → 8圆珠+4隔片",
+                ownText = string.format("将用%s（余%d）", md.name, tot),
+                btnText = "锻造金银珠",
+                btnVariant = "gold",
+                bestMetal = best,
+            }
         end
-        local md = MetalData.IngotDef(mKey)
-        local unitGold = max(120, floor(((md.price or 1600) + 400) / 10 / 10 + 0.5) * 10)
-        Store.AddBeads({
-            matType = "metal", shape = "round", mm = 8.0, metal = mKey,
-            unitVal = unitGold, name = md.name:gsub("锭", "") .. "古法珠",
-        }, 8)
-        Store.AddBeads({
-            matType = "spacer", shape = "lotus", mm = 8.0, metal = mKey,
-            unitVal = max(140, floor(unitGold * 1.15 / 10 + 0.5) * 10),
-            name = md.name:gsub("锭", "") .. "莲花托",
-        }, 4)
-        Store.state.stats.forged = (Store.state.stats.forged or 0) + 1
-        Store.Flush()
-        Audio.Play("hammer", 0.85)
-        Audio.Play("sparkle", 0.72)
-        Kit.RefreshChrome()
-        Kit.ShowToast(string.format("锻出%s珠×8 · 莲花托×4，已入珠匣", md.name:gsub("锭", "")))
-        refreshSelection()
+        local oreCnt = Store.OreCount()
+        return {
+            ready = false,
+            reqText = "金属锭×1 → 8圆珠+4隔片",
+            ownText = "暂无金银锭",
+            btnText = (oreCnt > 0) and "去提纯" or "去采买",
+            btnVariant = "secondary",
+            lackKind = (oreCnt > 0) and "refinery" or "market_metal",
+        }
     elseif rec.cat == "alloy" then
         local g = Store.IngotCount("gold")
         local s = Store.IngotCount("silver")
@@ -768,40 +775,6 @@ local function triggerAction()
         refreshSelection()
     elseif rec.cat == "alloy" then
         App.Goto("forge", { tab = "smelt", lockTab = true, returnStage = "crafthub", returnTab = "metal" })
-    elseif rec.cat == "bracelet" then
-        local bCnt = Store.TotalBeadCount()
-        local cCnt = #Store.BraceletCharmCandidates()
-        local rdy = (bCnt > 0 or cCnt > 0)
-        return {
-            ready = true,
-            reqText = "散珠/绳结/挂件 自由配",
-            ownText = string.format("散珠%d颗 · 可挂%d件", bCnt, cCnt),
-            btnText = rdy and "打开手串台" or "进入手串台",
-            btnVariant = rdy and "gold" or "jade",
-        }
-    elseif rec.cat == "bead_metal" then
-        local best = Store.BestOwnedMetal(1)
-        local tot = Store.TotalIngots()
-        if best then
-            local md = MetalData.IngotDef(best)
-            return {
-                ready = true,
-                reqText = "金属锭×1 → 8圆珠+4隔片",
-                ownText = string.format("将用%s（余%d）", md.name, tot),
-                btnText = "锻造金银珠",
-                btnVariant = "gold",
-                bestMetal = best,
-            }
-        end
-        local oreCnt = Store.OreCount()
-        return {
-            ready = false,
-            reqText = "金属锭×1 → 8圆珠+4隔片",
-            ownText = "暂无金银锭",
-            btnText = (oreCnt > 0) and "去提纯" or "去采买",
-            btnVariant = "secondary",
-            lackKind = (oreCnt > 0) and "refinery" or "market_metal",
-        }
     elseif rec.cat == "metal" then
         App.Goto("forge", { tab = "craft", mode = "hand", product = rec.key, lockProduct = true, metal = ev.bestMetal or "gold", returnStage = "crafthub", returnTab = "metal" })
     elseif rec.cat == "multi" then

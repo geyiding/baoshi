@@ -1735,6 +1735,23 @@ function M.AddWarehouseRough(r)
     return r
 end
 
+function M.ReturnWarehouseRough(r)
+    if not r or not M.state then return nil end
+    M.state.warehouse = M.state.warehouse or {}
+    if r.id then
+        for i = #M.state.warehouse, 1, -1 do
+            if M.state.warehouse[i] and M.state.warehouse[i].id == r.id then
+                table.remove(M.state.warehouse, i)
+            end
+        end
+    end
+    r.gx, r.gy, r.rot, r.stack = nil, nil, nil, nil
+    table.insert(M.state.warehouse, 1, r)
+    M.MarkDirty()
+    M.Flush()
+    return r
+end
+
 function M.AddAccessory(id, delta)
     if not M.state or type(id) ~= "string" then return 0 end
     M.state.accessories = M.state.accessories or {}

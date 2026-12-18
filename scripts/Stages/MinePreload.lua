@@ -305,6 +305,9 @@ end
 local function makeRng(seed)
     local s = floor(tonumber(seed) or 12345) % 2147483647
     if s <= 0 then s = 12345 end
+    for _ = 1, 4 do
+        s = (s * 48271) % 2147483647
+    end
     return function()
         s = (s * 48271) % 2147483647
         return (s - 1) / 2147483646
@@ -608,11 +611,35 @@ local function createJob(floorNum, rareBonus, districtId, forcedSeed, seamIdx, b
         }
         local k1 = (dId == "local_pit") and ((seed % 2 == 0) and "jade" or "gem") or nil
         local nd1 = addNoduleObj(pk1.pos + offList[1], ((seed * 41 + 911 + 17) % 99991) + 1, 2, 2, k1, false, pk1.id)
-        local sp2 = addSpecial("artifact", 0.24, pk1.pos + offList[2], {
-            findDef = MineData.RollExtraFind(2, rng),
-            inPocket = true,
-            pocketId = pk1.id,
-        })
+        local prof = MineData.DepthProfile(baseM or 0)
+        local curioOdd = ((baseM or 0) >= 20.0) and clampVal(0.06 + 0.28 * (prof and prof.p or 0), 0.06, 0.36) or 0.0
+        local sp2 = nil
+        if rng() < curioOdd then
+            local owned = (Store.state and Store.state.curios) or {}
+            local availCurios = {}
+            for _, ef in ipairs(MineData.EXTRA_FINDS or {}) do
+                if ef.cat == "curio" and not ((tonumber(owned[ef.id]) or 0) > 0) then
+                    availCurios[#availCurios + 1] = ef
+                end
+            end
+            if #availCurios > 0 then
+                local pickDef = availCurios[floor(rng() * #availCurios) + 1] or availCurios[1]
+                sp2 = addSpecial("artifact", 0.24, pk1.pos + offList[2], {
+                    findDef = pickDef,
+                    inPocket = true,
+                    pocketId = pk1.id,
+                })
+            end
+        end
+        if not sp2 then
+            local wg = floor((280 + min(240, (baseM or 0) * 1.2)) / 10 + 0.5) * 10
+            local oItem = MetalData.MakeOreChunk(seed * 43 + 701, "gold", ((baseM or 0) >= 80) and 3 or 2, { shapeId = "s1x1", weightG = wg })
+            sp2 = addSpecial("gold", 0.22, pk1.pos + offList[2], {
+                oreItem = oItem,
+                inPocket = true,
+                pocketId = pk1.id,
+            })
+        end
         if nd1 then pk1.items[#pk1.items + 1] = nd1 end
         if sp2 then pk1.items[#pk1.items + 1] = sp2 end
         if nd1 and nd1.meta and nd1.meta.glowRgb then
