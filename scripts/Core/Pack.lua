@@ -210,6 +210,10 @@ local CRYSTAL_SPRITES = {
     tanzanite = "Textures/Minerals/tanzanite.png",
     topaz = "Textures/Minerals/topaz.png",
     tourmaline = "Textures/Minerals/tourmaline.png",
+    phosphophyllite = "Textures/Minerals/phosphophyllite.png",
+    grandidierite = "Textures/Minerals/grandidierite.png",
+    taaffeite = "Textures/Minerals/taaffeite.png",
+    painite = "Textures/Minerals/painite.png",
 }
 
 function M.CrystalSprite(species)

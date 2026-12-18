@@ -83,6 +83,57 @@ end
 
 local shapeMeshCache = {}
 
+-- 交错三角刻面珠（相邻纬环错开半格，每个刻面独立法线→转动时逐面闪烁）
+local function buildStaggeredFacetGeometry(profile, segs)
+    local np = #profile
+    local grid = {}
+    for i = 1, np do
+        grid[i] = {}
+        local r, y = profile[i][1], profile[i][2]
+        local off = ((i % 2) == 0) and 0.5 or 0.0
+        for k = 0, segs do
+            local a = (k + off) / segs * PI * 2.0
+            grid[i][k] = { r * cos(a), y, r * sin(a) }
+        end
+    end
+    local pos, nor = {}, {}
+    local function pushTri(a, b, c)
+        local ux, uy, uz = b[1] - a[1], b[2] - a[2], b[3] - a[3]
+        local vx, vy, vz = c[1] - a[1], c[2] - a[2], c[3] - a[3]
+        local cx = uy * vz - uz * vy
+        local cy = uz * vx - ux * vz
+        local cz = ux * vy - uy * vx
+        local l2 = cx * cx + cy * cy + cz * cz
+        if l2 < 1e-14 then return end
+        local mx = (a[1] + b[1] + c[1]) / 3
+        local my = (a[2] + b[2] + c[2]) / 3
+        local mz = (a[3] + b[3] + c[3]) / 3
+        if cx * mx + cy * my + cz * mz < 0 then
+            b, c = c, b
+            cx, cy, cz = -cx, -cy, -cz
+        end
+        local il = 1.0 / sqrt(l2)
+        local fn = { cx * il, cy * il, cz * il }
+        pos[#pos + 1] = a; pos[#pos + 1] = b; pos[#pos + 1] = c
+        nor[#nor + 1] = fn; nor[#nor + 1] = fn; nor[#nor + 1] = fn
+    end
+    for i = 1, np - 1 do
+        local even = (i % 2) == 1
+        for k = 0, segs - 1 do
+            local a0, a1 = grid[i][k], grid[i][k + 1]
+            local b0, b1 = grid[i + 1][k], grid[i + 1][k + 1]
+            if even then
+                pushTri(a0, a1, b0)
+                pushTri(b0, a1, b1)
+            else
+                pushTri(a0, b1, b0)
+                pushTri(a0, a1, b1)
+            end
+        end
+    end
+    return { pos = pos, nor = nor }
+end
+
 local function getShapeMesh(shapeId)
     if shapeMeshCache[shapeId] then return shapeMeshCache[shapeId] end
     local mesh
@@ -105,11 +156,11 @@ local function getShapeMesh(shapeId)
         mesh = buildLatheGeometry(prof, 28, false)
     elseif shapeId == "faceted" then
         local prof = {}
-        for i = 0, 7 do
-            local a = -PI * 0.5 + (i / 7) * PI
-            prof[#prof + 1] = { max(0.14, cos(a) * 0.50), sin(a) * 0.48 }
+        for i = 0, 8 do
+            local a = -PI * 0.5 + (i / 8) * PI
+            prof[#prof + 1] = { max(0.13, cos(a) * 0.50), sin(a) * 0.47 }
         end
-        mesh = buildLatheGeometry(prof, 12, true)
+        mesh = buildStaggeredFacetGeometry(prof, 14)
     elseif shapeId == "disc" then
         local prof = {
             { 0.14, -0.17 }, { 0.42, -0.17 }, { 0.46, -0.10 },
@@ -137,11 +188,11 @@ local function getShapeMesh(shapeId)
     else
         -- round
         local prof = {}
-        for i = 0, 18 do
-            local a = -PI * 0.5 + (i / 18) * PI
+        for i = 0, 22 do
+            local a = -PI * 0.5 + (i / 22) * PI
             prof[#prof + 1] = { max(0.12, cos(a) * 0.49), sin(a) * 0.49 }
         end
-        mesh = buildLatheGeometry(prof, 28, false)
+        mesh = buildLatheGeometry(prof, 36, false)
     end
     shapeMeshCache[shapeId] = mesh
     return mesh
@@ -285,7 +336,7 @@ local function makeBeadMaterial(item, metalMats, beadMats, sharedMats, opts, see
     if mt == "metal" or mt == "spacer" or mt == "guru" then
         local mKey = item.metal or "gold"
         local md = Species.METALS[mKey] or Species.METALS.gold
-        mat = Gfx.MatMetal(md.col or { 0.94, 0.76, 0.32 }, 0.12, { envI = opts.envI or 1.95, light = opts.light or 1.0, cabinet = opts.cabinet or 0.0 })
+        mat = Gfx.MatMetal(md.color or md.col or { 1.0, 0.77, 0.36 }, 0.10, { envI = opts.envI or 1.95, light = opts.light or 1.0, cabinet = opts.cabinet or 0.0 })
         metalMats[#metalMats + 1] = mat
     elseif mt == "jade" then
         local rgb = BeadData.BeadColorRgb(item)
@@ -307,13 +358,14 @@ local function makeBeadMaterial(item, metalMats, beadMats, sharedMats, opts, see
         local deep = { rgb[1] * 0.48, rgb[2] * 0.42, rgb[3] * 0.46 }
         local sp = item.species or "ruby"
         local fire = (sp == "diamond" or sp == "demantoid") and 0.95 or 0.48
+        local faceted = (item.shape == "faceted")
         mat = createBeadShaderMat({
-            mode = 1.0,
+            mode = faceted and 1.0 or 4.0,
             base = rgb,
             deep = deep,
             trans = 0.92,
-            rough = 0.022,
-            f0 = 0.115,
+            rough = faceted and 0.018 or 0.03,
+            f0 = (sp == "diamond") and 0.17 or 0.085,
             coat = 1.0,
             fire = fire,
             seed = (tonumber(seedIdx) or 11) * 1.91,
@@ -401,13 +453,20 @@ function M.Build(parent, spec, opts)
     local beadMats = {}
     local sharedMats = {}
     local charmHandles = {}
+    local haloNodes = {}
 
     -- 1. 编绳管线 + 收口结球
     local cordNode = root:CreateChild("BraceletCord")
     local cordCg = cordNode:CreateComponent("CustomGeometry")
-    buildCordTubeGeometry(cordCg, layout.cordPts, cordDef.radius or 0.036, 6)
+    local isGoldCord = (cordDef.id == "gold_braid")
+    buildCordTubeGeometry(cordCg, layout.cordPts, cordDef.radius or 0.036, isGoldCord and 10 or 8)
     local cordMat
-    if (cordDef.alpha or 1.0) < 0.95 then
+    if isGoldCord then
+        -- 金丝编绳走真金属着色，和金隔片/三通同一金色质感
+        local gc = (Species.METALS.gold and Species.METALS.gold.color) or { 1.0, 0.77, 0.36 }
+        cordMat = Gfx.MatMetal(gc, 0.20, { envI = opts.envI or 1.95, light = opts.light or 1.0, cabinet = opts.cabinet or 0.0 })
+        metalMats[#metalMats + 1] = cordMat
+    elseif (cordDef.alpha or 1.0) < 0.95 then
         cordMat = Gfx.MatAlpha(cordDef.rgb or { 0.9, 0.9, 0.9 }, cordDef.alpha, 0.35)
     else
         local cc = cordDef.rgb or { 0.78, 0.14, 0.12 }
@@ -450,7 +509,7 @@ function M.Build(parent, spec, opts)
 
         if item.type == "charm" and item.pieceSpec then
             -- 挂扣环 + 缩小悬挂载入原有成件3D模型（禁用杂线，正面向相机）
-            local goldCol = (Species.METALS.gold and Species.METALS.gold.col) or { 0.94, 0.76, 0.32 }
+            local goldCol = (Species.METALS.gold and Species.METALS.gold.color) or { 1.0, 0.77, 0.36 }
             local bailMat = Gfx.MatMetal(goldCol, 0.12, { envI = opts.envI or 1.95, light = opts.light or 1.0, cabinet = opts.cabinet or 0.0 })
             metalMats[#metalMats + 1] = bailMat
             local bail = bn:CreateChild("BailRing")
@@ -503,10 +562,13 @@ function M.Build(parent, spec, opts)
             end
 
             if opts.selectedIdx == pl.idx then
-                local hi = bn:CreateChild("SelHalo")
+                -- 选中描边：始终正对相机的金色圆环（不再侧向成一条细线）
+                local hi = root:CreateChild("SelHalo")
+                hi.position = bn.position
                 local hCg = hi:CreateComponent("CustomGeometry")
-                uploadMeshToGeom(hCg, getShapeMesh("disc"), Vector3(dWorld * 1.18, dWorld * 0.16, dWorld * 1.18))
+                uploadMeshToGeom(hCg, getShapeMesh("disc"), Vector3(dWorld * 1.24, dWorld * 0.05, dWorld * 1.24))
                 hCg:SetMaterial(Gfx.MatUnlit({ 0.98, 0.84, 0.36 }))
+                haloNodes[#haloNodes + 1] = hi
             end
         end
     end
@@ -527,6 +589,20 @@ function M.Build(parent, spec, opts)
         end
     end
     function handle:Update()
+        local camN = Gfx.cameraNode
+        if camN then
+            local cp = camN.worldPosition
+            for _, hn in ipairs(haloNodes) do
+                if hn and hn.worldPosition then
+                    local dir = cp - hn.worldPosition
+                    if dir:LengthSquared() > 1e-6 then
+                        local q = Quaternion()
+                        q:FromRotationTo(Vector3(0, 1, 0), dir:Normalized())
+                        hn:SetWorldRotation(q)
+                    end
+                end
+            end
+        end
         for _, ch in ipairs(charmHandles) do
             if ch and ch.Update then ch:Update() end
         end

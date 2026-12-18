@@ -411,7 +411,11 @@ local MINERAL_SPEC_META = {
     spinel       = { icon = "Textures/Minerals/spinel.png",       origin = "灰岩 · 尖晶共生", depthHint = "出没：150–400米深坑" },
     ruby         = { icon = "Textures/Compare/ruby.png",          origin = "灰岩 · 鸽血刚玉", depthHint = "出没：180–450米深坑" },
     padparadscha = { icon = "Textures/Minerals/padparadscha.png", origin = "灰岩 · 莲花刚玉", depthHint = "出没：220–520米太古层" },
-    diamond      = { icon = "Textures/Compare/diamond.png",       origin = "角砾 · 金伯利岩", depthHint = "出没：240–600米极深脉" },
+    diamond      = { icon = "Textures/Compare/diamond.png",       origin = "角砾 · 金伯利岩", depthHint = "出没：240–600米极深脉（可觉醒黄/橙/粉/蓝/紫/绿/红彩钻）" },
+    phosphophyllite = { icon = "Textures/Minerals/phosphophyllite.png", origin = "热液 · 玻利维亚锡矿", depthHint = "出没：95米以下深脉，越深越多" },
+    grandidierite   = { icon = "Textures/Minerals/grandidierite.png",   origin = "伟晶 · 马达加斯加", depthHint = "出没：130米以下深脉，越深越多" },
+    taaffeite       = { icon = "Textures/Minerals/taaffeite.png",       origin = "灰岩 · 斯里兰卡砂矿", depthHint = "出没：160米以下太古层，越深越多" },
+    painite         = { icon = "Textures/Minerals/painite.png",         origin = "灰岩 · 缅甸抹谷", depthHint = "出没：200米以下极深脉，越深越多" },
 }
 
 local JADE_MINERAL_LIST = {

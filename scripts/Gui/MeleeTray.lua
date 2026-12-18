@@ -27,9 +27,10 @@ M.__index = M
 
 local C = Theme.C
 
--- 钻石放首位，随后按 15 种常见至稀珍配石排列（分 2 页 × 8 格）
+-- 钻石放首位，随后按稀珍至常见配石排列（每页 8 格）
 M.SLOTS = {
-    "diamond", "ruby", "sapphire", "emerald",
+    "diamond", "painite", "taaffeite", "grandidierite",
+    "phosphophyllite", "ruby", "sapphire", "emerald",
     "demantoid", "spinel", "tanzanite", "padparadscha",
     "opal", "tourmaline", "topaz", "moonstone",
     "garnet", "aquamarine", "amethyst",

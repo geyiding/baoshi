@@ -538,6 +538,10 @@ M.HABIT_OF = {
     peridot = "dodeca",
     tanzanite = "barrel",
     tourmaline = "hexprism",
+    phosphophyllite = "hexprism",
+    grandidierite = "hexprism",
+    taaffeite = "barrel",
+    painite = "hexprism",
 }
 
 return M

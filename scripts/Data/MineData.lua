@@ -551,6 +551,11 @@ local function buildGemPool(d, p, minTier)
         { "opal",         8.0  * depthUnlock(d, 65, 185, 1.55) },
         { "padparadscha", 10.0 * depthUnlock(d, 85, 210, 1.65) },
         { "diamond",      34.0 * depthUnlock(d, 110, 240, 1.85) },
+        -- 世界级稀有宝石：越深越容易出，概率连续缓升
+        { "phosphophyllite", 6.0 * depthUnlock(d, 95, 230, 1.60) },
+        { "grandidierite",   5.0 * depthUnlock(d, 130, 270, 1.70) },
+        { "taaffeite",       4.0 * depthUnlock(d, 160, 310, 1.80) },
+        { "painite",         3.2 * depthUnlock(d, 200, 360, 1.90) },
     }
     local mt = tonumber(minTier) or 0
     if mt > 0 then
@@ -592,10 +597,18 @@ local function rollGemPhenom(species, rng, d, p, overTail, galOdd, minTier, cara
     elseif species == "aquamarine" then
         return rng() < 0.62 and "paraiba" or "catseye"
     elseif species == "diamond" then
+        -- 彩钻：黄最常见，红最稀有
         local q = rng()
-        if q < 0.48 then return "fancy_pink"
-        elseif q < 0.85 then return "fancy_blue"
+        if q < 0.28 then return "fancy_yellow"
+        elseif q < 0.41 then return "fancy_orange"
+        elseif q < 0.58 then return "fancy_pink"
+        elseif q < 0.73 then return "fancy_blue"
+        elseif q < 0.82 then return "fancy_purple"
+        elseif q < 0.89 then return "fancy_green"
+        elseif q < 0.925 then return "fancy_red"
         else return "galaxy" end
+    elseif species == "phosphophyllite" then
+        return rng() < 0.65 and "bolivia_teal" or nil
     elseif species == "opal" then
         return "play_of_color"
     elseif species == "moonstone" then

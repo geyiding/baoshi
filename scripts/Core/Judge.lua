@@ -34,6 +34,14 @@ M.PHENOMENA = {
     trapiche     = { name = "达碧兹", mult = 3.8, note = "六辐天然星轮，世间奇观" },
     fancy_pink    = { name = "艳彩粉钻", mult = 4.6, tint = { 0.98, 0.42, 0.66 }, note = "岩筒奇珍粉钻，火彩如霞" },
     fancy_blue    = { name = "深海蓝钻", mult = 4.8, tint = { 0.28, 0.56, 0.98 }, note = "深渊蓝钻异象，孤品难求" },
+    -- 彩钻：现实中是带颜色的钻石，稀有度 红 > 绿/蓝/粉 > 紫 > 橙 > 黄
+    fancy_red     = { name = "血红彩钻", mult = 9.0, tint = { 0.92, 0.10, 0.16 }, note = "世间最稀的钻色，全球仅见数十颗" },
+    fancy_green   = { name = "翡翠绿钻", mult = 5.4, tint = { 0.30, 0.86, 0.42 }, note = "天然辐照成色，绿钻可遇不可求" },
+    fancy_purple  = { name = "兰紫彩钻", mult = 4.0, tint = { 0.66, 0.32, 0.92 }, note = "晶格变形生紫调，幽谧高贵" },
+    fancy_orange  = { name = "烈焰橙钻", mult = 3.4, tint = { 0.98, 0.52, 0.14 }, note = "纯橙无棕调者极为难得" },
+    fancy_yellow  = { name = "金丝雀黄钻", mult = 2.4, tint = { 0.98, 0.86, 0.22 }, note = "含氮成黄，浓艳者如阳光凝固" },
+    -- 磷叶石高品：玻利维亚纯净蓝绿晶体
+    bolivia_teal  = { name = "玻利维亚高品", mult = 2.2, tint = { 0.38, 0.88, 0.80 }, note = "净度高、蓝绿浓的玻利维亚磷叶石，藏家级" },
     play_of_color = { name = "七彩变彩", mult = 3.9, needCut = "cabochon", note = "虹彩流动如极光，欧泊极境" },
     adularescence = { name = "蓝月晕彩", mult = 3.2, needCut = "cabochon", note = "素面浮现幽蓝月晕" },
     watermelon    = { name = "西瓜双彩", mult = 3.4, tint = { 0.96, 0.28, 0.58 }, note = "红绿双色共生，碧玺名品" },

@@ -16,6 +16,7 @@ M.SHORT = {
     moonstone = "月光", tourmaline = "碧玺", emerald = "祖母绿", ruby = "红宝",
     sapphire = "蓝宝", tanzanite = "坦桑", spinel = "尖晶", demantoid = "翠榴",
     opal = "欧泊", padparadscha = "帕帕", diamond = "钻石",
+    phosphophyllite = "磷叶", grandidierite = "格兰", taaffeite = "塔菲", painite = "帕伊",
 }
 
 -- 网球手链规格：一圈 36 个方形链节，每节一颗 2.4 mm 配石（毫米）
@@ -279,6 +280,7 @@ end
 local CODE = {
     amethyst = "a", aquamarine = "q", emerald = "e", ruby = "r", sapphire = "s", demantoid = "d", diamond = "D",
     garnet = "g", topaz = "t", moonstone = "m", tourmaline = "w", tanzanite = "z", spinel = "p", opal = "o", padparadscha = "l",
+    phosphophyllite = "h", grandidierite = "G", taaffeite = "f", painite = "I",
 }
 local DECODE = {}
 for k, v in pairs(CODE) do DECODE[v] = k end

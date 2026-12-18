@@ -110,12 +110,42 @@ M.SPECIES = {
         note = "夕阳莲花色，刚玉稀珍",
         rough = { 0.62, 0.34, 0.30 },
     },
+    -- 世界级稀有宝石（稀有度：帕伊石 > 塔菲石 > 格兰迪尔石 > 磷叶石）
+    phosphophyllite = {
+        name = "磷叶石", envI = 1.10, ior = 1.600, disp = 0.016,
+        tint = { 0.62, 0.90, 0.84 }, density = 3.10, hardness = 3.5, tough = 0.12,
+        habit = "hexprism", price = 12000, rarity = 4, matrix = "pegmatite",
+        note = "嫩薄荷蓝绿，极软易碎，经不起重锤",
+        rough = { 0.48, 0.62, 0.58 },
+    },
+    grandidierite = {
+        name = "格兰迪尔石", envI = 1.12, ior = 1.600, disp = 0.017,
+        tint = { 0.22, 0.68, 0.72 }, density = 2.98, hardness = 7.5, tough = 0.45,
+        habit = "hexprism", price = 28000, rarity = 4, matrix = "pegmatite",
+        note = "深郃蓝绿，宝石级晶体少之又少",
+        rough = { 0.22, 0.44, 0.46 },
+    },
+    taaffeite = {
+        name = "塔菲石", envI = 1.14, ior = 1.720, disp = 0.019,
+        tint = { 0.80, 0.52, 0.84 }, density = 3.61, hardness = 8.5, tough = 0.72,
+        habit = "barrel", price = 36000, rarity = 5, matrix = "marble",
+        note = "淡紫粉彩，曾被误认作尖晶石",
+        rough = { 0.52, 0.40, 0.54 },
+    },
+    painite = {
+        name = "帕伊石", envI = 1.14, ior = 1.810, disp = 0.016,
+        tint = { 0.86, 0.28, 0.18 }, density = 4.01, hardness = 8, tough = 0.70,
+        habit = "hexprism", price = 52000, rarity = 5, matrix = "marble",
+        note = "红硅硼铝钙石，红棕如炎，曾是世界最稀有的宝石",
+        rough = { 0.50, 0.24, 0.18 },
+    },
 }
 
 M.SPECIES_ORDER = {
     "garnet", "amethyst", "moonstone", "aquamarine", "topaz", "tourmaline",
     "tanzanite", "demantoid", "opal", "sapphire", "emerald", "spinel",
     "ruby", "padparadscha", "diamond",
+    "phosphophyllite", "grandidierite", "taaffeite", "painite",
 }
 
 M.DISP_BOOST = 2.6

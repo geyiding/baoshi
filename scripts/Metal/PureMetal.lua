@@ -287,7 +287,8 @@ local FINISH_RELIEF = {
 
 local function appendFinishMod(finish, t, v, e)
     if finish == "hammer" then
-        return 1.0 + 0.068 * e * sin(t * 14.0 * PI) * cos(v * 3.0 + t * 5.0)
+        -- 锤纹细节交给着色器的锤坑法线，几何只保留极轻微的手工起伏，轮廓干净不“融化”
+        return 1.0 + 0.014 * e * sin(t * 6.0 * PI + 0.7) * (0.6 + 0.4 * cos(v * 2.0))
     elseif finish == "twist" then
         return 1.0 + 0.145 * e * sin(t * 10.0 * PI + v * 3.0)
     elseif finish == "ridge" then

@@ -86,7 +86,8 @@ function Gem:SetPhenom(phenom, cutKey, isRough)
     elseif phenom == "trapiche" then
         mode = 3.0
         str = isRough and 0.70 or 1.0
-    elseif phenom == "pigeon_blood" or phenom == "cornflower" or phenom == "paraiba" or phenom == "fancy_pink" or phenom == "fancy_blue" then
+    elseif phenom and Judge.PHENOMENA and Judge.PHENOMENA[phenom] and Judge.PHENOMENA[phenom].tint then
+        -- 所有“成色类”异象（鸽血红/矢车菊/帕拉伊巴/各色彩钻/玻利维亚高品等）统一走浓色荧光表现
         mode = 4.0
         str = isRough and 0.55 or 0.85
     end

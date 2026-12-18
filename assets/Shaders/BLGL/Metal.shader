@@ -1,6 +1,7 @@
 shader_type spatial;
 render_mode shading_model_unlit, cull_back;
 
+// 保留旧接口：env_atlas 仍可由 Lua 绑定（本版仅作极弱细节叠加）
 uniform sampler2D env_atlas : filter_linear, repeat_enable;
 
 // sRGB base metal color (converted to linear F0 in fragment)
@@ -11,46 +12,57 @@ uniform vec4 u_key_dir = vec4(-0.42, 0.78, -0.46, 1.5);
 uniform vec4 u_rim_dir = vec4(0.58, 0.34, 0.74, 0.85);
 // x = logMin, y = logSpan
 uniform vec2 u_env_log = vec2(-14.0, 24.0);
-// x = heatGlow (0..1 红热自发光), y = hammerRelief (0..1 古法锤纹微法线), z = polishFlash (0..1 抛光完成扫光), w = flashPhase
+// x = heatGlow (0..1 红热自发光), y = hammerRelief (0..1 古法锤纹), z = polishFlash (0..1 抛光完成扫光), w = flashPhase
 uniform vec4 u_forge = vec4(0.0, 0.0, 0.0, 0.0);
 
-vec3 sample_env_strip(vec3 w, float strip_idx) {
-    float az = (abs(w.x) + abs(w.z) > 1e-6) ? atan(w.x, w.z) : 0.0;
-    float u = fract(az * 0.15915494 + 0.5);
-    float v_local = clamp(acos(clamp(w.y, -1.0, 1.0)) * 0.31830989, 0.00390625, 0.99609375);
-    float v = (strip_idx + v_local) * 0.125;
-    vec3 enc = textureLod(env_atlas, vec2(u, v), 0.0).rgb;
-    return exp2(enc * u_env_log.y + u_env_log.x);
+varying vec3 v_obj;
+varying vec3 v_onrm;
+
+void vertex() {
+    v_obj = VERTEX;
+    v_onrm = NORMAL;
 }
 
-// Roughness stops matching devtools/bake_env.mjs: 0.01, 0.06, 0.13, 0.22, 0.35, 0.52, 0.72, 1.0
-vec3 sample_env_rough(vec3 w, float rough) {
-    float lo_idx = 0.0;
-    float hi_idx = 0.0;
-    float t = 0.0;
-    if (rough <= 0.01) {
-        lo_idx = 0.0; hi_idx = 0.0; t = 0.0;
-    } else if (rough < 0.06) {
-        lo_idx = 0.0; hi_idx = 1.0; t = (rough - 0.01) / 0.05;
-    } else if (rough < 0.13) {
-        lo_idx = 1.0; hi_idx = 2.0; t = (rough - 0.06) / 0.07;
-    } else if (rough < 0.22) {
-        lo_idx = 2.0; hi_idx = 3.0; t = (rough - 0.13) / 0.09;
-    } else if (rough < 0.35) {
-        lo_idx = 3.0; hi_idx = 4.0; t = (rough - 0.22) / 0.13;
-    } else if (rough < 0.52) {
-        lo_idx = 4.0; hi_idx = 5.0; t = (rough - 0.35) / 0.17;
-    } else if (rough < 0.72) {
-        lo_idx = 5.0; hi_idx = 6.0; t = (rough - 0.52) / 0.20;
-    } else if (rough < 1.00) {
-        lo_idx = 6.0; hi_idx = 7.0; t = (rough - 0.72) / 0.28;
-    } else {
-        lo_idx = 7.0; hi_idx = 7.0; t = 0.0;
-    }
-    vec3 a = sample_env_strip(w, lo_idx);
-    if (t < 0.01) { return a; }
-    vec3 b = sample_env_strip(w, hi_idx);
-    return mix(a, b, t);
+// ---------------------------------------------------------------------------
+// 珠宝摄影棚：暗场柔光帐 + 大顶灯箱 + 左右竖条灯 + 前下白反光板 + 背后轮廓条 + 点状主光
+// 抛光金属的“质感”来自明暗分明的反射带：亮处是灯箱、暗处是深色帐篷
+// ---------------------------------------------------------------------------
+float box_mask(vec3 d, vec3 c, vec3 upHint, vec2 hs, float w) {
+    float t = dot(d, c);
+    if (t <= 0.04) { return 0.0; }
+    vec3 u = normalize(cross(upHint, c));
+    vec3 v = cross(c, u);
+    float x = abs(dot(d, u) / t);
+    float y = abs(dot(d, v) / t);
+    float mx = 1.0 - smoothstep(hs.x - w, hs.x + w, x);
+    float my = 1.0 - smoothstep(hs.y - w, hs.y + w, y);
+    return mx * my * smoothstep(0.04, 0.22, t);
+}
+
+vec3 studio_env(vec3 d, float rough) {
+    float w = 0.012 + rough * 0.80;
+    float spread = 1.0 / (1.0 + rough * 3.2);
+    float up = d.y;
+    // 深色丝绒帐篷底色：上方微冷、下方丝绒暖红棕回弹
+    vec3 col = mix(vec3(0.030, 0.027, 0.024), vec3(0.075, 0.070, 0.064), smoothstep(-0.3, 0.9, up));
+    col += vec3(0.085, 0.050, 0.030) * smoothstep(0.05, -0.85, up);
+
+    // 1. 大顶灯箱（暖白）
+    col += vec3(1.00, 0.95, 0.88) * (6.5 * spread) * box_mask(d, normalize(vec3(-0.10, 1.0, -0.28)), vec3(0.0, 0.0, 1.0), vec2(1.05, 0.50), w);
+    // 2. 左前竖条灯（主条形光）
+    col += vec3(1.00, 0.97, 0.92) * (5.2 * spread) * box_mask(d, normalize(vec3(-0.86, 0.22, -0.48)), vec3(0.0, 1.0, 0.0), vec2(0.16, 0.95), w);
+    // 3. 右前竖条灯（略暗、略冷）
+    col += vec3(0.90, 0.94, 1.00) * (3.6 * spread) * box_mask(d, normalize(vec3(0.82, 0.16, -0.56)), vec3(0.0, 1.0, 0.0), vec2(0.12, 0.85), w);
+    // 4. 前下白色反光板（给正面暗部提亮，保留金色中间调）
+    col += vec3(1.00, 0.96, 0.90) * (2.1 * spread) * box_mask(d, normalize(vec3(0.0, -0.22, -1.0)), vec3(0.0, 1.0, 0.0), vec2(1.00, 0.34), w * 1.4);
+    // 5. 背后冷色轮廓条
+    col += vec3(0.80, 0.88, 1.00) * (2.6 * spread) * box_mask(d, normalize(vec3(0.34, 0.30, 0.90)), vec3(0.0, 1.0, 0.0), vec2(0.07, 0.75), w);
+    // 6. 斜上方小型硬光点（让高光出现锐利星点）
+    vec3 kd = normalize(u_key_dir.xyz);
+    float kc = max(dot(d, kd), 0.0);
+    float kr = 0.9993 - rough * 0.06;
+    col += vec3(1.0, 0.95, 0.86) * (38.0 * spread * spread) * smoothstep(kr - 0.0012 - rough * 0.02, kr + 0.0004, kc);
+    return col;
 }
 
 vec2 dfg(float rough, float ndv) {
@@ -66,44 +78,78 @@ vec3 ggx_conductor(float alpha, float ndl, float ndv, float ndh, float vdh, vec3
     float D = a2 / (3.14159265 * dd * dd);
     float gv = ndl * sqrt(a2 + (1.0 - a2) * ndv * ndv);
     float gl = ndv * sqrt(a2 + (1.0 - a2) * ndl * ndl);
-    float V = 0.5 / max(gv + gl, 1e-6);
+    float Vis = 0.5 / max(gv + gl, 1e-6);
     float f = 1.0 - vdh;
     float f2 = f * f;
     vec3 F = f0 + (vec3(1.0) - f0) * (f2 * f2 * f);
-    return F * (V * D * ndl);
+    return F * min(Vis * D * ndl, 40.0);
+}
+
+vec3 hash33(vec3 p) {
+    p = fract(p * vec3(0.1031, 0.1030, 0.0973));
+    p += dot(p, p.yxz + 33.33);
+    return fract((p.xxy + p.yxx) * p.zyx);
 }
 
 void fragment() {
-    vec3 f0 = pow(clamp(u_metal_color.rgb, vec3(0.0), vec3(1.0)), vec3(2.2));
-    float rough = clamp(u_params.x, 0.04, 0.96);
+    // 足金/K金色：用 1.8 次幂转线性，比 2.2 更金黄饱满、不发橙
+    vec3 f0 = pow(clamp(u_metal_color.rgb, vec3(0.0), vec3(1.0)), vec3(1.8));
+    float rough = clamp(u_params.x, 0.03, 0.96);
     float envI = u_params.y;
     float lightScale = u_params.z;
     float cab = clamp(u_params.w, 0.0, 1.0);
 
-    vec3 N = normalize(NORMAL);
-    if (!FRONT_FACING) { N = -N; }
-    if (u_forge.y > 0.005) {
-        vec3 fp = VERTEX * 18.0;
-        vec3 bump = vec3(
-            sin(fp.x * 1.3 + cos(fp.y * 1.7)) + 0.5 * cos(fp.z * 2.3),
-            cos(fp.y * 1.4 + sin(fp.z * 1.9)) + 0.5 * sin(fp.x * 2.1),
-            sin(fp.z * 1.5 + cos(fp.x * 1.6)) + 0.5 * cos(fp.y * 2.4)
-        );
-        N = normalize(N + bump * clamp(u_forge.y, 0.0, 1.0) * 0.14);
+    vec3 nObj = normalize(v_onrm);
+    float hammer = smoothstep(0.50, 0.88, u_forge.y);
+    float ridgeEdge = 0.0;
+    if (hammer > 0.002) {
+        // 古法手打锤纹：对象空间 Voronoi 锤痕，每个锤坑是一个微凹镜面 + 随机倾角，随物体旋转不漂移
+        vec3 p = v_obj * 12.0;
+        vec3 ip = floor(p);
+        vec3 fp = fract(p);
+        float d1 = 8.0;
+        float d2 = 8.0;
+        vec3 bestDiff = vec3(0.0);
+        vec3 bestRnd = vec3(0.5);
+        for (int z = -1; z <= 1; z++) {
+            for (int y = -1; y <= 1; y++) {
+                for (int x = -1; x <= 1; x++) {
+                    vec3 g = vec3(float(x), float(y), float(z));
+                    vec3 rnd = hash33(ip + g);
+                    vec3 diff = g + rnd * 0.86 + 0.07 - fp;
+                    float dd = dot(diff, diff);
+                    if (dd < d1) {
+                        d2 = d1;
+                        d1 = dd;
+                        bestDiff = diff;
+                        bestRnd = rnd;
+                    } else if (dd < d2) {
+                        d2 = dd;
+                    }
+                }
+            }
+        }
+        vec3 toP = -bestDiff;
+        vec3 tan = toP - nObj * dot(toP, nObj);
+        vec3 tilt = bestRnd * 2.0 - 1.0;
+        tilt = tilt - nObj * dot(tilt, nObj);
+        float edge = sqrt(d2) - sqrt(d1);
+        ridgeEdge = 1.0 - smoothstep(0.0, 0.07, edge);
+        nObj = normalize(nObj - tan * (0.14 * hammer) + tilt * (0.022 * hammer));
     }
+    vec3 N = normalize(MODEL_NORMAL_MATRIX * nObj);
+    if (!FRONT_FACING) { N = -N; }
+    rough = clamp(rough + ridgeEdge * 0.06 * hammer, 0.03, 0.96);
+
     vec3 V = normalize(CAMERA_POSITION_WORLD - VERTEX);
     float ndv = max(dot(N, V), 0.001);
     vec3 R = reflect(-V, N);
 
-    float r2 = rough * rough;
-    float r4 = r2 * r2;
-    vec3 envDir = normalize(mix(R, N, r4));
-    vec3 erSharp = sample_env_rough(envDir, rough) * envI;
-    vec3 erBroad = sample_env_rough(envDir, clamp(rough + 0.22, 0.24, 0.72)) * envI;
-    vec3 er = erSharp * 0.85 + erBroad * 0.48;
-    vec3 ir = sample_env_strip(N, 7.0) * envI;
+    float envScale = envI * 0.52;
+    vec3 er = studio_env(R, rough) * envScale;
+    vec3 ir = studio_env(N, 0.85) * envScale;
 
-    // Conductor multiple-scattering energy conservation (Fdez-Aguera)
+    // Split-sum + 多次散射能量补偿（金属更厚实，不发灰）
     vec2 ab = dfg(rough, ndv);
     vec3 fss = f0 * ab.x + vec3(ab.y);
     float ess = ab.x + ab.y;
@@ -112,57 +158,36 @@ void fragment() {
     vec3 fms = fss * favg / max(vec3(0.001), vec3(1.0) - ems * favg) * ems;
     vec3 col = er * fss + ir * fms;
 
-    float alpha = max(r2, 0.0028);
-    float broadAlpha = max(pow(max(rough * 2.2, 0.26), 2.0), 0.04);
+    float alpha = max(rough * rough, 0.0025);
 
-    // Warm key light
+    // 暖色主灯镜面（窄高光）
     vec3 kDir = normalize(u_key_dir.xyz);
     float ndlK = max(dot(N, kDir), 0.0);
     if (ndlK > 0.0) {
         vec3 Hk = normalize(kDir + V);
-        float ndhK = max(dot(N, Hk), 0.0);
-        float vdhK = max(dot(V, Hk), 0.0);
-        col += ggx_conductor(alpha, ndlK, ndv, ndhK, vdhK, f0) * vec3(1.0, 0.94, 0.84) * (u_key_dir.w * 1.75);
+        col += ggx_conductor(alpha, ndlK, ndv, max(dot(N, Hk), 0.0), max(dot(V, Hk), 0.0), f0) * vec3(1.0, 0.94, 0.84) * (u_key_dir.w * 0.55);
     }
-
-    // Front-upper studio softbox fill so rounded shanks stay luminous from camera angle
-    vec3 fDir = normalize(vec3(0.14, 0.42, -0.90));
-    float ndlF = max(dot(N, fDir), 0.0);
-    if (ndlF > 0.0) {
-        vec3 Hf = normalize(fDir + V);
-        float ndhF = max(dot(N, Hf), 0.0);
-        float vdhF = max(dot(V, Hf), 0.0);
-        col += ggx_conductor(broadAlpha, ndlF, ndv, ndhF, vdhF, f0) * vec3(1.0, 0.95, 0.88) * 1.35;
-    }
-
-    // Cool rim light
+    // 冷色轮廓光镜面
     vec3 rDir = normalize(u_rim_dir.xyz);
     float ndlR = max(dot(N, rDir), 0.0);
     if (ndlR > 0.0) {
         vec3 Hr = normalize(rDir + V);
-        float ndhR = max(dot(N, Hr), 0.0);
-        float vdhR = max(dot(V, Hr), 0.0);
-        col += ggx_conductor(alpha, ndlR, ndv, ndhR, vdhR, f0) * vec3(0.76, 0.84, 1.0) * (u_rim_dir.w * 1.35);
+        col += ggx_conductor(alpha, ndlR, ndv, max(dot(N, Hr), 0.0), max(dot(V, Hr), 0.0), f0) * vec3(0.76, 0.84, 1.0) * (u_rim_dir.w * 0.45);
     }
 
-    // Cabinet warm overhead spot + velvet/mahogany warm under-bounce
+    // 展柜：暖色顶射灯 + 丝绒暖底回弹
     if (cab > 0.005) {
         vec3 spotDir = normalize(vec3(0.0, 0.90, -0.43));
         float ndlS = max(dot(N, spotDir), 0.0);
         if (ndlS > 0.0) {
             vec3 Hs = normalize(spotDir + V);
-            float ndhS = max(dot(N, Hs), 0.0);
-            float vdhS = max(dot(V, Hs), 0.0);
-            col += ggx_conductor(alpha, ndlS, ndv, ndhS, vdhS, f0) * vec3(1.0, 0.86, 0.64) * (3.8 * cab);
+            col += ggx_conductor(alpha, ndlS, ndv, max(dot(N, Hs), 0.0), max(dot(V, Hs), 0.0), f0) * vec3(1.0, 0.86, 0.64) * (1.6 * cab);
         }
-        col += max(-N.y, 0.0) * f0 * vec3(0.42, 0.24, 0.14) * cab;
+        col += max(-N.y, 0.0) * f0 * vec3(0.30, 0.17, 0.10) * cab;
     }
 
-    // Warm grazing Fresnel gleam crossing BloomUE threshold for realistic metallic sheen
-    float fres = pow(1.0 - ndv, 3.6);
-    col += f0 * (er + vec3(0.35, 0.28, 0.16)) * fres * 0.42;
-
     col *= mix(lightScale, lightScale * 0.65, clamp(u_forge.x, 0.0, 1.0));
+    float fres = pow(1.0 - ndv, 3.0);
     if (u_forge.x > 0.005) {
         float heat = clamp(u_forge.x, 0.0, 1.2);
         vec3 hc = mix(vec3(0.45, 0.04, 0.01), vec3(1.55, 0.38, 0.03), clamp(heat, 0.0, 1.0));
@@ -176,5 +201,5 @@ void fragment() {
         col += vec3(3.2, 2.75, 1.85) * band * clamp(u_forge.z, 0.0, 1.5);
         col += f0 * vec3(1.4, 1.2, 0.85) * fres * clamp(u_forge.z, 0.0, 1.0);
     }
-    ALBEDO = clamp(col, vec3(0.0), vec3(14.0));
+    ALBEDO = clamp(col, vec3(0.0), vec3(24.0));
 }

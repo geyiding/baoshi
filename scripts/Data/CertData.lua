@@ -66,6 +66,10 @@ local GEM_RI = {
     spinel = "1.718",
     demantoid = "1.880",
     opal = "1.450",
+    phosphophyllite = "1.595-1.621",
+    grandidierite = "1.583-1.639",
+    taaffeite = "1.717-1.723",
+    painite = "1.787-1.816",
 }
 
 local STONE_RI = {
