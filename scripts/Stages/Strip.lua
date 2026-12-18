@@ -36,6 +36,33 @@ local toolBtns = {}
 
 local HAMMER_SPEC = { radius = 0.33, shake = 0.10, riskMul = 0.92, debris = 8 }
 
+local function stripFragility(sp)
+    local h = (sp and tonumber(sp.hardness)) or 7.0
+    local hNorm = max(0, min(1, (h - 3.0) / 7.0))
+    local tough = max(0.05, min(1.0, (sp and tonumber(sp.tough)) or 0.5))
+    -- 综合耐受度：莫氏硬度占 55% + 韧性占 45%
+    local resist = hNorm * 0.55 + tough * 0.45
+    local fragility = max(0.10, 1.12 - resist)
+    -- 硬度越低，崩角切深越大、允许崩损的下限体积越低（最低仍保留 >=24% 保证凸多面体合法）
+    local chipDepthScale = 0.55 + (1.0 - hNorm) * 0.95
+    local minVolFrac = 0.22 + hNorm * 0.34
+    -- 硬度越高，围岩敲击的安全缓冲余量越宽
+    local safeMargin = 0.01 + hNorm * 0.035
+    -- 直击裸露晶体的损伤风险（硬度主导，钢锤莫氏约 6.0~6.5）
+    local directBase = max(0.08, min(1.35, 1.15 - hNorm * 0.82 - tough * 0.28))
+    return {
+        hardness = h,
+        hNorm = hNorm,
+        tough = tough,
+        resist = resist,
+        fragility = fragility,
+        chipDepthScale = chipDepthScale,
+        minVolFrac = minVolFrac,
+        safeMargin = safeMargin,
+        directBase = directBase,
+    }
+end
+
 local function countSolidVoxels(field)
     if not field or not field.d then return 999 end
     local d = field.d
@@ -124,6 +151,69 @@ local function protectFn(x, y, z)
     return Poly.InsideDepth(S.planes, V(x, y, z)) > -0.035
 end
 
+local function tryInflictCrack(lp, worldPos, risk, severeThresh, toastMsg)
+    if Config.HasAbility(Store.state, "stripping") and not S.warnUsed and not S.crackWarn then
+        S.warnUsed = true
+        S.crackWarn = { timer = 0.5, pos = worldPos }
+        S.gem:SetGlow(1.0, 0.28, 0.14)
+        Audio.Play("tink")
+        Kit.ShowToast("精修预警！切精修细剥更稳", true)
+        return "warn"
+    end
+    S.crackWarn = nil
+    S.gem:SetGlow(0, 0, 0)
+    local dv = V(lp.x - S.info.c.x, lp.y - S.info.c.y, lp.z - S.info.c.z)
+    local rv = V(math.random() - 0.5, math.random() - 0.5, math.random() - 0.5)
+    local nx = dv.y * rv.z - dv.z * rv.y
+    local ny = dv.z * rv.x - dv.x * rv.z
+    local nz = dv.x * rv.y - dv.y * rv.x
+    local l = max(1e-6, sqrt(nx * nx + ny * ny + nz * nz))
+    local nrm = V(nx / l, ny / l, nz / l)
+    local at = V(S.info.c.x * 0.45 + lp.x * 0.55, S.info.c.y * 0.45 + lp.y * 0.55, S.info.c.z * 0.45 + lp.z * 0.55)
+    local rr = 0.16 + min(1.2, risk) * 0.28
+    S.gem:AddCrack(nrm, at, rr)
+    S.sess.crackInside = true
+    S.sess.crackSevere = risk > (severeThresh or 0.58)
+    S.sess.crack = { n = { nrm.x, nrm.y, nrm.z }, c = { at.x, at.y, at.z }, r = rr }
+    Audio.Play("crack")
+    S.shake = 0.26
+    Kit.ShowToast(toastMsg or "震出石纹了", true)
+    return "crack"
+end
+
+local function tryInflictChip(lp, worldPos, worldNormal, depth, f, toastMsg)
+    if #S.info.vs == 0 or #S.planes >= (GemMat.MAX_PLANES - 8) then return false end
+    local ux, uy, uz = lp.x - S.info.c.x, lp.y - S.info.c.y, lp.z - S.info.c.z
+    local ul = max(1e-6, sqrt(ux * ux + uy * uy + uz * uz))
+    local u = V(ux / ul, uy / ul, uz / ul)
+    local sup = -1e9
+    for _, v in ipairs(S.info.vs) do
+        local d = u.x * v.x + u.y * v.y + u.z * v.z
+        if d > sup then sup = d end
+    end
+    local cutDepth = min(0.18 * f.chipDepthScale, (depth * 0.42 + 0.024) * f.chipDepthScale)
+    local cutD = sup - cutDepth
+    local before = S.info.vol
+    local minVol = (S.origVol or before) * f.minVolFrac
+    local candPlanes = {}
+    for _, p in ipairs(S.planes) do candPlanes[#candPlanes + 1] = p end
+    candPlanes[#candPlanes + 1] = { n = u, d = cutD, tier = "chip", polish = 0.2 }
+    local candPoly = Poly.BuildPolytope(candPlanes)
+    local candVol = Poly.VolumeOf(candPoly)
+    if #candPoly.faces >= 6 and candVol >= minVol then
+        S.planes = candPlanes
+        S.gem:SetPlanes(S.planes)
+        S.info = Rough.CrystalInfo(S.planes)
+        S.sess.chipLoss = (S.sess.chipLoss or 0) + (1 - S.info.vol / max(1e-6, before))
+        Audio.Play("tink")
+        S.sparks:Emit(worldPos, 12, { speed = 2.6, up = 0.4, life = 0.45, dir = worldNormal })
+        Kit.ShowToast(toastMsg or "崩掉一角", true)
+        return true
+    end
+    Audio.Play("tink")
+    return false
+end
+
 local function applyHammerImpact(lp, worldPos, worldNormal)
     if not S or not S.field or S.taking then return end
     local pwr = HAMMER_SPEC
@@ -135,72 +225,92 @@ local function applyHammerImpact(lp, worldPos, worldNormal)
     S.debris:Burst(worldPos + worldNormal * 0.05, pwr.debris, { speed = 1.9, up = 1.7, dir = worldNormal, scale = 0.7 })
     S.dust:Emit(worldPos, pwr.debris, { speed = 0.6, up = 0.2, life = 1.4, dir = worldNormal })
 
+    local sp = Species.SPECIES[S.rough.species]
+    local f = stripFragility(sp)
     local depth = Poly.InsideDepth(S.planes, lp) + pwr.radius * 0.72
-    if depth > 0.02 then
-        local tough = Species.SPECIES[S.rough.species].tough
+    if depth > f.safeMargin then
         local chipScale = Config.StripChipScale(Store.state)
-        local risk = max(0, min(1.5, depth / 0.28)) * (1.15 - tough) * chipScale * pwr.riskMul
+        local risk = max(0, min(1.5, (depth - f.safeMargin + 0.02) / 0.28)) * f.fragility * chipScale * pwr.riskMul
         local roll = math.random()
         if not S.sess.crackInside and roll < risk * 0.5 then
-            if Config.HasAbility(Store.state, "stripping") and not S.warnUsed and not S.crackWarn then
-                S.warnUsed = true
-                S.crackWarn = { timer = 0.5, pos = worldPos }
-                S.gem:SetGlow(1.0, 0.28, 0.14)
-                Audio.Play("tink")
-                Kit.ShowToast("精修预警！切精修细剥更稳", true)
+            if tryInflictCrack(lp, worldPos, risk, 0.58, "震出石纹了") == "warn" then
                 calcExposure()
                 return
             end
-            S.crackWarn = nil
-            S.gem:SetGlow(0, 0, 0)
-            local dv = V(lp.x - S.info.c.x, lp.y - S.info.c.y, lp.z - S.info.c.z)
-            local rv = V(math.random() - 0.5, math.random() - 0.5, math.random() - 0.5)
-            local nx = dv.y * rv.z - dv.z * rv.y
-            local ny = dv.z * rv.x - dv.x * rv.z
-            local nz = dv.x * rv.y - dv.y * rv.x
-            local l = max(1e-6, sqrt(nx * nx + ny * ny + nz * nz))
-            local nrm = V(nx / l, ny / l, nz / l)
-            local at = V(S.info.c.x * 0.45 + lp.x * 0.55, S.info.c.y * 0.45 + lp.y * 0.55, S.info.c.z * 0.45 + lp.z * 0.55)
-            local rr = 0.16 + risk * 0.28
-            S.gem:AddCrack(nrm, at, rr)
-            S.sess.crackInside = true
-            S.sess.crackSevere = risk > 0.55
-            S.sess.crack = { n = { nrm.x, nrm.y, nrm.z }, c = { at.x, at.y, at.z }, r = rr }
-            Audio.Play("crack")
-            S.shake = 0.26
-            Kit.ShowToast("震出石纹了", true)
-        elseif roll < risk * 0.9 and #S.info.vs > 0 then
-            local ux, uy, uz = lp.x - S.info.c.x, lp.y - S.info.c.y, lp.z - S.info.c.z
-            local ul = max(1e-6, sqrt(ux * ux + uy * uy + uz * uz))
-            local u = V(ux / ul, uy / ul, uz / ul)
-            local sup = -1e9
-            for _, v in ipairs(S.info.vs) do
-                local d = u.x * v.x + u.y * v.y + u.z * v.z
-                if d > sup then sup = d end
-            end
-            local cutD = sup - min(0.14, depth * 0.45 + 0.025)
-            local before = S.info.vol
-            local minVol = (S.origVol or before) * 0.38
-            local candPlanes = {}
-            for _, p in ipairs(S.planes) do candPlanes[#candPlanes + 1] = p end
-            candPlanes[#candPlanes + 1] = { n = u, d = cutD, tier = "chip", polish = 0.2 }
-            local candPoly = Poly.BuildPolytope(candPlanes)
-            local candVol = Poly.VolumeOf(candPoly)
-            if #candPoly.faces >= 6 and candVol >= minVol then
-                S.planes = candPlanes
-                S.gem:SetPlanes(S.planes)
-                S.info = Rough.CrystalInfo(S.planes)
-                S.sess.chipLoss = (S.sess.chipLoss or 0) + (1 - S.info.vol / max(1e-6, before))
-                Audio.Play("tink")
-                S.sparks:Emit(worldPos, 12, { speed = 2.6, up = 0.4, life = 0.45, dir = worldNormal })
-                Kit.ShowToast("崩掉一角", true)
-            else
-                Audio.Play("tink")
+        elseif roll < risk * 0.9 then
+            if not tryInflictChip(lp, worldPos, worldNormal, depth, f, "崩掉一角") then
                 Kit.ShowToast("险些崩角，换精修稳妥", true)
             end
         end
     end
     calcExposure()
+end
+
+local function applyGemDirectImpact(lp, worldPos, worldNormal)
+    if not S or not S.gem or S.taking then return end
+    local sp = Species.SPECIES[S.rough.species]
+    local f = stripFragility(sp)
+    local chipScale = Config.StripChipScale(Store.state)
+    local directRisk = f.directBase * chipScale
+    S.shake = 0.08
+    S.sparks:Emit(worldPos, 10, { speed = 2.8, up = 0.5, life = 0.4, dir = worldNormal })
+
+    local roll = math.random()
+    if roll >= directRisk then
+        Audio.Play("tink", 1.0)
+        if f.hardness >= 8.5 then
+            Kit.ShowToast(string.format("叮！莫氏%.1f够硬，锤头弹开了", f.hardness), false)
+        else
+            Kit.ShowToast("险些敲伤晶体，换精修稳妥", true)
+        end
+    else
+        if f.hardness <= 5.5 then
+            if not S.sess.crackInside then
+                local crRes = tryInflictCrack(lp, worldPos, max(0.82, directRisk), 0.58, "晶体太软，一锤砸裂了！")
+                if crRes ~= "warn" then
+                    tryInflictChip(lp, worldPos, worldNormal, 0.24, f, "晶体太软，砸裂并崩掉一大块！")
+                end
+            else
+                S.sess.crackSevere = true
+                if not tryInflictChip(lp, worldPos, worldNormal, 0.26, f, "晶体太软，又崩掉一块！") then
+                    Kit.ShowToast("晶体受重砸，内裂进一步加剧！", true)
+                end
+            end
+        else
+            if not S.sess.crackInside and roll < directRisk * 0.55 then
+                tryInflictCrack(lp, worldPos, max(0.35, directRisk), 0.62, "直击晶面！砸出内裂")
+            else
+                local chipped = tryInflictChip(lp, worldPos, worldNormal, 0.22, f, "直击晶面！崩掉一角")
+                if not chipped then
+                    if S.sess.crackInside and f.hardness <= 6.5 and directRisk > 0.60 then
+                        S.sess.crackSevere = true
+                        Kit.ShowToast("反复重砸，内裂加重了！", true)
+                    else
+                        Kit.ShowToast("小心，别再直砸晶体", true)
+                    end
+                end
+            end
+        end
+    end
+    calcExposure()
+end
+
+---@param hg table
+local function hammerGemDirect(hg)
+    local lp = hg.localPos
+    local wp = hg.worldPos
+    local ln = hg.localNormal
+    local wn = Vector3(0, 0, -1)
+    if ln and S and S.gem and S.gem.node then
+        wn = (S.gem.node.worldRotation * Vector3(ln.x, ln.y, ln.z)):Normalized()
+    end
+    if S and S.tool3d then
+        S.tool3d:SwingAt(wp, wn, function()
+            applyGemDirectImpact(lp, wp, wn)
+        end)
+    else
+        applyGemDirectImpact(lp, wp, wn)
+    end
 end
 
 ---@param hr table
@@ -362,11 +472,14 @@ function M.Build()
 
             local sp = S.rough and Species.SPECIES[S.rough.species]
             if sp then
-                local tg = sp.tough or 0.5
-                local tgTxt = tg <= 0.35 and "极脆" or (tg <= 0.55 and "偏脆" or "韧硬")
-                local tgCol = tg <= 0.35 and C.danger or (tg <= 0.55 and C.warn or C.jade)
+                local f = stripFragility(sp)
+                local tgTxt = f.resist <= 0.47 and "极脆"
+                    or (f.resist <= 0.57 and "偏脆"
+                    or (f.resist <= 0.76 and "韧硬" or "极硬"))
+                local tgCol = f.resist <= 0.47 and C.danger
+                    or (f.resist <= 0.57 and C.warn or C.jade)
                 Draw.RoundRect(vg, w * 0.5 - 88, 124, 176, 20, 6, nvgRGBA(18, 14, 12, 210), Theme.Nvg(tgCol, 140), 0.9)
-                Draw.TextFit(vg, w * 0.5, 134, string.format("%s · 硬度%.1f · %s", sp.name, sp.hardness or 7, tgTxt), 164, 10.5, tgCol, "c", "m", "serif", "bold")
+                Draw.TextFit(vg, w * 0.5, 134, string.format("%s · 硬度%.1f · %s", sp.name, f.hardness, tgTxt), 164, 10.5, tgCol, "c", "m", "serif", "bold")
             end
 
             Draw.Hint(vg, w * 0.5, h - 168, S.hintMain, S.hintSub, false, 1.0)
@@ -422,8 +535,12 @@ function M.Build()
             if not S or not S.downP then return end
             if S.mode == "tap" then
                 local hit = hitRockOrGem(x, y, w, h)
-                if hit and hit.rock then hammerAt(hit.hit)
-                elseif hit and hit.gem then Audio.Play("tink"); Kit.ShowToast("小心，别敲晶体", true) end
+                if S.tool == "hammer" then
+                    if hit and hit.rock then hammerAt(hit.hit)
+                    elseif hit and hit.gem then hammerGemDirect(hit.hit) end
+                elseif S.tool == "burr" and hit and hit.gem then
+                    Kit.ShowToast("精修针贴面细剥，不会伤到晶体", false)
+                end
             elseif S.mode == "turn" then
                 S.turn:End()
             elseif S.mode == "burr" then
@@ -702,7 +819,18 @@ function M.GetState()
 end
 
 function M._GetQa()
-    return { S = S, topbar = topbar, toolBtns = toolBtns, takeBtn = takeBtn, nextBtn = nextBtn }
+    return {
+        S = S,
+        topbar = topbar,
+        toolBtns = toolBtns,
+        takeBtn = takeBtn,
+        nextBtn = nextBtn,
+        stripFragility = stripFragility,
+        hammerGemDirect = hammerGemDirect,
+        applyGemDirectImpact = applyGemDirectImpact,
+        applyHammerImpact = applyHammerImpact,
+        takeOut = takeOut,
+    }
 end
 
 return M
