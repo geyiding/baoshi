@@ -45,7 +45,7 @@ local function countBuybackSellable()
     cnt = cnt + #(st.jadeSlabs or {}) + #(st.looseGems or {}) + #(st.rawOres or {})
     cnt = cnt + Store.TotalIngots() + #(st.beads or {})
     for _, cid in ipairs(BeadData.CORD_ORDER or {}) do
-        if cid ~= "elastic" and Store.CordCount(cid) > 0 then cnt = cnt + 1 end
+        if Store.CordCount(cid) > 0 then cnt = cnt + 1 end
     end
     for _, spk in ipairs(MultiData.ORDER or {}) do
         if MultiData.Count(st, spk) > 0 then cnt = cnt + 1 end
@@ -362,27 +362,23 @@ end
 
 local function drawBeadVisual(vg, def, cx, cy, rad)
     if not def then return end
-    if def.id == "spacer_lotus_gold" or def.id == "guru_gold" or def.id == "turquoise" then
-        Draw.ImageBox(vg, def.icon, cx, cy, rad * 2.2, rad * 2.2, 0, 1.0)
+    if def.shape == "lotus" or def.shape == "guru" or def.matType == "spacer" or def.matType == "guru" then
+        Draw.ImageBox(vg, def.icon, cx, cy, rad * 2.5, rad * 2.5, 0, 1.0)
         return
     end
     local rgb = def.rgb or { 0.9, 0.9, 0.9 }
-    local r0 = floor(min(255, rgb[1] * 255))
-    local g0 = floor(min(255, rgb[2] * 255))
-    local b0 = floor(min(255, rgb[3] * 255))
+    local r0 = floor(min(255, 255 * 0.16 + rgb[1] * 255 * 0.84))
+    local g0 = floor(min(255, 255 * 0.16 + rgb[2] * 255 * 0.84))
+    local b0 = floor(min(255, 255 * 0.16 + rgb[3] * 255 * 0.84))
+    local spr = "Textures/Minerals/bead_translucent.png"
     if def.shape == "barrel" then
-        Draw.RoundRect(vg, cx - rad * 0.95, cy - rad * 0.68, rad * 1.9, rad * 1.36, 6, nvgRGBA(r0, g0, b0, 255), nvgRGBA(255, 244, 210, 110), 1.0)
-    else
-        local p = nvgRadialGradient and nvgRadialGradient(vg, cx - rad * 0.25, cy - rad * 0.25, 2, rad * 1.15, nvgRGBA(min(255, r0 + 75), min(255, g0 + 75), min(255, b0 + 75), 255), nvgRGBA(floor(r0 * 0.52), floor(g0 * 0.52), floor(b0 * 0.52), 255)) or nil
-        nvgBeginPath(vg)
-        nvgCircle(vg, cx, cy, rad)
-        if p then nvgFillPaint(vg, p) else nvgFillColor(vg, nvgRGBA(r0, g0, b0, 255)) end
-        nvgFill(vg)
+        spr = "Textures/Beads/bead_barrel.png"
+    elseif def.shape == "abacus" then
+        spr = "Textures/Beads/bead_abacus.png"
+    elseif def.shape == "faceted" then
+        spr = "Textures/Beads/bead_faceted.png"
     end
-    nvgBeginPath(vg)
-    nvgCircle(vg, cx - rad * 0.26, cy - rad * 0.3, max(2.2, rad * 0.22))
-    nvgFillColor(vg, nvgRGBA(255, 255, 255, 195))
-    nvgFill(vg)
+    Draw.ImageBox(vg, spr, cx, cy, rad * 2.45, rad * 2.45, 0, 1.0, nvgRGBA(r0, g0, b0, 255))
 end
 
 local function drawShopItemVisual(vg, it, cx, cy, sz)
@@ -394,13 +390,13 @@ local function drawShopItemVisual(vg, it, cx, cy, sz)
         Draw.ImageBox(vg, def.icon, cx, cy, sz, sz, 0, 1.0, tint)
     elseif it.kind == "melee" then
         local spDef = Species.SPECIES[it.sp]
-        local tc = spDef and spDef.tint and nvgRGBA(
-            floor(min(255, spDef.tint[1] * 255)),
-            floor(min(255, spDef.tint[2] * 255)),
-            floor(min(255, spDef.tint[3] * 255)),
+        local tc = (it.sp ~= "diamond" and spDef and spDef.tint) and nvgRGBA(
+            floor(min(255, 255 * 0.22 + spDef.tint[1] * 255 * 0.78)),
+            floor(min(255, 255 * 0.22 + spDef.tint[2] * 255 * 0.78)),
+            floor(min(255, 255 * 0.22 + spDef.tint[3] * 255 * 0.78)),
             255
         ) or nil
-        Draw.ImageBox(vg, "Textures/Cabinet/cut_round.png", cx, cy, sz * 0.86, sz * 0.86, 0, 1.0, tc)
+        Draw.ImageBox(vg, "Textures/Minerals/melee_cluster.png", cx, cy, sz * 0.90, sz * 0.90, 0, 1.0, tc)
     elseif it.kind == "acc" then
         local def = MultiData.AccessoryDef(it.accId)
         if def and def.icon then
@@ -899,18 +895,16 @@ local function buildShopItems(v)
                 end
             end
             for _, cid in ipairs(BeadData.CORD_ORDER or {}) do
-                if cid ~= "elastic" then
-                    local cnt = Store.CordCount(cid)
-                    if cnt > 0 then
-                        local cdef = BeadData.CordDef(cid)
-                        local thumb = {
-                            kind = "cord",
-                            cordId = cid,
-                            sprite = cdef.icon,
-                            tint = (cid ~= "red_silk") and cdef.rgb or nil,
-                        }
-                        addBuybackEntry({ kind = "cord", cordId = cid }, thumb, "×" .. tostring(cnt))
-                    end
+                local cnt = Store.CordCount(cid)
+                if cnt > 0 then
+                    local cdef = BeadData.CordDef(cid)
+                    local thumb = {
+                        kind = "cord",
+                        cordId = cid,
+                        sprite = cdef.icon,
+                        tint = (cid ~= "red_silk") and cdef.rgb or nil,
+                    }
+                    addBuybackEntry({ kind = "cord", cordId = cid }, thumb, "×" .. tostring(cnt))
                 end
             end
             for _, spk in ipairs(MultiData.ORDER or {}) do

@@ -117,6 +117,15 @@ function M.IsAuthentic(piece)
     return type(piece) == "table" and type(piece.cert) == "table" and piece.cert.authentic == true
 end
 
+function M.IsUnverified(piece)
+    if type(piece) ~= "table" or piece.master then return false end
+    if not piece.bought then return false end
+    if type(piece.cert) == "table" then return false end
+    if piece.labVerified == true then return false end
+    if type(piece.treat) == "table" and piece.treat.known == true then return false end
+    return true
+end
+
 function M.GetBonus(piece)
     if not M.IsAuthentic(piece) then return nil end
     return M.TIERS[piece.cert.tier or "std"] or M.TIERS.std

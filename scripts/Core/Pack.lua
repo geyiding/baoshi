@@ -194,7 +194,32 @@ function M.ClueLine(r)
     return MATRIX_SUSPECT[r.matrix] or "围岩包壳 · 疑似彩宝"
 end
 
+local CRYSTAL_SPRITES = {
+    amethyst = "Textures/Minerals/amethyst.png",
+    aquamarine = "Textures/Minerals/aquamarine.png",
+    demantoid = "Textures/Minerals/demantoid.png",
+    diamond = "Textures/Minerals/diamond.png",
+    emerald = "Textures/Minerals/emerald.png",
+    garnet = "Textures/Minerals/garnet.png",
+    moonstone = "Textures/Minerals/moonstone.png",
+    opal = "Textures/Minerals/opal.png",
+    padparadscha = "Textures/Minerals/padparadscha.png",
+    ruby = "Textures/Minerals/ruby.png",
+    sapphire = "Textures/Minerals/sapphire.png",
+    spinel = "Textures/Minerals/spinel.png",
+    tanzanite = "Textures/Minerals/tanzanite.png",
+    topaz = "Textures/Minerals/topaz.png",
+    tourmaline = "Textures/Minerals/tourmaline.png",
+}
+
+function M.CrystalSprite(species)
+    return CRYSTAL_SPRITES[species or "aquamarine"] or "Textures/Minerals/aquamarine.png"
+end
+
 local function pickSprite(r)
+    if r.preStripped and r.kind ~= "jade" then
+        return M.CrystalSprite(r.species)
+    end
     if r.kind == "fossil" then
         if r.sprite and r.sprite ~= "" then return r.sprite end
         local fdef = FossilData.Get(r.fossilId)

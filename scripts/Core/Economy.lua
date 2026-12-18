@@ -3375,6 +3375,7 @@ function M.SendToLab(piece, isOwned)
         return false, string.format("送检费需 %s 元", Config.FmtMoney(fee))
     end
     lab.sentToday = (lab.sentToday or 0) + 1
+    piece.labVerified = true
     if type(piece.treat) == "table" then
         piece.treat.found = piece.treat.found or {}
         piece.treat.found.spec = true

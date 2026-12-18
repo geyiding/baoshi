@@ -556,9 +556,14 @@ local function refreshGuestDocks()
         if buyerDock then buyerDock:SetVisible(false) end
         if sellerDock then sellerDock:SetVisible(inGuestTab) end
         local sl, p = g.seller, g.piece
+        local verified = (p and (p.labVerified == true or (type(p.treat) == "table" and p.treat.known)))
         dockSellIdxLbl:SetText(string.format("来客 %d/%d · %s", curPos, total, p.name or "待检货"))
         local appV = floor(sl.apparentPrice or p.apparentPrice or p.price or 0)
-        dockSellSubLbl:SetText(string.format("外观估 %s元 · 卖家开价 %s元", Kit.FmtMoney(appV), Kit.FmtMoney(sl.ask or 0)))
+        if verified then
+            dockSellSubLbl:SetText(string.format("已验估 %s元 · 卖家开价 %s元", Kit.FmtMoney(floor(p.price or appV)), Kit.FmtMoney(sl.ask or 0)))
+        else
+            dockSellSubLbl:SetText(string.format("外观估 %s元(未验真) · 开价 %s元", Kit.FmtMoney(appV), Kit.FmtMoney(sl.ask or 0)))
+        end
         sellBuyBtn:SetText("收 " .. Kit.FmtMoney(sl.ask or 0, "元"))
     else
         if orderDock then orderDock:SetVisible(false) end
@@ -605,7 +610,11 @@ local function refreshGuestDocks()
             if pitchCancelBtn then pitchCancelBtn:SetVisible(true) end
         else
             st.pickingPitch = false
-            dockBuySubLbl:SetText(string.format("估价 %s元 · 出价 %s元 (%s)", Kit.FmtMoney(baseV), Kit.FmtMoney(offerV), pctTag))
+            if CertData.IsUnverified(p) then
+                dockBuySubLbl:SetText(string.format("外观估 %s元(未验真) · 出价 %s元 (%s)", Kit.FmtMoney(baseV), Kit.FmtMoney(offerV), pctTag))
+            else
+                dockBuySubLbl:SetText(string.format("估价 %s元 · 出价 %s元 (%s)", Kit.FmtMoney(baseV), Kit.FmtMoney(offerV), pctTag))
+            end
             if buyDismissBtn then buyDismissBtn:SetVisible(true) end
             buyAcceptBtn:SetVisible(true)
             buySmallBtn:SetVisible(true)
@@ -1924,7 +1933,7 @@ function M.Build()
                 local g = hit.guest
                 local p = g.piece
                 if g.guestType == "seller" then
-                    local hideTruth = not (type(p.treat) == "table" and p.treat.known)
+                    local hideTruth = not (p.labVerified == true or (type(p.treat) == "table" and p.treat.known))
                     PieceDetailModal.Open(p, {
                         hideTruth = hideTruth,
                         contextTag = "来客待检",

@@ -26,13 +26,17 @@ local curOpts = {}
 local function priceSummary(piece, hideTruth)
     if not piece then return "" end
     if piece.master then return "恩师赠藏" end
-    local v = hideTruth and (piece.apparentPrice or piece.price or 0) or (piece.price or 0)
-    if not hideTruth and CertData.IsAuthentic(piece) then
+    local unverified = hideTruth or CertData.IsUnverified(piece)
+    local v = unverified and (piece.apparentPrice or piece.price or 0) or (piece.price or 0)
+    if not unverified and CertData.IsAuthentic(piece) then
         local pct = floor((CertData.ValMul(piece) - 1.0) * 100 + 0.5)
         local tag = (piece.cert.tier == "origin") and "大证" or "带证"
         return string.format("估价 %s（%s+%d%%）", Kit.FmtMoney(v, true), tag, pct)
     end
-    return (hideTruth and "外观估 " or "估价 ") .. Kit.FmtMoney(v, true)
+    if unverified then
+        return "外观估 " .. Kit.FmtMoney(v, true) .. "（未验真）"
+    end
+    return "估价 " .. Kit.FmtMoney(v, true)
 end
 
 local function refreshButtons()
@@ -113,10 +117,11 @@ end
 local function drawFullCertificate(vg, w, h, p, isZoom, hideTruth)
     local cert = type(p.cert) == "table" and p.cert or nil
     if not cert then
+        local isUnv = hideTruth or CertData.IsUnverified(p)
         -- 默认无证书状态：素雅宣纸基础档案卡
         Draw.NineSlice(vg, "Textures/UI/card_paper_ivory.png", 0, 0, w, h, { dstX = 12, dstY = 12, srcX = 24, srcY = 24 }, 0.98)
         Draw.TextFit(vg, 14, 20, "未出具权威证书", w * 0.55, 13.5, { 112, 82, 50, 255 }, "l", "m", "serif", "bold")
-        local badgeTxt = hideTruth and "待鉴定" or "未送检"
+        local badgeTxt = isUnv and "未验真" or "未送检"
         local bw = 54
         Draw.RoundRect(vg, w - bw - 12, 11, bw, 18, 4, nvgRGBA(118, 96, 68, 35), nvgRGBA(118, 96, 68, 150), 0.8)
         Draw.TextFit(vg, w - bw * 0.5 - 12, 20, badgeTxt, bw - 6, 10, { 112, 82, 50, 255 }, "c", "m", "serif", "bold")
@@ -127,7 +132,7 @@ local function drawFullCertificate(vg, w, h, p, isZoom, hideTruth)
         nvgStrokeWidth(vg, 1)
         nvgStroke(vg)
 
-        local rows = CertData.SpecRows(p, hideTruth)
+        local rows = CertData.SpecRows(p, isUnv)
         local colW = floor((w - 28) * 0.5)
         for i = 1, min(6, #rows) do
             local r = rows[i]
@@ -145,7 +150,9 @@ local function drawFullCertificate(vg, w, h, p, isZoom, hideTruth)
         nvgStrokeWidth(vg, 0.9)
         nvgStroke(vg)
         local footHint = p.master and "恩师珍藏 · 无需再检"
-            or (hideTruth and "真伪未明 · 可先手电自检或收费检查" or "未出证 · 可自行前往坊市鉴证中心")
+            or (hideTruth and "真伪未明 · 可先手电自检或收费检查"
+            or (CertData.IsUnverified(p) and "尚未验真 · 估价仅为外观参考，可去坊市鉴证"
+            or "未出证 · 可自行前往坊市鉴证中心"))
         Draw.TextFit(vg, w * 0.5, h - 15, footHint, w - 24, 11, { 126, 72, 46, 255 }, "c", "m", "serif", "bold")
         return false
     end

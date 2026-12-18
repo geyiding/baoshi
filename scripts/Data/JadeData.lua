@@ -176,11 +176,11 @@ end
 
 M.NON_JADE_TIERS = {
     lapis = {
-        entry = { zLo = 0.05, zHi = 0.40, zBurst = 0.58, burstP = 0.04, zPow = 1.90, askBase = 1000, shiftBias = -0.05, shiftSpread = 0.10, blindP = 0.12 },
+        entry = { zLo = 0.04, zHi = 0.36, zBurst = 0.54, burstP = 0.04, zPow = 1.95, askBase = 460, shiftBias = -0.05, shiftSpread = 0.10, blindP = 0.12 },
         std   = { zLo = 0.14, zHi = 0.64, zBurst = 0.82, burstP = 0.05, zPow = 1.85, askBase = 2550, shiftBias = -0.05, shiftSpread = 0.12, blindP = 0.14 },
     },
     nanhong = {
-        entry = { zLo = 0.04, zHi = 0.32, zBurst = 0.48, burstP = 0.04, zPow = 1.95, askBase = 850, shiftBias = -0.07, shiftSpread = 0.12, blindP = 0.12 },
+        entry = { zLo = 0.04, zHi = 0.32, zBurst = 0.48, burstP = 0.04, zPow = 1.95, askBase = 420, shiftBias = -0.07, shiftSpread = 0.12, blindP = 0.12 },
         std   = { zLo = 0.14, zHi = 0.62, zBurst = 0.82, burstP = 0.05, zPow = 1.95, askBase = 6400, shiftBias = -0.07, shiftSpread = 0.14, blindP = 0.16 },
     },
     hetian = {
@@ -210,8 +210,8 @@ M.ORIGINS = {
     xinchang = {
         id = "xinchang", name = "新场", rinds = { "huangsha", "baiyan" }, note = "种嫩水短 · 偶见糯冰",
         zLo = 0.03, zHi = 0.28, zBurst = 0.44, burstP = 0.03, zPow = 2.05,
-        cLo = 0.01, cHi = 0.24, cBurst = 0.40, defect = 1.60, lumpLo = 0.90, lumpHi = 1.18,
-        askBase = 1350, greenP = 0.28, rindNoise = 0.11, blindP = 0.12, phenomP = 0.00, phenoms = {},
+        cLo = 0.01, cHi = 0.24, cBurst = 0.40, defect = 1.60, lumpLo = 0.82, lumpHi = 1.08,
+        askBase = 680, greenP = 0.28, rindNoise = 0.11, blindP = 0.12, phenomP = 0.00, phenoms = {},
         shiftBias = -0.10, shiftSpread = 0.14,
     },
     houjiang = {

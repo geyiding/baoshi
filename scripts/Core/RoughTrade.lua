@@ -30,12 +30,12 @@ local function fmtCoins(n)
 end
 
 local MATRIX_BASE = {
-    geode = 380,
-    pegmatite = 580,
-    schist = 1150,
-    serpentine = 1350,
-    marble = 1850,
-    kimberlite = 3200,
+    geode = 240,
+    pegmatite = 360,
+    schist = 780,
+    serpentine = 920,
+    marble = 1450,
+    kimberlite = 2600,
 }
 
 local MATRIX_FAMILY = {
@@ -229,11 +229,11 @@ function M.ExteriorMarketVal(r)
         local base = JadeData.EstimateRoughAsk(r, 1.0)
         local winInfo = M.AnalyzePlayerWindows(r)
         if winInfo and r.playerWindowed then
-            return max(200, Config.RoundPrice(winInfo.effWinVal * 0.80 + base * 0.20))
+            return max(120, Config.RoundPrice(winInfo.effWinVal * 0.80 + base * 0.20))
         end
         local sc = countShallowCracks(r)
         local scMul = (sc == 0 and 1.00) or (sc == 1 and 0.84) or 0.70
-        return max(200, Config.RoundPrice(base * scMul))
+        return max(120, Config.RoundPrice(base * scMul))
     elseif cat == "crystal" then
         local ct = max(0.20, (tonumber(r.roughCt) or 1.0) * 0.42)
         local est = Judge.EstimatePlanValue(r, "round", ct, false)
@@ -248,8 +248,8 @@ function M.ExteriorMarketVal(r)
     local shM = JadeData.ShapePriceMul(r)
     local dm = tonumber(r.mineDepthM) or (max(0, (tonumber(r.depthTier) or 1) - 1) * 15)
     local depthMul = 1.0 + min(1.8, max(0.0, dm) / 140.0)
-    local lump = max(0.85, min(1.45, tonumber(r.lump) or 1.05))
-    return max(220, Config.RoundPrice(base * shM * depthMul * lump))
+    local lump = max(0.82, min(1.45, tonumber(r.lump) or 1.05))
+    return max(120, Config.RoundPrice(base * shM * depthMul * lump))
 end
 M.BlindMarketVal = M.ExteriorMarketVal
 
@@ -869,6 +869,7 @@ function M.AssetBaseValue(asset)
         local hasCert = type(p.cert) == "table"
         local isKnownFake = hasCert and p.cert.authentic == false
         local isHiddenFake = isHiddenFakePiece(p)
+        local isUnv = CertData.IsUnverified(p)
         local hasFlaw = pieceHasFlaw(p)
         local baseVal = max(40, floor(tonumber(p.price) or 100))
         local boughtP = (p.bought and tonumber(p.bought.price)) or tonumber(p.costPaid) or 0
@@ -878,8 +879,12 @@ function M.AssetBaseValue(asset)
             kind = "piece",
             label = p.name or "珠宝成件",
             family = string.format("%s · %s", g.name, statusTxt),
-            colorHint = string.format("当前估价：%s元", fmtCoins(baseVal)),
-            physHint = isKnownFake and "已检出处理货 · 行内压价" or (hasCert and "带权威证 · 成色明确" or "未出证书 · 买家凭眼力出价"),
+            colorHint = isUnv
+                and string.format("外观估：%s元（未验真）", fmtCoins(p.apparentPrice or baseVal))
+                or string.format("当前估价：%s元", fmtCoins(baseVal)),
+            physHint = isKnownFake and "已检出处理货 · 行内压价"
+                or (hasCert and "带权威证 · 成色明确"
+                or (isUnv and "未验真购入品 · 批发急收且行家凭眼力压价" or "未出证书 · 批发急收低于展柜零售")),
             baseVal = baseVal,
             shopCap = shopCap,
             hasFlaw = hasFlaw,

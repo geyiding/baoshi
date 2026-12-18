@@ -124,10 +124,10 @@ local function freshState()
             unlocked = {},
             records = { maxRoughVal = 0, maxPieceVal = 0, maxDealVal = 0, maxProfitVal = 0, originCerts = 0, mythicCount = 0 },
         },
-        ingots = { silver = 2, gold = 1, rose = 0, platinum = 0 },
-        molds = { band_mold = true },
+        ingots = { silver = 0, gold = 0, rose = 0, platinum = 0 },
+        molds = {},
         beads = {},
-        cords = { elastic = 99, red_silk = 2, wax_green = 0, wax_brown = 0, gold_braid = 0 },
+        cords = { elastic = 0, red_silk = 0, wax_green = 0, wax_brown = 0, gold_braid = 0 },
         showcasePieceId = nil,
         minerGuideDay = 0,
         mineShaft = nil,
@@ -700,11 +700,19 @@ local function normalizeState(d)
             platinum = math.max(0, math.floor(tonumber(d.ingots.platinum) or 0)),
         }
     end
-    st.molds = { band_mold = true }
+    st.molds = {}
     if type(d.molds) == "table" then
         for k, v in pairs(d.molds) do
             if type(k) == "string" and v == true then
                 st.molds[k] = true
+            end
+        end
+    end
+    st.cords = { elastic = 0, red_silk = 0, wax_green = 0, wax_brown = 0, gold_braid = 0 }
+    if type(d.cords) == "table" then
+        for k, v in pairs(d.cords) do
+            if st.cords[k] ~= nil then
+                st.cords[k] = math.max(0, math.floor(tonumber(v) or 0))
             end
         end
     end
@@ -832,15 +840,6 @@ local function normalizeState(d)
                 st.beads[#st.beads + 1] = b
             end
         end
-    end
-    if type(d.cords) == "table" then
-        st.cords = {
-            elastic = 99,
-            red_silk = math.max(0, math.floor(tonumber(d.cords.red_silk) or 0)),
-            wax_green = math.max(0, math.floor(tonumber(d.cords.wax_green) or 0)),
-            wax_brown = math.max(0, math.floor(tonumber(d.cords.wax_brown) or 0)),
-            gold_braid = math.max(0, math.floor(tonumber(d.cords.gold_braid) or 0)),
-        }
     end
     local pv = math.floor(tonumber(d.priceVer) or 1)
     if pv < PRICE_VER then
@@ -1560,14 +1559,13 @@ function M.BestOwnedMetal(need, prefer)
 end
 
 function M.HasMold(moldId)
-    if moldId == "band_mold" then return true end
     local molds = M.state and M.state.molds
     return type(molds) == "table" and molds[moldId] == true
 end
 
 function M.UnlockMold(moldId)
     if not M.state or type(moldId) ~= "string" then return false end
-    M.state.molds = M.state.molds or { band_mold = true }
+    M.state.molds = M.state.molds or {}
     M.state.molds[moldId] = true
     M.MarkDirty()
     return true
@@ -2051,15 +2049,14 @@ function M.TotalBeadCount()
 end
 
 function M.CordCount(cordId)
-    if cordId == "elastic" then return 99 end
     local cords = M.state and M.state.cords
     return cords and math.max(0, math.floor(tonumber(cords[cordId]) or 0)) or 0
 end
 
 function M.AddCord(cordId, qty)
-    if not cordId or cordId == "elastic" then return 99 end
+    if not cordId then return 0 end
     M.state = M.state or freshState()
-    M.state.cords = M.state.cords or { elastic = 99, red_silk = 2, wax_green = 0, wax_brown = 0, gold_braid = 0 }
+    M.state.cords = M.state.cords or { elastic = 0, red_silk = 0, wax_green = 0, wax_brown = 0, gold_braid = 0 }
     local nextV = M.CordCount(cordId) + math.max(1, math.floor(tonumber(qty) or 1))
     M.state.cords[cordId] = nextV
     M.MarkDirty()
@@ -2067,7 +2064,7 @@ function M.AddCord(cordId, qty)
 end
 
 function M.TakeCord(cordId, qty)
-    if not cordId or cordId == "elastic" then return true end
+    if not cordId then return false end
     local cur = M.CordCount(cordId)
     local need = math.max(1, math.floor(tonumber(qty) or 1))
     if cur < need then return false end

@@ -505,8 +505,10 @@ local function pickWeighted(tbl, r)
 end
 
 local function pickDepthShape(r, bigChance, minTier, d, p)
+    local dm = tonumber(d) or 0
+    local shallowMul = (dm < 12.0) and lerp(0.45, 1.0, dm / 12.0) or 1.0
     local dShape = clamp(p * 1.4, 0.06, 1.0)
-    local qBig = clamp(bigChance + p * 0.22 + (minTier or 0) * 0.22 * dShape, 0.08, 0.92)
+    local qBig = clamp(bigChance * shallowMul + p * 0.22 + (minTier or 0) * 0.22 * dShape, 0.04, 0.92)
     local pr = r()
     if pr < qBig then
         local q = r()
@@ -514,9 +516,9 @@ local function pickDepthShape(r, bigChance, minTier, d, p)
         if q < (0.42 - bigPush * 0.35) then return "s2x2"
         elseif q < (0.68 - bigPush * 0.20) then return "sL3"
         elseif q < (0.84 - bigPush * 0.15) then return "s1x3"
-        else return ((tonumber(d) or 0) >= 15.0) and "s2x3" or "s2x2" end
+        else return (dm >= 15.0) and "s2x3" or "s2x2" end
     end
-    return r() < lerp(0.60, 0.32, p) and "s1x1" or "s1x2"
+    return r() < lerp(0.75, 0.32, p) and "s1x1" or "s1x2"
 end
 
 local function buildJadePool(d, p)
@@ -702,20 +704,23 @@ function M.MakeFloorRough(seed, depthOrFloor, rareBonus, opts)
 
         if stone == "jade" then
             local originPool = {
-                { "xinchang", lerp(78.0, 3.0, p) },
-                { "houjiang", lerp(15.0, 8.0, p) },
-                { "nanqi",    lerp(7.0,  12.0, p) },
-                { "huika",    24.0 * depthUnlock(depthM, 15, 160, 1.50) },
-                { "muna",     25.0 * depthUnlock(depthM, 35, 190, 1.65) },
-                { "mowanji",  26.0 * depthUnlock(depthM, 75, 220, 1.85) },
-                { "moxisha",  29.0 * depthUnlock(depthM, 120, 260, 2.05) },
+                { "xinchang", lerp(100.0, 3.0, p) },
+                { "houjiang", 20.0 * depthUnlock(depthM, 14, 75, 1.35) },
+                { "nanqi",    20.0 * depthUnlock(depthM, 26, 95, 1.35) },
+                { "huika",    24.0 * depthUnlock(depthM, 45, 130, 1.45) },
+                { "muna",     25.0 * depthUnlock(depthM, 68, 165, 1.55) },
+                { "mowanji",  26.0 * depthUnlock(depthM, 95, 205, 1.75) },
+                { "moxisha",  29.0 * depthUnlock(depthM, 125, 245, 1.95) },
             }
             local oid = JadeData.PickJadeOrigin(rng, originPool)
-            local zFloor = clamp(lerp(0.10, 0.58, p ^ 0.85) + (minTier >= 2 and 0.16 or (minTier >= 1 and 0.08 or 0)) * dLift, 0.08, 0.90)
-            local zCeil = clamp(lerp(0.60, 0.98, p ^ 0.45) + (minTier >= 2 and 0.08 or 0) * dLift, 0.60, 0.98)
+            local zFloor = clamp(lerp(0.04, 0.56, p ^ 0.90) + (minTier >= 2 and 0.16 or (minTier >= 1 and 0.08 or 0)) * dLift, 0.04, 0.88)
+            local zCeil = clamp(lerp(0.32, 0.98, p ^ 0.65) + (minTier >= 2 and 0.08 or 0) * dLift, 0.30, 0.98)
             rough = JadeData.MakeJadeRough(seed, { stone = "jade", originId = oid, phenom = false })
-            local zLifted = clamp(max(zFloor, lerp(rough.zhong or 0.25, 0.97, pCurve * 0.44 + rb * 0.08)), 0.05, zCeil)
+            local zLifted = clamp(max(zFloor, lerp(rough.zhong or 0.25, 0.97, pCurve * 0.44 + rb * 0.08)), 0.04, zCeil)
             rough.zhong = zLifted
+            if depthM < 15.0 then
+                rough.lump = min(rough.lump or 1.0, 0.78 + rng() * 0.18)
+            end
             if depthM >= 25.0 and zLifted >= 0.74 and rng() < clamp(0.22 * depthUnlock(depthM, 25, 220, 1.50), 0.0, 0.24) then
                 local origDef = JadeData.OriginDef(oid)
                 local phList = origDef and origDef.phenoms
@@ -733,11 +738,14 @@ function M.MakeFloorRough(seed, depthOrFloor, rareBonus, opts)
             rough.originId = oid
             rough.originName = (orig and orig.name) or zone.name
         else
-            local zMin = clamp(lerp(0.08, 0.52, p ^ 0.85) + (minTier >= 2 and 0.16 or (minTier >= 1 and 0.08 or 0)) * dLift, 0.06, 0.88)
-            local zCeil = clamp(lerp(0.58, 0.98, p ^ 0.45) + (minTier >= 2 and 0.08 or 0) * dLift, 0.58, 0.98)
+            local zMin = clamp(lerp(0.04, 0.52, p ^ 0.90) + (minTier >= 2 and 0.16 or (minTier >= 1 and 0.08 or 0)) * dLift, 0.04, 0.88)
+            local zCeil = clamp(lerp(0.32, 0.98, p ^ 0.65) + (minTier >= 2 and 0.08 or 0) * dLift, 0.30, 0.98)
             local z = min(zCeil, zMin + (zCeil - zMin) * (rng() ^ lerp(2.8, 1.30, p)))
-            local tierName = (rng() < (1.0 - p ^ 0.65)) and "entry" or "std"
+            local tierName = (depthM >= 18.0 and rng() >= (1.0 - p ^ 0.65)) and "std" or "entry"
             rough = JadeData.MakeJadeRough(seed, { stone = stone, zhong = z, stoneTier = tierName })
+            if depthM < 15.0 then
+                rough.lump = min(rough.lump or 1.0, 0.78 + rng() * 0.18)
+            end
             if stone == "tianhuang" and z >= 0.70 and depthM >= 160.0 then
                 local thOdd = clamp((p ^ 3.2) * (0.04 + 0.16 * clamp((relicMul - 3.0) / 24.0, 0, 1)) * depthUnlock(depthM, 160, 240, 1.60), 0, 0.25)
                 if (minTier >= 2 and p > 0.55 and rng() < 0.22) or rng() < thOdd then
@@ -772,7 +780,11 @@ function M.MakeFloorRough(seed, depthOrFloor, rareBonus, opts)
             rough.sat = clamp((rough.sat or 0.7) + lerp(0.0, 0.32, pCurve), 0.25, 1.25)
         end
         rough.clarity = clamp((rough.clarity or 0.28) * lerp(1.0, 0.35, pCurve), 0.02, 0.75)
-        rough.size = clamp((rough.size or 0.75) + lerp(0.0, 0.36, pCurve), 0.65, 1.24)
+        if depthM < 15.0 then
+            rough.size = clamp(lerp(0.56, 0.76, rng()), 0.54, 0.78)
+        else
+            rough.size = clamp((rough.size or 0.75) + lerp(0.0, 0.36, pCurve), 0.65, 1.24)
+        end
         rough.caratMul = caratMul
         rough.giantTag = giantTag
         rough.originId = M.SINGLE_DISTRICT

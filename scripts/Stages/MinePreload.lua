@@ -455,14 +455,14 @@ local function rollOreWeightG(oreType, depthM, rngFn)
     local d = max(0, tonumber(depthM) or 0)
     local lo, hi
     if oreType == "gold" then
-        lo = 12 + min(45, d * 0.45)
-        hi = 35 + min(115, d * 1.10)
+        lo = 8 + min(45, d * 0.45)
+        hi = 22 + min(110, d * 1.05)
     else
-        lo = 20 + min(60, d * 0.60)
-        hi = 55 + min(155, d * 1.40)
+        lo = 15 + min(60, d * 0.60)
+        hi = 40 + min(150, d * 1.35)
     end
     local w = lo + rngFn() * max(1, hi - lo)
-    return max(10, floor(w / 5 + 0.5) * 5)
+    return max(5, floor(w / 5 + 0.5) * 5)
 end
 
 local function rebuildJobFlats(job)
@@ -775,7 +775,7 @@ local function spawnTunnelBand(job, bandIdx, buildVisuals)
             end
         end
         if not sp2 then
-            local wg = max(25, floor((30 + min(120, pkDepth * 1.0)) / 5 + 0.5) * 5)
+            local wg = max(15, floor((18 + min(115, pkDepth * 1.0)) / 5 + 0.5) * 5)
             local oItem = MetalData.MakeOreChunk(seed * 43 + 701, "gold", (pkDepth >= 80) and 3 or 2, { shapeId = "s1x1", weightG = wg })
             sp2 = addSpecial("gold", 0.22, pk1.pos + offList[2], {
                 oreItem = oItem,
@@ -941,7 +941,38 @@ function M.ShiftWindow(job, targetWindowZ, buildVisuals)
     return job.field:ShiftZ(SHIFT_CELLS, job.fillFn)
 end
 
-local function createJob(floorNum, rareBonus, districtId, forcedSeed, windowZ)
+function M.ShaftOpsSig(sh)
+    if type(sh) ~= "table" then return "" end
+    local ops = type(sh.ops) == "table" and sh.ops or {}
+    local n = #ops
+    local tail = (n >= 1 and ops[n]) or nil
+    local tailSig = tail and string.format("%d:%d:%d:%d",
+        floor(tonumber(tail[1]) or 0),
+        floor(tonumber(tail[2]) or 0),
+        floor(tonumber(tail[3]) or 0),
+        floor(tonumber(tail[4]) or 0)) or "0"
+    return string.format("%d|%d|%d|%s",
+        floor(tonumber(sh.seed) or 0),
+        floor(tonumber(sh.windowCells) or 0),
+        n,
+        tailSig)
+end
+
+local function cloneOpsList(srcOps)
+    local out = {}
+    if type(srcOps) ~= "table" then return out end
+    for i = 1, #srcOps do
+        local op = srcOps[i]
+        if type(op) == "table" then
+            local cp = {}
+            for j = 1, #op do cp[j] = op[j] end
+            out[#out + 1] = cp
+        end
+    end
+    return out
+end
+
+local function createJob(floorNum, rareBonus, districtId, forcedSeed, windowZ, srcOps, opsSig)
     local h = ensureHolder()
     if not h then return nil end
 
@@ -982,6 +1013,11 @@ local function createJob(floorNum, rareBonus, districtId, forcedSeed, windowZ)
         flatPockets = {},
         placed = {},
         outcrops = {},
+        ops = cloneOpsList(srcOps),
+        opsSig = opsSig or "",
+        replayedSig = "",
+        opIdx = 1,
+        savedReachZ = -9.0,
         sliceK = 0,
         phase = "fill",
     }
@@ -1074,7 +1110,7 @@ local function createJob(floorNum, rareBonus, districtId, forcedSeed, windowZ)
     return job
 end
 
-local function stepJob(job, sliceBudget, chunkBudget)
+local function stepJob(job, sliceBudget, chunkBudget, opBudget)
     if job.phase == "fill" then
         local endK = min(job.field.nz - 1, job.sliceK + (sliceBudget or 2) - 1)
         for k = job.sliceK, endK do
@@ -1082,6 +1118,43 @@ local function stepJob(job, sliceBudget, chunkBudget)
         end
         job.sliceK = endK + 1
         if job.sliceK >= job.field.nz then
+            job.field:EnableDamage()
+            if job.ops and #job.ops > 0 then
+                job.opIdx = 1
+                job.phase = "replay"
+            else
+                job.replayedSig = job.opsSig or ""
+                job.phase = "attach"
+            end
+        end
+        return false
+    elseif job.phase == "replay" then
+        local ops = job.ops or {}
+        local nOps = #ops
+        local f = job.field
+        local winProtect = function(_, _, pz)
+            return pz >= (f.oz + (f.nz - 2.3) * f.cell)
+        end
+        local endOp = min(nOps, (job.opIdx or 1) + (opBudget or 48) - 1)
+        for idx = (job.opIdx or 1), endOp do
+            local op = ops[idx]
+            local k = op and op[1]
+            if k == 1 and #op >= 9 then
+                f:DamagePoly(op[2] * 0.01, op[3] * 0.01, op[4] * 0.01, op[5] * 0.01, op[6] * 0.01, op[7] * 0.01, 0.74, op[8] * 0.01, op[9])
+                f:CarvePoly(op[2] * 0.01, op[3] * 0.01, op[4] * 0.01, op[5] * 0.01, op[6] * 0.01, op[7] * 0.01, 0.18, 0.28, (op[9] % 89) + 17, winProtect, 3, true)
+            elseif k == 2 and #op >= 10 then
+                f:CarvePoly(op[2] * 0.01, op[3] * 0.01, op[4] * 0.01, op[5] * 0.01, op[6] * 0.01, op[7] * 0.01, op[8] * 0.01, op[9] * 0.01, op[10], winProtect, 4 + (op[10] % 2), false)
+                local rz = op[4] * 0.01 + op[8] * 0.01 * 0.42
+                if rz > (job.savedReachZ or -9.0) then job.savedReachZ = rz end
+            elseif k == 3 and #op >= 6 then
+                f:CarvePoly(op[2] * 0.01, op[3] * 0.01, op[4] * 0.01, 0, 0, -1, op[5] * 0.01, 1.85, op[6], winProtect, 5, false)
+                local rz = op[4] * 0.01
+                if rz > (job.savedReachZ or -9.0) then job.savedReachZ = rz end
+            end
+        end
+        job.opIdx = endOp + 1
+        if job.opIdx > nOps then
+            job.replayedSig = job.opsSig or ""
             job.phase = "attach"
         end
         return false
@@ -1242,6 +1315,39 @@ function M.GetStats()
     }
 end
 
+local function resolveShaft()
+    if Store.state and Store.EnsureMineShaft then
+        return Store.EnsureMineShaft(activeDistrict)
+    end
+    return (Store.GetMineShaft and Store.GetMineShaft(activeDistrict)) or (Store.state and Store.state.mineShaft)
+end
+
+function M.SyncShaft()
+    local shaft = resolveShaft()
+    if not shaft then return end
+    local sSeed = (tonumber(shaft.seed) or 0) > 0 and floor(shaft.seed) or nil
+    local sWinZ = tonumber(shaft.windowZ) or 0
+    local sSig = M.ShaftOpsSig(shaft)
+    local job = floorCache[1]
+    if job then
+        local seedDiff = sSeed and (job.seed ~= sSeed)
+        local winDiff = abs((job.windowZ or 0) - sWinZ) > 0.02
+        local sigDiff = (job.opsSig or "") ~= sSig
+        if seedDiff or winDiff or sigDiff then
+            if not seedDiff and not winDiff and (job.phase == "fill" or job.phase == "replay") then
+                job.ops = cloneOpsList(shaft.ops)
+                job.opsSig = sSig
+            else
+                destroyJob(job)
+                floorCache[1] = nil
+                queueFloor(1)
+            end
+        end
+    else
+        queueFloor(1)
+    end
+end
+
 function M.Tick(_)
     if paused or not Gfx.scene then return end
 
@@ -1258,6 +1364,19 @@ function M.Tick(_)
         return
     end
 
+    local is2d = not (Gfx.Is3DActive and Gfx.Is3DActive())
+    local shaft = resolveShaft()
+    if shaft and floorCache[1] then
+        local job = floorCache[1]
+        local sSeed = (tonumber(shaft.seed) or 0) > 0 and floor(shaft.seed) or nil
+        local sWinZ = tonumber(shaft.windowZ) or 0
+        local sSig = M.ShaftOpsSig(shaft)
+        if (sSeed and job.seed ~= sSeed) or abs((job.windowZ or 0) - sWinZ) > 0.02 or (job.opsSig or "") ~= sSig then
+            destroyJob(job)
+            floorCache[1] = nil
+        end
+    end
+
     if #queue == 0 and not floorCache[1] then
         M.EnsureAhead(1)
     end
@@ -1265,17 +1384,21 @@ function M.Tick(_)
     if not f then return end
     local job = floorCache[f]
     if not job then
-        local shaft = Store.GetMineShaft and Store.GetMineShaft(activeDistrict) or (Store.state and Store.state.mineShaft)
         local sSeed = (shaft and (tonumber(shaft.seed) or 0) > 0) and floor(shaft.seed) or nil
         local sWinZ = (shaft and tonumber(shaft.windowZ)) or 0
+        local sOps = shaft and shaft.ops or nil
+        local sSig = shaft and M.ShaftOpsSig(shaft) or ""
         local prof = MineData.DepthProfile((shaft and shaft.totalM) or 0)
         local rb = Config.MineRareBonus(Store.state) + ((prof and prof.rareBonus) or 0)
-        job = createJob(f, rb, activeDistrict, sSeed, sWinZ)
+        job = createJob(f, rb, activeDistrict, sSeed, sWinZ, sOps, sSig)
         if not job then return end
         floorCache[f] = job
         return
     end
-    if stepJob(job, 2, 3) then
+    local sb = is2d and 7 or 2
+    local cb = is2d and 12 or 3
+    local ob = is2d and 80 or 24
+    if stepJob(job, sb, cb, ob) then
         table.remove(queue, 1)
     end
 end
@@ -1288,6 +1411,8 @@ function M.TakeFloor(floorNum, targetParent, rareBonus, districtId, opts)
     end
     local reqSeed = opts.seed and floor(opts.seed) or nil
     local reqWinZ = tonumber(opts.windowZ) or 0
+    local reqOps = opts.ops
+    local reqSig = opts.opsSig or ""
     local cacheKey = floorCache[1] and 1 or floorNum
     local job = floorCache[cacheKey]
     if job and ((job.districtId ~= reqDist) or (reqSeed and job.seed ~= reqSeed) or abs((job.windowZ or 0) - reqWinZ) > 0.02) then
@@ -1303,10 +1428,13 @@ function M.TakeFloor(floorNum, targetParent, rareBonus, districtId, opts)
         end
     end
     if not job then
-        job = createJob(floorNum, rareBonus or 0, reqDist, reqSeed, reqWinZ)
+        job = createJob(floorNum, rareBonus or 0, reqDist, reqSeed, reqWinZ, reqOps, reqSig)
+    elseif (job.opsSig or "") ~= reqSig and (job.phase == "fill" or job.phase == "replay") then
+        job.ops = cloneOpsList(reqOps)
+        job.opsSig = reqSig
     end
     while job and job.phase ~= "ready" do
-        stepJob(job, 26, 9999)
+        stepJob(job, 26, 9999, 9999)
     end
     if job and job.floorRoot then
         if targetParent then

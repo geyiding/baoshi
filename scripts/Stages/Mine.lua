@@ -267,7 +267,19 @@ local function recordTripItem(thumbEntry, estDelta, stoneInc, goldGInc, silverGI
     ts.goldG = (ts.goldG or 0) + (goldGInc or 0)
     ts.silverG = (ts.silverG or 0) + (silverGInc or 0)
     ts.estValue = (ts.estValue or 0) + max(0, floor(tonumber(estDelta) or 0))
-    if thumbEntry and #(ts.thumbs or {}) < 4 then
+    if not thumbEntry then return end
+    ts.thumbs = ts.thumbs or {}
+    if thumbEntry.kind == "ore" then
+        for _, ex in ipairs(ts.thumbs) do
+            if ex.kind == "ore" and ex.oreType == thumbEntry.oreType then
+                ex.weightG = (ex.weightG or 0) + (thumbEntry.weightG or 0)
+                ex.estVal = (ex.estVal or 0) + (thumbEntry.estVal or 0)
+                ex.badge = (ex.weightG > 0) and (tostring(floor(ex.weightG)) .. "g") or ex.badge
+                return
+            end
+        end
+    end
+    if #ts.thumbs < 24 then
         ts.thumbs[#ts.thumbs + 1] = thumbEntry
     end
 end
@@ -326,7 +338,7 @@ local function collectNodule(nd)
         if nd.rough and nd.rough.kind == "jade" then
             Store.RecordMineralCodex("jade:" .. tostring(nd.rough.stone or "jade"), info and info.extVal or trueVal or 0)
         end
-        recordTripItem(MineSummaryModal.BuildThumbEntry({ kind = "rough", rough = nd.rough }), info and info.extVal or 0, 1, 0, 0)
+        recordTripItem(MineSummaryModal.BuildThumbEntry({ kind = "rough", rough = nd.rough, estVal = info and info.extVal or 0 }), info and info.extVal or 0, 1, 0, 0)
         markShaftDirty(true)
         refreshMineButtons()
 
@@ -805,7 +817,7 @@ local function collectSpecial(sp)
         local oreSell = MetalData.OreSellPrice(ore)
         Store.RecordMineralCodex("ore:" .. tostring(sp.kind or "gold"), oreSell)
         recordTripItem(
-            MineSummaryModal.BuildThumbEntry({ kind = "ore", oreType = sp.kind }),
+            MineSummaryModal.BuildThumbEntry({ kind = "ore", oreType = sp.kind, weightG = addedG, estVal = oreSell }),
             oreSell,
             0,
             (sp.kind == "gold") and addedG or 0,
@@ -871,7 +883,7 @@ local function collectSpecial(sp)
             pushUniqueKey(sh.takenSpecs, spKey)
         end
         Store.RecordMineralCodex("fossil:" .. tostring(def.id), def.price or 2000)
-        recordTripItem(MineSummaryModal.BuildThumbEntry({ kind = "curio", icon = def.sprite }), def.price or 600, 1, 0, 0)
+        recordTripItem(MineSummaryModal.BuildThumbEntry({ kind = "curio", icon = def.sprite, label = def.name, estVal = def.price or 600 }), def.price or 600, 1, 0, 0)
         markShaftDirty(true)
         refreshMineButtons()
 
@@ -919,7 +931,7 @@ local function collectSpecial(sp)
             pushUniqueKey(sh.takenSpecs, spKey)
         end
         Store.RecordMineralCodex("fossil:" .. tostring(item.fossilId or "amber_fossil"), item.sellVal or 0)
-        recordTripItem(MineSummaryModal.BuildThumbEntry({ kind = "fossil", icon = item.sprite }), item.sellVal or 20000, 1, 0, 0)
+        recordTripItem(MineSummaryModal.BuildThumbEntry({ kind = "fossil", icon = item.sprite, label = item.name, estVal = item.sellVal or 20000 }), item.sellVal or 20000, 1, 0, 0)
         markShaftDirty(true)
         refreshMineButtons()
 
@@ -1164,9 +1176,12 @@ buildFloor = function(_)
     local sh = Store.EnsureMineShaft(S.districtId)
     local prof = MineData.DepthProfile(sh.totalM or 0)
     local rareBonus = Config.MineRareBonus(Store.state) + (prof and prof.rareBonus or 0)
+    local curOpsSig = MinePreload.ShaftOpsSig(sh)
     local job = MinePreload.TakeFloor(1, S.root, rareBonus, S.districtId, {
         seed = sh.seed,
         windowZ = sh.windowZ or 0,
+        ops = sh.ops,
+        opsSig = curOpsSig,
     })
     S.job = job
     S.floor = 1
@@ -1189,7 +1204,12 @@ buildFloor = function(_)
     S.pockets = (job and job.pockets) or {}
     S.outcrops = (job and job.outcrops) or {}
 
-    S.savedReachZ = replayShaftOps(sh) or (S.windowZ or 0)
+    if job and (job.replayedSig or "") == curOpsSig then
+        S.savedReachZ = job.savedReachZ or (S.windowZ or 0)
+        S.carveSeed = (#(sh.ops or {}) % 89) + 1
+    else
+        S.savedReachZ = replayShaftOps(sh) or (S.windowZ or 0)
+    end
     S.deepestReachZ = max(sh.deepestReachZ or 0, S.savedReachZ or 0, S.windowZ or 0)
     local frameZ = max(S.windowZ or 0, (S.deepestReachZ or 0) - 0.55)
 
@@ -2017,7 +2037,8 @@ function M.Exit()
     end
     S = nil
     syncRevealVisible()
-    MinePreload.EnsureAhead(1)
+    MinePreload.Invalidate()
+    MinePreload.SyncShaft()
 end
 
 function M.GetState()

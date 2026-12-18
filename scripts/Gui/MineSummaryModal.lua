@@ -1,4 +1,4 @@
--- 下矿撤离结算弹窗：展示总深度、本趟掘进、凿击与战利品预览
+-- 下矿撤离结算弹窗：展示总深度、本趟掘进、凿击与 4x2 纯图战利品网格
 local UI = require("urhox-libs/UI")
 local Theme = require("Gui/Theme")
 local Draw = require("Gui/Draw")
@@ -10,17 +10,22 @@ local M = {}
 local C = Theme.C
 
 local floor = math.floor
+local ceil = math.ceil
 local max = math.max
 local min = math.min
 local sin = math.sin
 local cos = math.cos
 local PI = math.pi
 
+local PAGE_SIZE = 8
+
 local overlay = nil
 local fxCanvas = nil
+local cardPanel = nil
 local titleLbl, depthHeroLbl, subHeroLbl = nil, nil, nil
 local statValLbls, statSubLbls = {}, {}
-local haulCanvas, emptyLbl, estValLbl = nil, nil, nil
+local haulCanvas, pagerRow, prevBtn, pageLbl, nextBtn = nil, nil, nil, nil, nil
+local detailRow, selNameLbl, emptyLbl, estValLbl = nil, nil, nil, nil
 local confirmBtn = nil
 
 local state = {
@@ -35,8 +40,20 @@ local state = {
     oreG = 0,
     estValue = 0,
     thumbs = {},
+    page = 1,
+    selIdx = 1,
+    gridRect = nil,
     onConfirm = nil,
 }
+
+local function strokeSeg(vg, x1, y1, x2, y2, col, width)
+    nvgBeginPath(vg)
+    nvgMoveTo(vg, x1, y1)
+    nvgLineTo(vg, x2, y2)
+    nvgStrokeColor(vg, col)
+    nvgStrokeWidth(vg, width)
+    nvgStroke(vg)
+end
 
 local function drawThumbItem(vg, cx, cy, sz, it)
     if not it then return end
@@ -45,20 +62,7 @@ local function drawThumbItem(vg, cx, cy, sz, it)
         Draw.ImageBox(vg, spr, cx, cy, sz, sz, 0, 1.0, nil, 1.02)
         return
     end
-    local rgb = it.glowRgb or { 0.35, 0.85, 0.58 }
-    local r8 = floor(min(255, (rgb[1] or 0.4) * 255))
-    local g8 = floor(min(255, (rgb[2] or 0.8) * 255))
-    local b8 = floor(min(255, (rgb[3] or 0.6) * 255))
-    local rad = sz * 0.36
-    nvgBeginPath(vg)
-    nvgMoveTo(vg, cx, cy - rad * 1.08)
-    nvgLineTo(vg, cx + rad * 0.90, cy - rad * 0.28)
-    nvgLineTo(vg, cx + rad * 0.64, cy + rad * 0.90)
-    nvgLineTo(vg, cx - rad * 0.68, cy + rad * 0.94)
-    nvgLineTo(vg, cx - rad * 0.92, cy - rad * 0.22)
-    nvgClosePath(vg)
-    nvgFillColor(vg, nvgRGBA(r8, g8, b8, 230))
-    nvgFill(vg)
+    Draw.ImageBox(vg, Pack.CrystalSprite(it.species), cx, cy, sz, sz, 0, 1.0, nil, 1.02)
 end
 
 local function refreshUI()
@@ -77,21 +81,56 @@ local function refreshUI()
     if statValLbls[2] then statValLbls[2]:SetText(string.format("%d件", floor(state.stoneCnt or 0))) end
     if statValLbls[3] then statValLbls[3]:SetText(string.format("%dg", floor(state.oreG or 0))) end
 
-    local hasHaul = (#(state.thumbs or {}) > 0) or ((state.oreG or 0) > 0)
+    local thumbs = state.thumbs or {}
+    local n = #thumbs
+    local hasHaul = (n > 0) or ((state.oreG or 0) > 0)
+    local totalPages = max(1, ceil(n / PAGE_SIZE))
+    state.page = max(1, min(totalPages, state.page or 1))
+    if n == 0 then
+        state.selIdx = 0
+    else
+        state.selIdx = max(1, min(n, state.selIdx or 1))
+    end
+    local showPager = (totalPages > 1)
+
     if haulCanvas then
         haulCanvas:SetVisible(hasHaul)
-        haulCanvas:SetStyle({ height = hasHaul and 48 or 0 })
+        haulCanvas:SetStyle({ height = hasHaul and 126 or 0 })
+    end
+    if pagerRow then
+        pagerRow:SetVisible(showPager)
+        pagerRow:SetStyle({ height = showPager and 26 or 0, marginTop = showPager and 4 or 0 })
+    end
+    if pageLbl then
+        pageLbl:SetText(string.format("%d / %d", floor(state.page), floor(totalPages)))
+    end
+    if prevBtn then prevBtn:SetDisabled(state.page <= 1) end
+    if nextBtn then nextBtn:SetDisabled(state.page >= totalPages) end
+
+    if detailRow then
+        detailRow:SetVisible(hasHaul)
+        detailRow:SetStyle({ height = hasHaul and 22 or 0, marginTop = hasHaul and 6 or 0 })
+    end
+    if selNameLbl then
+        local sel = (state.selIdx >= 1 and thumbs[state.selIdx]) or nil
+        if sel then
+            local ev = floor(tonumber(sel.estVal) or 0)
+            local nm = sel.label or "矿产珍料"
+            selNameLbl:SetText((ev > 0) and string.format("%s · 估%s", nm, Kit.FmtMoney(ev, "元")) or nm)
+        else
+            selNameLbl:SetText("点选格子查看")
+        end
     end
     if emptyLbl then
         emptyLbl:SetVisible(not hasHaul)
-        emptyLbl:SetStyle({ height = hasHaul and 0 or 22 })
+        emptyLbl:SetStyle({ height = hasHaul and 0 or 26 })
     end
     if estValLbl then
-        estValLbl:SetVisible(hasHaul)
-        estValLbl:SetStyle({ height = hasHaul and 20 or 0 })
-        if hasHaul then
-            estValLbl:SetText(string.format("本趟估价 %s元", Kit.FmtMoney(floor(state.estValue or 0))))
-        end
+        estValLbl:SetText(string.format("估价 %s元", Kit.FmtMoney(floor(state.estValue or 0))))
+    end
+    if cardPanel then
+        local targetH = hasHaul and (showPager and 440 or 410) or 292
+        cardPanel:SetStyle({ height = targetH })
     end
 end
 
@@ -108,8 +147,8 @@ function M.EnsureBuilt()
     titleLbl = UI.Label {
         text = "本趟采掘结算",
         width = "100%",
-        height = 28,
-        fontSize = 18,
+        height = 26,
+        fontSize = 17,
         fontFamily = "serif",
         fontWeight = "bold",
         fontColor = C.gold,
@@ -120,8 +159,8 @@ function M.EnsureBuilt()
     depthHeroLbl = UI.Label {
         text = "0.0 米",
         width = "100%",
-        height = 42,
-        fontSize = 28,
+        height = 38,
+        fontSize = 26,
         fontFamily = "serif",
         fontWeight = "bold",
         fontColor = C.paper,
@@ -133,7 +172,7 @@ function M.EnsureBuilt()
         text = "本趟掘进 +0.0米 · 浅表岩壁",
         width = "100%",
         height = 18,
-        fontSize = 12,
+        fontSize = 11.5,
         fontColor = C.jade,
         textAlign = "center",
         whiteSpace = "nowrap",
@@ -141,9 +180,11 @@ function M.EnsureBuilt()
 
     local heroBox = UI.Panel {
         width = "100%",
+        height = 90,
+        flexShrink = 0,
         alignItems = "center",
         gap = 2,
-        paddingVertical = 4,
+        paddingVertical = 2,
         children = { titleLbl, depthHeroLbl, subHeroLbl },
     }
 
@@ -153,8 +194,8 @@ function M.EnsureBuilt()
         statValLbls[i] = UI.Label {
             text = "0",
             width = "100%",
-            height = 26,
-            fontSize = 16,
+            height = 24,
+            fontSize = 15,
             fontFamily = "serif",
             fontWeight = "bold",
             fontColor = C.gold,
@@ -164,8 +205,8 @@ function M.EnsureBuilt()
         statSubLbls[i] = UI.Label {
             text = statDefs[i],
             width = "100%",
-            height = 18,
-            fontSize = 11,
+            height = 16,
+            fontSize = 10.5,
             fontColor = C.text2,
             textAlign = "center",
             whiteSpace = "nowrap",
@@ -174,8 +215,8 @@ function M.EnsureBuilt()
             skin = "card",
             flexGrow = 1,
             flexBasis = 0,
-            height = 58,
-            padding = 6,
+            height = 52,
+            padding = 4,
             alignItems = "center",
             justifyContent = "center",
             children = { statValLbls[i], statSubLbls[i] },
@@ -183,7 +224,8 @@ function M.EnsureBuilt()
     end
     local statsRow = UI.Panel {
         width = "100%",
-        height = 60,
+        height = 54,
+        flexShrink = 0,
         flexDirection = "row",
         gap = 8,
         children = statCards,
@@ -192,7 +234,7 @@ function M.EnsureBuilt()
     emptyLbl = UI.Label {
         text = "本趟未获珍料 · 换脉再掘",
         width = "100%",
-        height = 22,
+        height = 26,
         fontSize = 12,
         fontColor = C.text2,
         textAlign = "center",
@@ -200,57 +242,159 @@ function M.EnsureBuilt()
     }
 
     haulCanvas = Kit.Canvas {
+        position = "relative",
         width = "100%",
-        height = 48,
+        height = 126,
+        flexShrink = 0,
         onDraw = function(vg, _, _, cw, ch)
             local thumbs = state.thumbs or {}
-            local n = min(4, #thumbs)
-            if n <= 0 then return end
-            local slotSz = 42
-            local gap = 10
-            local totalW = n * slotSz + (n - 1) * gap
-            local startX = cw * 0.5 - totalW * 0.5 + slotSz * 0.5
-            local cy = ch * 0.5
-            for i = 1, n do
-                local cx = startX + (i - 1) * (slotSz + gap)
-                if nvgRadialGradient and nvgFillPaint then
-                    local pnt = nvgRadialGradient(vg, cx, cy, 4, slotSz * 0.62, nvgRGBA(223, 193, 134, 62), nvgRGBA(223, 193, 134, 0))
+            if #thumbs <= 0 then return end
+            local cols, rows = 4, 2
+            local tileSize = min(floor((cw - 6) / cols), floor((ch - 4) / rows))
+            tileSize = max(44, min(60, tileSize))
+            local gw, gh = tileSize * cols, tileSize * rows
+            local x0 = floor((cw - gw) * 0.5)
+            local y0 = floor((ch - gh) * 0.5)
+            state.gridRect = { x0 = x0, y0 = y0, cs = tileSize, cols = cols, rows = rows }
+
+            Draw.RoundRect(vg, x0, y0, gw, gh, 4, nvgRGBA(13, 19, 17, 238))
+            local startIdx = ((state.page or 1) - 1) * PAGE_SIZE
+            for slot = 0, PAGE_SIZE - 1 do
+                local idx = startIdx + slot + 1
+                local it = thumbs[idx]
+                local gx = slot % cols
+                local gy = floor(slot / cols)
+                local cx = x0 + gx * tileSize
+                local cy = y0 + gy * tileSize
+                local isSel = (it ~= nil and idx == state.selIdx)
+                if it then
                     nvgBeginPath(vg)
-                    nvgCircle(vg, cx, cy, slotSz * 0.62)
-                    nvgFillPaint(vg, pnt)
+                    nvgRect(vg, cx, cy, tileSize, tileSize)
+                    nvgFillColor(vg, isSel and nvgRGBA(44, 52, 38, 232) or nvgRGBA(22, 32, 28, 224))
                     nvgFill(vg)
-                else
-                    nvgBeginPath(vg)
-                    nvgCircle(vg, cx, cy, slotSz * 0.52)
-                    nvgFillColor(vg, nvgRGBA(223, 193, 134, 34))
-                    nvgFill(vg)
+                    local rgb = it.glowRgb
+                    if rgb and nvgRadialGradient and nvgFillPaint then
+                        local gr = floor(min(255, (rgb[1] or 0.5) * 255))
+                        local gg = floor(min(255, (rgb[2] or 0.7) * 255))
+                        local gb = floor(min(255, (rgb[3] or 0.6) * 255))
+                        local gp = nvgRadialGradient(vg, cx + tileSize * 0.5, cy + tileSize * 0.5, 2, tileSize * 0.42, nvgRGBA(gr, gg, gb, 92), nvgRGBA(gr, gg, gb, 0))
+                        nvgBeginPath(vg)
+                        nvgCircle(vg, cx + tileSize * 0.5, cy + tileSize * 0.5, tileSize * 0.42)
+                        nvgFillPaint(vg, gp)
+                        nvgFill(vg)
+                    end
+                    drawThumbItem(vg, cx + tileSize * 0.5, cy + tileSize * 0.5, tileSize - 10, it)
+                    if it.badge and it.badge ~= "" then
+                        local bw = floor(max(18, min(tileSize - 6, Draw.MeasureWidth(vg, it.badge, 9.0, "sans", "normal") + 6)))
+                        local bx = cx + tileSize - bw - 3
+                        local by = cy + tileSize - 15
+                        Draw.RoundRect(vg, bx, by, bw, 12, 3, nvgRGBA(12, 18, 16, 224))
+                        Draw.Text(vg, bx + bw * 0.5, by + 6, it.badge, 9.0, C.gold, "c", "m", "sans", "normal")
+                    end
                 end
-                drawThumbItem(vg, cx, cy, slotSz - 4, thumbs[i])
+            end
+
+            local lineCol = nvgRGBA(223, 193, 134, 72)
+            for i = 1, cols - 1 do
+                strokeSeg(vg, x0 + i * tileSize + 0.5, y0, x0 + i * tileSize + 0.5, y0 + gh, lineCol, 1.0)
+            end
+            strokeSeg(vg, x0, y0 + tileSize + 0.5, x0 + gw, y0 + tileSize + 0.5, lineCol, 1.0)
+            Draw.RoundRect(vg, x0, y0, gw, gh, 4, nil, nvgRGBA(223, 193, 134, 155), 1.2)
+
+            local selSlot = (state.selIdx or 0) - startIdx - 1
+            if state.selIdx and state.selIdx >= 1 and thumbs[state.selIdx] and selSlot >= 0 and selSlot < PAGE_SIZE then
+                local sgx, sgy = selSlot % cols, floor(selSlot / cols)
+                Draw.RoundRect(vg, x0 + sgx * tileSize + 1, y0 + sgy * tileSize + 1, tileSize - 2, tileSize - 2, 2, nil, nvgRGBA(223, 193, 134, 245), 1.8)
+            end
+        end,
+        onUp = function(x, y)
+            local gr = state.gridRect
+            if not gr then return end
+            local gx = floor((x - gr.x0) / gr.cs)
+            local gy = floor((y - gr.y0) / gr.cs)
+            if gx >= 0 and gx < gr.cols and gy >= 0 and gy < gr.rows then
+                local idx = ((state.page or 1) - 1) * PAGE_SIZE + gy * gr.cols + gx + 1
+                local thumbs = state.thumbs or {}
+                if thumbs[idx] then
+                    state.selIdx = idx
+                    refreshUI()
+                end
             end
         end,
     }
 
-    estValLbl = UI.Label {
-        text = "本趟估价 0元",
+    prevBtn = Kit.Btn {
+        text = "上页", variant = "secondary", width = 64, height = 24, fontSize = 11, paddingHorizontal = 2,
+        onClick = function()
+            state.page = max(1, (state.page or 1) - 1)
+            state.selIdx = (state.page - 1) * PAGE_SIZE + 1
+            refreshUI()
+        end,
+    }
+    pageLbl = UI.Label {
+        text = "1 / 1",
+        fontSize = 11,
+        fontFamily = "sans",
+        fontWeight = "bold",
+        fontColor = C.text2,
+        whiteSpace = "nowrap",
+    }
+    nextBtn = Kit.Btn {
+        text = "下页", variant = "secondary", width = 64, height = 24, fontSize = 11, paddingHorizontal = 2,
+        onClick = function()
+            local totalPages = max(1, ceil(#(state.thumbs or {}) / PAGE_SIZE))
+            state.page = min(totalPages, (state.page or 1) + 1)
+            state.selIdx = (state.page - 1) * PAGE_SIZE + 1
+            refreshUI()
+        end,
+    }
+    pagerRow = UI.Panel {
         width = "100%",
-        height = 18,
-        fontSize = 12,
+        height = 26,
+        flexDirection = "row",
+        justifyContent = "space-between",
+        alignItems = "center",
+        paddingHorizontal = 6,
+        visible = false,
+        children = { prevBtn, pageLbl, nextBtn },
+    }
+
+    selNameLbl = UI.Label {
+        text = "",
+        flexGrow = 1,
+        flexShrink = 1,
+        height = 20,
+        fontSize = 11,
+        fontColor = C.paper2,
+        whiteSpace = "nowrap",
+    }
+    estValLbl = UI.Label {
+        text = "估价 0元",
+        height = 20,
+        fontSize = 11.5,
         fontFamily = "serif",
         fontWeight = "bold",
         fontColor = C.gold,
-        textAlign = "center",
+        textAlign = "right",
         whiteSpace = "nowrap",
     }
-
-    local haulBox = Kit.SkinPanel {
-        skin = "card",
+    detailRow = UI.Panel {
         width = "100%",
-        height = 84,
-        padding = 8,
+        height = 22,
+        flexDirection = "row",
+        justifyContent = "space-between",
+        alignItems = "center",
+        gap = 8,
+        paddingHorizontal = 4,
+        children = { selNameLbl, estValLbl },
+    }
+
+    local haulBox = UI.Panel {
+        width = "100%",
+        flexShrink = 0,
         alignItems = "center",
         justifyContent = "center",
-        gap = 2,
-        children = { haulCanvas, emptyLbl, estValLbl },
+        children = { haulCanvas, pagerRow, detailRow, emptyLbl },
     }
 
     confirmBtn = Kit.Btn {
@@ -259,6 +403,7 @@ function M.EnsureBuilt()
         variant = "gold",
         width = "100%",
         height = 42,
+        flexShrink = 0,
         fontSize = 14,
         onClick = confirmAndClose,
     }
@@ -273,7 +418,7 @@ function M.EnsureBuilt()
         onDraw = function(vg, _, _, cw, ch)
             if not state.open then return end
             local t = state.t or 0
-            local cx, cy = cw * 0.5, ch * 0.24
+            local cx, cy = cw * 0.5, ch * 0.22
             local rad = max(cw, ch) * 0.72
             local beamCount = 10
             for i = 1, beamCount do
@@ -301,13 +446,13 @@ function M.EnsureBuilt()
         end,
     }
 
-    local card = Kit.SkinPanel {
+    cardPanel = Kit.SkinPanel {
         skin = "modal",
-        width = "90%",
-        maxWidth = 396,
-        height = 358,
-        padding = 16,
-        gap = 10,
+        width = "92%",
+        maxWidth = 388,
+        height = 410,
+        padding = 14,
+        gap = 8,
         pointerEvents = "auto",
         justifyContent = "space-between",
         children = { fxCanvas, heroBox, statsRow, haulBox, confirmBtn },
@@ -336,7 +481,7 @@ function M.EnsureBuilt()
         justifyContent = "center",
         alignItems = "center",
         pointerEvents = "auto",
-        children = { backdrop, card },
+        children = { backdrop, cardPanel },
     }
     return overlay
 end
@@ -355,6 +500,8 @@ function M.Open(opts)
     state.oreG = floor(tonumber(opts.oreG) or 0)
     state.estValue = floor(tonumber(opts.estValue) or 0)
     state.thumbs = type(opts.thumbs) == "table" and opts.thumbs or {}
+    state.page = 1
+    state.selIdx = (#state.thumbs > 0) and 1 or 0
     state.onConfirm = opts.onConfirm
     refreshUI()
     if overlay then overlay:SetVisible(true) end
@@ -380,20 +527,38 @@ function M.BuildThumbEntry(item)
     if item.kind == "rough" and item.rough then
         local r = item.rough
         Pack.InitRoughShape(r)
+        local hasWin = (r.form == "window" or r.form == "bright" or (type(r.preWindows) == "table" and #r.preWindows > 0))
+        local b = r.preStripped and "晶" or (hasWin and "窗" or nil)
         return {
+            kind = "rough",
+            species = r.species,
             sprite = Pack.RoughSprite(r),
             glowRgb = Pack.RoughGlowRgb(r),
+            label = Pack.DisplayLabel(r),
+            estVal = tonumber(item.estVal) or tonumber(r.ask) or 0,
+            badge = b,
         }
     elseif item.kind == "ore" then
-        local ot = item.oreType or "gold"
+        local ot = (item.oreType == "silver") and "silver" or "gold"
+        local wg = floor(tonumber(item.weightG) or 0)
         return {
-            sprite = (ot == "silver") and "Textures/Metal/ingot_silver.png" or "Textures/Metal/ingot_gold.png",
+            kind = "ore",
+            oreType = ot,
+            weightG = wg,
+            sprite = (ot == "silver") and "Textures/Metal/ore_silver.png" or "Textures/Metal/ore_gold.png",
             glowRgb = (ot == "silver") and { 0.80, 0.84, 0.90 } or { 0.95, 0.80, 0.28 },
+            label = (ot == "silver") and "原生银矿" or "原生金矿",
+            estVal = tonumber(item.estVal) or 0,
+            badge = (wg > 0) and (tostring(wg) .. "g") or nil,
         }
     elseif item.kind == "curio" or item.kind == "fossil" then
         return {
+            kind = item.kind,
             sprite = item.icon,
             glowRgb = (item.kind == "fossil") and { 0.94, 0.74, 0.34 } or { 0.42, 0.92, 0.68 },
+            label = item.label or ((item.kind == "fossil") and "远古化石" or "天然奇物"),
+            estVal = tonumber(item.estVal) or 0,
+            badge = (item.kind == "fossil") and "化" or "奇",
         }
     end
     return nil
@@ -406,6 +571,7 @@ function M._GetQa()
         titleLbl = titleLbl,
         depthHeroLbl = depthHeroLbl,
         subHeroLbl = subHeroLbl,
+        selNameLbl = selNameLbl,
         estValLbl = estValLbl,
         confirmBtn = confirmBtn,
         confirm = confirmAndClose,

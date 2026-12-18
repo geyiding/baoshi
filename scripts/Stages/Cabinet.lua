@@ -341,7 +341,11 @@ local function openInspect(piece)
     applyInspectLight()
 
     certTitleLbl:SetText(info.title .. (info.unique and " · 孤品" or ""))
-    certSubLbl:SetText(string.format("%s · 估价 %s 元", info.gradeName, Kit.FmtMoney(info.price)))
+    if CertData.IsUnverified(piece) then
+        certSubLbl:SetText(string.format("%s · 外观估 %s 元（未验真）", info.gradeName, Kit.FmtMoney(piece.apparentPrice or info.price)))
+    else
+        certSubLbl:SetText(string.format("%s · 估价 %s 元", info.gradeName, Kit.FmtMoney(info.price)))
+    end
     for i = 1, 4 do
         local f = info.facts[i]
         if certFactLabels[i] and f then

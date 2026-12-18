@@ -46,8 +46,9 @@ function M.PieceMetaLine(p, opts)
         parts[#parts + 1] = M.PieceLocationTag(p)
     end
     local g = Judge.GRADES[p.grade or 2] or Judge.GRADES[2]
+    local unv = CertData.IsUnverified(p)
     parts[#parts + 1] = g.name
-    parts[#parts + 1] = "估" .. fmtPrice(p.price or 0)
+    parts[#parts + 1] = unv and ("外观估" .. fmtPrice(p.apparentPrice or p.price or 0)) or ("估" .. fmtPrice(p.price or 0))
     if not opts.hideCert then
         if type(p.cert) == "table" then
             if p.cert.authentic == false then
@@ -58,7 +59,7 @@ function M.PieceMetaLine(p, opts)
                 parts[#parts + 1] = "已证"
             end
         else
-            parts[#parts + 1] = "未证"
+            parts[#parts + 1] = unv and "未验真" or "未证"
         end
     end
     if p.bought then
@@ -158,7 +159,8 @@ function M.RoughMetaLine(r)
     else
         local orig = (r.kind == "jade" and r.originId) and JadeData.ORIGINS and JadeData.ORIGINS[r.originId] or nil
         if orig and orig.name then parts[#parts + 1] = orig.name end
-        parts[#parts + 1] = string.format("%s · %d格", JadeData.FormLabel(r.form), floor(Pack.CellCount(r.shapeId)))
+        local fShort = (r.form == "window") and "开窗" or ((r.form == "bright") and "明窗" or "全皮")
+        parts[#parts + 1] = string.format("%s%d格", fShort, floor(Pack.CellCount(r.shapeId)))
     end
     local estV = tonumber(r.ask) or tonumber(r.costPaid) or 0
     if estV > 0 then
@@ -380,22 +382,20 @@ local function buildAccItems()
         end
     end
     for _, cid in ipairs(BeadData.CORD_ORDER or {}) do
-        if cid ~= "elastic" then
-            local cnt = Store.CordCount(cid)
-            if cnt > 0 then
-                local cdef = BeadData.CordDef(cid)
-                out[#out + 1] = {
-                    cat = "acc",
-                    kind = "cord",
-                    cordId = cid,
-                    title = string.format("%s ×%d", cdef.name, cnt),
-                    sub = string.format("%s · 加成+%s", cdef.style or "编绳", fmtPrice(cdef.bonus)),
-                    badge = "×" .. tostring(cnt),
-                    sprite = cdef.icon,
-                    tint = (cid ~= "red_silk") and cdef.rgb or nil,
-                    act1Label = "做手串",
-                }
-            end
+        local cnt = Store.CordCount(cid)
+        if cnt > 0 then
+            local cdef = BeadData.CordDef(cid)
+            out[#out + 1] = {
+                cat = "acc",
+                kind = "cord",
+                cordId = cid,
+                title = string.format("%s ×%d", cdef.name, cnt),
+                sub = string.format("%s · 加成+%s", cdef.style or "编绳", fmtPrice(cdef.bonus)),
+                badge = "×" .. tostring(cnt),
+                sprite = cdef.icon,
+                tint = (cid ~= "red_silk") and cdef.rgb or nil,
+                act1Label = "做手串",
+            }
         end
     end
     for _, spk in ipairs(MultiData.ORDER or {}) do
@@ -478,6 +478,9 @@ function M.TotalCount()
     local met = Store.TotalIngots() + #(Store.state.rawOres or {})
         + (Store.DustCount("gold") > 0 and 1 or 0) + (Store.DustCount("silver") > 0 and 1 or 0)
     local acc = #(Store.state.beads or {})
+    for _, cid in ipairs(BeadData.CORD_ORDER or {}) do
+        if Store.CordCount(cid) > 0 then acc = acc + 1 end
+    end
     for _, k in pairs(Store.state.melee or {}) do
         if (tonumber(k) or 0) > 0 then acc = acc + 1 end
     end
@@ -522,46 +525,26 @@ function M.DrawItemThumb(vg, it, cx, cy, sz)
         return
     end
     if it.rough and it.rough.preStripped then
-        local sp = Species.SPECIES[it.rough.species or "ruby"]
-        local t = (sp and sp.tint) or { 0.85, 0.25, 0.35 }
-        local r8, g8, b8 = floor(min(255, t[1] * 255)), floor(min(255, t[2] * 255)), floor(min(255, t[3] * 255))
-        local r = sz * 0.34
-        nvgBeginPath(vg)
-        nvgMoveTo(vg, cx, cy - r * 1.15)
-        nvgLineTo(vg, cx + r * 0.88, cy - r * 0.32)
-        nvgLineTo(vg, cx + r * 0.62, cy + r * 0.92)
-        nvgLineTo(vg, cx - r * 0.72, cy + r * 0.98)
-        nvgLineTo(vg, cx - r * 0.92, cy - r * 0.24)
-        nvgClosePath(vg)
-        nvgFillColor(vg, nvgRGBA(floor(r8 * 0.72), floor(g8 * 0.72), floor(b8 * 0.72), 235))
-        nvgFill(vg)
-        nvgStrokeColor(vg, nvgRGBA(min(255, r8 + 70), min(255, g8 + 70), min(255, b8 + 70), 220))
-        nvgStrokeWidth(vg, 1.3)
-        nvgStroke(vg)
+        Draw.ImageBox(vg, Pack.CrystalSprite(it.rough.species), cx, cy, sz * 0.88, sz * 0.88, 0, 1.0, nil, 1.02)
         return
     end
     if it.kind == "melee" then
-        local c = it.tint or { 0.85, 0.88, 0.98 }
-        local r8, g8, b8 = floor(min(255, c[1] * 255)), floor(min(255, c[2] * 255)), floor(min(255, c[3] * 255))
-        local rad = sz * 0.34
-        nvgBeginPath(vg)
-        nvgCircle(vg, cx, cy, rad)
-        if nvgRadialGradient then
-            local p = nvgRadialGradient(vg, cx - rad * 0.28, cy - rad * 0.28, 2, rad * 1.15, nvgRGBA(min(255, r8 + 80), min(255, g8 + 80), min(255, b8 + 80), 255), nvgRGBA(floor(r8 * 0.50), floor(g8 * 0.50), floor(b8 * 0.50), 255))
-            nvgFillPaint(vg, p)
-        else
-            nvgFillColor(vg, nvgRGBA(r8, g8, b8, 255))
-        end
-        nvgFill(vg)
-        nvgStrokeColor(vg, nvgRGBA(255, 255, 255, 190))
-        nvgStrokeWidth(vg, 1.1)
-        nvgStroke(vg)
+        local c = it.tint or { 1.0, 1.0, 1.0 }
+        local isDiamond = (it.species == "diamond")
+        local tintCol = isDiamond and nil or nvgRGBA(
+            floor(min(255, 255 * 0.22 + c[1] * 255 * 0.78)),
+            floor(min(255, 255 * 0.22 + c[2] * 255 * 0.78)),
+            floor(min(255, 255 * 0.22 + c[3] * 255 * 0.78)),
+            255
+        )
+        Draw.ImageBox(vg, "Textures/Minerals/melee_cluster.png", cx, cy, sz * 0.88, sz * 0.88, 0, 1.0, tintCol, 1.02)
         return
     end
     if it.kind == "bead" and it.bead then
         local b = it.bead
-        if b.matType == "metal" then
-            local spr = (b.shape == "lotus") and "Textures/Beads/spacer_lotus.png" or "Textures/Beads/bead_gold.png"
+        if b.matType == "metal" or b.matType == "spacer" or b.matType == "guru" then
+            local spr = (b.shape == "lotus") and "Textures/Beads/spacer_lotus.png"
+                or ((b.shape == "guru") and "Textures/Beads/bead_guru.png" or "Textures/Beads/bead_gold.png")
             Draw.ImageBox(vg, spr, cx, cy, sz * 0.88, sz * 0.88, 0, 1.0)
             return
         end
@@ -569,18 +552,24 @@ function M.DrawItemThumb(vg, it, cx, cy, sz)
         if not rgb and b.species and Species.SPECIES[b.species] then
             rgb = Species.SPECIES[b.species].tint
         end
-        rgb = rgb or { 0.36, 0.78, 0.52 }
-        local r8, g8, b8 = floor(min(255, rgb[1] * 255)), floor(min(255, rgb[2] * 255)), floor(min(255, rgb[3] * 255))
-        local rad = sz * 0.34
-        nvgBeginPath(vg)
-        nvgCircle(vg, cx, cy, rad)
-        if nvgRadialGradient then
-            local p = nvgRadialGradient(vg, cx - rad * 0.25, cy - rad * 0.25, 2, rad * 1.15, nvgRGBA(min(255, r8 + 70), min(255, g8 + 70), min(255, b8 + 70), 255), nvgRGBA(floor(r8 * 0.55), floor(g8 * 0.55), floor(b8 * 0.55), 255))
-            nvgFillPaint(vg, p)
-        else
-            nvgFillColor(vg, nvgRGBA(r8, g8, b8, 255))
+        local tintCol = nil
+        if rgb then
+            tintCol = nvgRGBA(
+                floor(min(255, 255 * 0.16 + (rgb[1] or 1) * 255 * 0.84)),
+                floor(min(255, 255 * 0.16 + (rgb[2] or 1) * 255 * 0.84)),
+                floor(min(255, 255 * 0.16 + (rgb[3] or 1) * 255 * 0.84)),
+                255
+            )
         end
-        nvgFill(vg)
+        local bSpr = "Textures/Minerals/bead_translucent.png"
+        if b.shape == "barrel" then
+            bSpr = "Textures/Beads/bead_barrel.png"
+        elseif b.shape == "abacus" then
+            bSpr = "Textures/Beads/bead_abacus.png"
+        elseif b.shape == "faceted" then
+            bSpr = "Textures/Beads/bead_faceted.png"
+        end
+        Draw.ImageBox(vg, bSpr, cx, cy, sz * 0.84, sz * 0.84, 0, 1.0, tintCol, 1.02)
         return
     end
     if it.sprite and it.sprite ~= "" then

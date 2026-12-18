@@ -709,6 +709,8 @@ function M.Enter(data)
     Store.state.activeDistrict = "local_pit"
     local sh = Store.EnsureMineShaft("local_pit")
     MinePreload.SetDistrict("local_pit")
+    MinePreload.GetRig()
+    MinePreload.SyncShaft()
     Gfx.Set3DActive(false)
     Gfx.SetBgColor(0.022, 0.016, 0.014)
     local totalM = (sh and sh.totalM) or 0

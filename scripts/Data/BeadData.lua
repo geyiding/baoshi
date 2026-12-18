@@ -30,7 +30,7 @@ M.SHAPES = {
 M.CORDS = {
     elastic = {
         id = "elastic", name = "弹力隐线", short = "弹力线",
-        price = 0, free = true, rgb = { 0.88, 0.90, 0.92 }, alpha = 0.42, radius = 0.022,
+        price = 50, rgb = { 0.88, 0.90, 0.92 }, alpha = 0.42, radius = 0.022,
         icon = "Textures/Beads/cord_wax.png", style = "清透百搭", bonus = 0,
     },
     red_silk = {
@@ -113,7 +113,7 @@ M.SHOP_BEADS = {
     "sandalwood", "obsidian", "spacer_lotus_gold", "guru_gold",
 }
 
-M.SHOP_CORDS = { "red_silk", "wax_green", "wax_brown", "gold_braid" }
+M.SHOP_CORDS = { "elastic", "red_silk", "wax_green", "wax_brown", "gold_braid" }
 
 function M.CordDef(cordId)
     return M.CORDS[cordId or "elastic"] or M.CORDS.elastic

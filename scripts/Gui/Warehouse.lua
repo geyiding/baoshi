@@ -86,17 +86,29 @@ end
 local function itemLabel(it)
     if not it then return "仓库空空" end
     Pack.InitRoughShape(it)
-    local meta = VaultCatalog.RoughMetaLine(it)
-    if meta ~= "" then
-        return string.format("%s · %s", Pack.DisplayLabel(it), meta)
-    end
     local cat = Pack.CategoryOf(it)
     if cat == "crystal" then
         return string.format("%s · %.2fct", Pack.DisplayLabel(it), tonumber(it.roughCt) or 0)
     elseif cat == "ore" then
         return string.format("%s · %s", Pack.DisplayLabel(it), Pack.FormatWeight(Pack.OreWeightG(it)))
+    elseif cat == "fossil" then
+        local sv = floor(tonumber(it.sellVal) or 0)
+        return (sv > 0) and string.format("%s · 估%s", Pack.DisplayLabel(it), Kit.FmtMoney(sv, "元")) or Pack.DisplayLabel(it)
+    end
+    local estV = floor(tonumber(it.ask) or tonumber(it.costPaid) or 0)
+    if estV > 0 then
+        return string.format("%s · 估%s", Pack.DisplayLabel(it), Kit.FmtMoney(estV, "元"))
     end
     return string.format("%s · %d格", Pack.DisplayLabel(it), floor(Pack.CellCount(it.shapeId)))
+end
+
+local function itemSubLine(it)
+    if not it then return "" end
+    local cat = Pack.CategoryOf(it)
+    if cat == "crystal" or cat == "ore" or cat == "fossil" or cat == "curio" then
+        return Pack.ClueLine(it)
+    end
+    return string.format("%s · %d格", Pack.ClueLine(it), floor(Pack.CellCount(it.shapeId)))
 end
 
 local function refreshUI()
@@ -144,7 +156,7 @@ local function refreshUI()
         if not sel then
             clueLbl:SetText("")
         else
-            clueLbl:SetText(Pack.ClueLine(sel))
+            clueLbl:SetText(itemSubLine(sel))
             local hasWin = (sel.form == "window" or sel.form == "bright" or (type(sel.preWindows) == "table" and #sel.preWindows > 0))
             clueLbl:SetStyle({ fontColor = (hasWin and C.jade) or ((sel.kind == "ore" or sel.kind == "fossil") and C.gold or C.text2) })
         end
@@ -176,31 +188,18 @@ local function refreshUI()
 end
 
 local function drawPreStrippedCrystal(vg, cx, cy, sz, it)
-    local sp = Species.SPECIES[it.species or "ruby"]
-    local tint = (sp and sp.tint) or { 0.85, 0.25, 0.35 }
-    local r8 = floor(min(255, tint[1] * 255))
-    local g8 = floor(min(255, tint[2] * 255))
-    local b8 = floor(min(255, tint[3] * 255))
-    if nvgRadialGradient and nvgFillPaint then
-        local pnt = nvgRadialGradient(vg, cx, cy, 4, sz * 0.56, nvgRGBA(r8, g8, b8, 120), nvgRGBA(r8, g8, b8, 0))
+    local glow = Pack.RoughGlowRgb(it)
+    if glow and nvgRadialGradient and nvgFillPaint then
+        local r8 = floor(min(255, (glow[1] or 0.5) * 255))
+        local g8 = floor(min(255, (glow[2] or 0.7) * 255))
+        local b8 = floor(min(255, (glow[3] or 0.9) * 255))
+        local pnt = nvgRadialGradient(vg, cx, cy, 3, sz * 0.56, nvgRGBA(r8, g8, b8, 108), nvgRGBA(r8, g8, b8, 0))
         nvgBeginPath(vg)
         nvgCircle(vg, cx, cy, sz * 0.56)
         nvgFillPaint(vg, pnt)
         nvgFill(vg)
     end
-    local r = sz * 0.30
-    nvgBeginPath(vg)
-    nvgMoveTo(vg, cx, cy - r * 1.15)
-    nvgLineTo(vg, cx + r * 0.88, cy - r * 0.32)
-    nvgLineTo(vg, cx + r * 0.62, cy + r * 0.92)
-    nvgLineTo(vg, cx - r * 0.72, cy + r * 0.98)
-    nvgLineTo(vg, cx - r * 0.92, cy - r * 0.24)
-    nvgClosePath(vg)
-    nvgFillColor(vg, nvgRGBA(floor(r8 * 0.72), floor(g8 * 0.72), floor(b8 * 0.72), 230))
-    nvgFill(vg)
-    nvgStrokeColor(vg, nvgRGBA(min(255, r8 + 70), min(255, g8 + 70), min(255, b8 + 70), 220))
-    nvgStrokeWidth(vg, 1.3)
-    nvgStroke(vg)
+    Draw.ImageBox(vg, Pack.CrystalSprite(it and it.species), cx, cy, sz, sz, 0, 1.0, nil, 1.02)
 end
 
 local function strokeSeg(vg, x1, y1, x2, y2, col, width)
@@ -413,8 +412,8 @@ function M.EnsureBuilt()
 
     detailLbl = UI.Label {
         text = "仓库空空",
-        fontSize = 12.5,
-        height = 21,
+        fontSize = 12,
+        height = 19,
         fontFamily = Theme.Family("仓库空空", "serif"),
         fontWeight = "bold",
         fontColor = C.paper,
@@ -422,8 +421,8 @@ function M.EnsureBuilt()
     }
     clueLbl = UI.Label {
         text = "",
-        fontSize = 11,
-        height = 19,
+        fontSize = 10.5,
+        height = 16,
         fontColor = C.text2,
         whiteSpace = "nowrap",
     }
@@ -463,7 +462,7 @@ function M.EnsureBuilt()
         position = "absolute",
         left = 14,
         right = 14,
-        bottom = 110,
+        bottom = 112,
         height = 34,
         flexDirection = "row",
         justifyContent = "space-between",
@@ -476,17 +475,17 @@ function M.EnsureBuilt()
         position = "absolute",
         left = 104,
         right = 10,
-        bottom = 6,
-        height = 84,
+        bottom = 8,
+        height = 88,
         justifyContent = "space-between",
         pointerEvents = "box-none",
         children = {
             UI.Panel {
                 width = "100%",
-                height = 41,
+                height = 42,
                 overflow = "hidden",
                 justifyContent = "center",
-                gap = 1,
+                gap = 4,
                 children = { detailLbl, clueLbl },
             },
             UI.Panel {
@@ -502,7 +501,7 @@ function M.EnsureBuilt()
 
     local mainBody = UI.Panel {
         width = "100%",
-        height = 420,
+        height = 424,
         flexShrink = 0,
         position = "relative",
         pointerEvents = "auto",
@@ -510,7 +509,7 @@ function M.EnsureBuilt()
             Kit.Canvas {
                 onDraw = function(vg, _, _, w, h)
                     local entries = visibleEntries()
-                    local dockH = 100
+                    local dockH = 104
                     local gapY = 10
                     local gridBoxH = h - dockH - gapY
                     local dockY = gridBoxH + gapY

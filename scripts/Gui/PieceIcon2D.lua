@@ -248,15 +248,18 @@ function M.Draw(vg, piece, cx, cy, boxW, boxH, opts)
                 end
                 local bx, by = cx + cos(a) * rx, cy + sin(a) * ry
                 local rgb = BeadData.BeadColorRgb(it)
-                local bCol = locked and nvgRGBA(92, 96, 102, 165) or nvgRGBA(to255(rgb[1]), to255(rgb[2]), to255(rgb[3]), 255)
-                nvgBeginPath(vg)
-                nvgCircle(vg, bx, by + (it.type == "charm" and dotR * 0.9 or 0), it.type == "charm" and (dotR * 1.35) or dotR)
-                nvgFillColor(vg, bCol)
-                nvgFill(vg)
-                if not locked then
+                local bCol = locked and nvgRGBA(92, 96, 102, 165) or nvgRGBA(
+                    to255(min(1, 0.14 + (rgb[1] or 1) * 0.86)),
+                    to255(min(1, 0.14 + (rgb[2] or 1) * 0.86)),
+                    to255(min(1, 0.14 + (rgb[3] or 1) * 0.86)),
+                    255
+                )
+                local br = it.type == "charm" and (dotR * 1.35) or dotR
+                local bcy = by + (it.type == "charm" and dotR * 0.9 or 0)
+                if not Draw.ImageBox(vg, "Textures/Minerals/bead_translucent.png", bx, bcy, br * 2.15, br * 2.15, 0, alpha, bCol) then
                     nvgBeginPath(vg)
-                    nvgCircle(vg, bx - dotR * 0.28, by - dotR * 0.28, dotR * 0.34)
-                    nvgFillColor(vg, nvgRGBA(255, 255, 255, 175))
+                    nvgCircle(vg, bx, bcy, br)
+                    nvgFillColor(vg, bCol)
                     nvgFill(vg)
                 end
             end

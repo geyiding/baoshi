@@ -46,24 +46,7 @@ local function closeModal()
 end
 
 local function drawCrystalThumb(vg, cx, cy, sz, it)
-    local sp = Species.SPECIES[(it and it.species) or "ruby"]
-    local tint = (sp and sp.tint) or { 0.85, 0.25, 0.35 }
-    local r8 = floor(min(255, tint[1] * 255))
-    local g8 = floor(min(255, tint[2] * 255))
-    local b8 = floor(min(255, tint[3] * 255))
-    local r = sz * 0.34
-    nvgBeginPath(vg)
-    nvgMoveTo(vg, cx, cy - r * 1.15)
-    nvgLineTo(vg, cx + r * 0.88, cy - r * 0.32)
-    nvgLineTo(vg, cx + r * 0.62, cy + r * 0.92)
-    nvgLineTo(vg, cx - r * 0.72, cy + r * 0.98)
-    nvgLineTo(vg, cx - r * 0.92, cy - r * 0.24)
-    nvgClosePath(vg)
-    nvgFillColor(vg, nvgRGBA(floor(r8 * 0.72), floor(g8 * 0.72), floor(b8 * 0.72), 235))
-    nvgFill(vg)
-    nvgStrokeColor(vg, nvgRGBA(min(255, r8 + 70), min(255, g8 + 70), min(255, b8 + 70), 220))
-    nvgStrokeWidth(vg, 1.4)
-    nvgStroke(vg)
+    Draw.ImageBox(vg, Pack.CrystalSprite(it and it.species), cx, cy, sz, sz, 0, 1.0, nil, 1.02)
 end
 
 local function drawRoughHero(vg, cx, cy, sz, rough, glowRgb, spritePath)

@@ -1,4 +1,4 @@
--- 剥离围岩（开石）：体素包壳包裹真实宝石晶体，小锤(快/风险)/尖针(稳)/强光灯(透视)
+-- 剥离围岩（开石）：体素包壳包裹真实宝石晶体，锤凿(3D小石锤)/精修(3D细钢錾)/透光(3)
 local UI = require("urhox-libs/UI")
 local Theme = require("Gui/Theme")
 local Draw = require("Gui/Draw")
@@ -6,7 +6,6 @@ local Kit = require("Gui/Kit")
 local Store = require("Core/Store")
 local Config = require("Config")
 local Audio = require("Core/Audio")
-local Task = require("Core/Task")
 local Gfx = require("Core/Gfx")
 local Fx = require("Core/Fx")
 local Field = require("Rock/Field")
@@ -14,12 +13,12 @@ local RockMat = require("Rock/RockMat")
 local Rough = require("Gem/Rough")
 local Gem = require("Gem/Gem")
 local GemMat = require("Gem/GemMat")
-local Cuts = require("Data/Cuts")
 local Poly = require("Gem/Poly")
 local Species = require("Data/Species")
 local Judge = require("Core/Judge")
 local Pack = require("Core/Pack")
 local Bench = require("Stages/Bench")
+local StripTool3D = require("Stages/StripTool3D")
 local App = require("App")
 
 local M = {}
@@ -31,17 +30,11 @@ local min, max, floor, sin, sqrt = math.min, math.max, math.floor, math.sin, mat
 ---@type table|nil
 local S = nil
 ---@type table|nil
-local page, takeBtn, nextBtn
+local page, takeBtn, nextBtn, topbar
 ---@type table<string, table>
 local toolBtns = {}
----@type table<integer, table>
-local powerBtns = {}
 
-local POWERS = {
-    { key = "light", label = "轻剥", radius = 0.21, shake = 0.04, riskMul = 0.22, debris = 4 },
-    { key = "med",   label = "中凿", radius = 0.33, shake = 0.10, riskMul = 1.00, debris = 8 },
-    { key = "heavy", label = "重击", radius = 0.48, shake = 0.18, riskMul = 1.95, debris = 14 },
-}
+local HAMMER_SPEC = { radius = 0.33, shake = 0.10, riskMul = 0.92, debris = 8 }
 
 local function countSolidVoxels(field)
     if not field or not field.d then return 999 end
@@ -83,20 +76,19 @@ local function calcExposure()
 end
 
 local function updateToolButtons()
+    if not S then return end
     for k, btn in pairs(toolBtns) do
         local active = (S.tool == k)
-        btn:SetStyle({ borderColor = active and C.gold or C.line2 })
+        if k == "light" then
+            btn:SetActive(active, "gold", S.lightUses <= 0)
+        elseif k == "burr" then
+            btn:SetActive(active, "jade", false)
+        else
+            btn:SetActive(active, "gold", false)
+        end
     end
-    toolBtns.light:SetText(string.format("透光(%d)", S.lightUses))
+    toolBtns.light:SetText(string.format("透光(%d)", floor(S.lightUses or 0)))
     toolBtns.light:SetDisabled(S.lightUses <= 0)
-    local hActive = (S.tool == "hammer")
-    for i, btn in ipairs(powerBtns) do
-        local pSel = hActive and ((S.power or 2) == i)
-        btn:SetStyle({
-            opacity = hActive and 1.0 or 0.55,
-            borderColor = pSel and C.gold or C.line2,
-        })
-    end
 end
 
 local function setLight(on)
@@ -132,21 +124,18 @@ local function protectFn(x, y, z)
     return Poly.InsideDepth(S.planes, V(x, y, z)) > -0.035
 end
 
----@param hr table
-local function hammerAt(hr)
-    local pwr = POWERS[S and S.power or 2] or POWERS[2]
-    ---@type any
-    local lp = hr.localPos - hr.localNormal * 0.10
-    local radius = pwr.radius
-    S.field:Carve(lp.x, lp.y, lp.z, radius, 1.0, (S.n % 97), protectFn)
+local function applyHammerImpact(lp, worldPos, worldNormal)
+    if not S or not S.field or S.taking then return end
+    local pwr = HAMMER_SPEC
+    S.field:Carve(lp.x, lp.y, lp.z, pwr.radius, 1.0, (S.n % 97), protectFn)
     S.n = S.n + 1
     S.field:RebuildDirty(16)
-    Audio.Play(S.power == 3 and "crack" or "chisel", S.power == 1 and 0.65 or 1.0)
+    Audio.Play("chisel", 0.96)
     S.shake = pwr.shake
-    S.debris:Burst(hr.worldPos + hr.worldNormal * 0.05, pwr.debris, { speed = 1.9, up = 1.7, dir = hr.worldNormal, scale = 0.7 })
-    S.dust:Emit(hr.worldPos, pwr.debris, { speed = 0.6, up = 0.2, life = 1.4, dir = hr.worldNormal })
+    S.debris:Burst(worldPos + worldNormal * 0.05, pwr.debris, { speed = 1.9, up = 1.7, dir = worldNormal, scale = 0.7 })
+    S.dust:Emit(worldPos, pwr.debris, { speed = 0.6, up = 0.2, life = 1.4, dir = worldNormal })
 
-    local depth = Poly.InsideDepth(S.planes, lp) + radius * 0.72
+    local depth = Poly.InsideDepth(S.planes, lp) + pwr.radius * 0.72
     if depth > 0.02 then
         local tough = Species.SPECIES[S.rough.species].tough
         local chipScale = Config.StripChipScale(Store.state)
@@ -155,10 +144,10 @@ local function hammerAt(hr)
         if not S.sess.crackInside and roll < risk * 0.5 then
             if Config.HasAbility(Store.state, "stripping") and not S.warnUsed and not S.crackWarn then
                 S.warnUsed = true
-                S.crackWarn = { timer = 0.5, pos = hr.worldPos }
+                S.crackWarn = { timer = 0.5, pos = worldPos }
                 S.gem:SetGlow(1.0, 0.28, 0.14)
                 Audio.Play("tink")
-                Kit.ShowToast("精雕预警！换尖针修剥或暂避(0.5s)", true)
+                Kit.ShowToast("精修预警！切精修细剥更稳", true)
                 calcExposure()
                 return
             end
@@ -203,11 +192,11 @@ local function hammerAt(hr)
                 S.info = Rough.CrystalInfo(S.planes)
                 S.sess.chipLoss = (S.sess.chipLoss or 0) + (1 - S.info.vol / max(1e-6, before))
                 Audio.Play("tink")
-                S.sparks:Emit(hr.worldPos, 12, { speed = 2.6, up = 0.4, life = 0.45, dir = hr.worldNormal })
+                S.sparks:Emit(worldPos, 12, { speed = 2.6, up = 0.4, life = 0.45, dir = worldNormal })
                 Kit.ShowToast("崩掉一角", true)
             else
                 Audio.Play("tink")
-                Kit.ShowToast("险些崩角，换尖针稳妥", true)
+                Kit.ShowToast("险些崩角，换精修稳妥", true)
             end
         end
     end
@@ -215,16 +204,33 @@ local function hammerAt(hr)
 end
 
 ---@param hr table
+local function hammerAt(hr)
+    local lp = hr.localPos - hr.localNormal * 0.10
+    local wp, wn = hr.worldPos, hr.worldNormal
+    if S and S.tool3d then
+        S.tool3d:SwingAt(wp, wn, function()
+            applyHammerImpact(lp, wp, wn)
+        end)
+    else
+        applyHammerImpact(lp, wp, wn)
+    end
+end
+
+---@param hr table
 local function burrAt(hr)
     ---@type any
     local lp = hr.localPos - hr.localNormal * 0.05
-    S.field:Carve(lp.x, lp.y, lp.z, 0.18, 0.48, (S.n % 97), protectFn)
+    S.field:Carve(lp.x, lp.y, lp.z, 0.21, 0.56, (S.n % 97), protectFn)
     S.n = S.n + 1
     S.dust:Emit(hr.worldPos, 3, { speed = 0.8, up = 0.2, life = 1.0, dir = hr.worldNormal })
+    if S and S.tool3d then
+        S.tool3d:EngageChisel(hr.worldPos, hr.worldNormal)
+    end
 end
 
 local function takeOut()
     if S.taking then return end
+    if S.tool3d then S.tool3d:FlushPendingImpact(); S.tool3d:Reset() end
     S.taking = true
     takeBtn:SetDisabled(true)
     Audio.Play("crumble")
@@ -257,8 +263,6 @@ local function takeOut()
     nextBtn:SetVisible(true)
 end
 
-local topbar
-
 function M.Build()
     topbar = Kit.Topbar {
         backText = "工坊",
@@ -280,63 +284,48 @@ function M.Build()
 
     toolBtns = {
         hammer = Kit.Btn {
-            text = "小锤",
-            variant = "secondary",
+            text = "锤凿",
+            variant = "gold",
             flexGrow = 1,
+            flexBasis = 0,
             height = 44,
             onClick = function()
                 if not S then return end
                 S.tool = "hammer"
+                Audio.Play("click", 0.65)
                 updateToolButtons()
-                S.hintMain = "点石头下凿 · 拖动转石头"
+                S.hintMain = "点石头锤凿 · 拖动转石头"
             end,
         },
         burr = Kit.Btn {
-            text = "尖针",
+            text = "精修",
             variant = "secondary",
             flexGrow = 1,
+            flexBasis = 0,
             height = 44,
             onClick = function()
                 if not S then return end
                 S.tool = "burr"
+                Audio.Play("click", 0.65)
                 updateToolButtons()
-                S.hintMain = "在石头上滑动精细打磨"
+                S.hintMain = "按住滑动精修 · 零崩裂风险"
             end,
         },
         light = Kit.Btn {
             text = "透光(3)",
-            variant = "gold",
+            variant = "secondary",
             flexGrow = 1,
+            flexBasis = 0,
             height = 44,
             onClick = function()
                 if not S or S.lightUses <= 0 then return end
                 S.tool = "light"
+                Audio.Play("click", 0.65)
                 updateToolButtons()
-                S.hintMain = "按住石头透视内部晶体"
+                S.hintMain = "按住石头透视内部晶核"
             end,
         },
     }
-
-    powerBtns = {}
-    for i, pw in ipairs(POWERS) do
-        powerBtns[i] = Kit.Btn {
-            text = pw.label,
-            variant = "secondary",
-            flexGrow = 1,
-            flexBasis = 0,
-            height = 36,
-            paddingHorizontal = 4,
-            fontSize = 12,
-            onClick = function()
-                if not S then return end
-                S.power = i
-                S.tool = "hammer"
-                Audio.Play("click", 0.65)
-                updateToolButtons()
-                S.hintMain = i == 1 and "轻剥护核 · 紧贴晶面安全开皮" or (i == 3 and "重击碎岩 · 远壳速剥忌近核" or "中凿开皮 · 兼顾效率与安全")
-            end,
-        }
-    end
 
     takeBtn = Kit.Btn {
         text = "取出晶体",
@@ -380,7 +369,7 @@ function M.Build()
                 Draw.TextFit(vg, w * 0.5, 134, string.format("%s · 硬度%.1f · %s", sp.name, sp.hardness or 7, tgTxt), 164, 10.5, tgCol, "c", "m", "serif", "bold")
             end
 
-            Draw.Hint(vg, w * 0.5, h - 202, S.hintMain, S.hintSub, false, 1.0)
+            Draw.Hint(vg, w * 0.5, h - 168, S.hintMain, S.hintSub, false, 1.0)
             if S.crackWarn and S.crackWarn.pos and S.crackWarn.timer > 0 then
                 local sx, sy = Kit.WorldToCanvas(S.crackWarn.pos, w, h)
                 if sx and sy then
@@ -439,6 +428,7 @@ function M.Build()
                 S.turn:End()
             elseif S.mode == "burr" then
                 Audio.Loop("grind", 0)
+                if S.tool3d then S.tool3d:ReleaseChisel() end
                 S.field:RebuildDirty(64)
                 calcExposure()
             elseif S.mode == "light" then
@@ -456,7 +446,7 @@ function M.Build()
     local zoomBtns = UI.Panel {
         position = "absolute",
         right = 14,
-        bottom = 228,
+        top = 152,
         gap = 6,
         pointerEvents = "box-none",
         children = {
@@ -513,16 +503,6 @@ function M.Build()
                 position = "absolute",
                 left = 18,
                 right = 18,
-                bottom = 128,
-                flexDirection = "row",
-                gap = 8,
-                pointerEvents = "box-none",
-                children = { powerBtns[1], powerBtns[2], powerBtns[3] },
-            },
-            UI.Panel {
-                position = "absolute",
-                left = 18,
-                right = 18,
                 bottom = 78,
                 flexDirection = "row",
                 gap = 8,
@@ -556,9 +536,7 @@ function M.Enter(data)
     local planes = Rough.BuildCrystalPlanes(rough)
     local info = Rough.CrystalInfo(planes)
     local rockMat = RockMat.Create({ scale = 6.5, bump = 0.28, rough = 0.86, sparkle = 0.45 })
-    local spDef = Species.SPECIES[rough.species] or Species.SPECIES.sapphire
-    local defPower = 2
-    local initSub = string.format("%s · 可先透光察看 · 慎用重击", Pack.DisplayLabel(rough))
+    local initSub = string.format("%s · 可先透光查看 · 近核切精修", Pack.DisplayLabel(rough))
 
     S = {
         root = root,
@@ -570,7 +548,6 @@ function M.Enter(data)
         rockMat = rockMat,
         n = 1,
         tool = "hammer",
-        power = defPower,
         lightUses = 3,
         lightOn = false,
         exp = 0,
@@ -582,7 +559,7 @@ function M.Enter(data)
         taking = false,
         warnUsed = false,
         crackWarn = nil,
-        hintMain = "点石头下凿 · 拖动转石头",
+        hintMain = "点石头锤凿 · 拖动转石头",
         hintSub = initSub,
     }
 
@@ -659,6 +636,7 @@ function M.Enter(data)
     S.debris = Fx.Debris.new(root, { max = 48, size = 0.048, floorY = -1.53 })
     S.dust = Fx.Puffs.new(root, { max = 96, size = 0.42, color = { 0.68, 0.60, 0.52 }, opacity = 0.32, drag = 1.6 })
     S.sparks = Fx.Puffs.new(root, { max = 40, size = 0.12, color = { 1.0, 0.80, 0.55 }, additive = true, opacity = 0.95, drag = 2.4, gravity = 3.0 })
+    S.tool3d = StripTool3D.Create(root)
 
     takeBtn:SetDisabled(true)
     takeBtn:SetVisible(true)
@@ -699,6 +677,7 @@ function M.Update(dt)
         end
     end
     S.gem:Update()
+    if S.tool3d then S.tool3d:Update(dt) end
     S.debris:Update(dt)
     S.dust:Update(dt)
     S.sparks:Update(dt)
@@ -707,6 +686,7 @@ end
 function M.Exit()
     Audio.Loop("grind", 0)
     if S then
+        if S.tool3d then S.tool3d:Destroy(); S.tool3d = nil end
         if S.gem then S.gem:Destroy() end
         if S.field then S.field:Destroy() end
         if S.debris then S.debris:Destroy() end
@@ -722,7 +702,7 @@ function M.GetState()
 end
 
 function M._GetQa()
-    return { S = S, topbar = topbar }
+    return { S = S, topbar = topbar, toolBtns = toolBtns, takeBtn = takeBtn, nextBtn = nextBtn }
 end
 
 return M

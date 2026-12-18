@@ -377,8 +377,8 @@ local function finishBracelet()
         return
     end
     local cordId = S.cordId or "elastic"
-    if cordId ~= "elastic" and Store.CordCount(cordId) <= 0 then
-        Kit.ShowToast("所选编绳不足，请换绳或购买", true)
+    if Store.CordCount(cordId) <= 0 then
+        Kit.ShowToast("编绳不足，请购买或前往坊市配石辅料购绳", true)
         if cordOverlay then cordOverlay:SetVisible(true); S.cordOpen = true end
         return
     end
@@ -404,9 +404,7 @@ local function finishBracelet()
     for pId, _ in pairs(charmUsed) do
         Store.RemovePiece(pId)
     end
-    if cordId ~= "elastic" then
-        Store.TakeCord(cordId, 1)
-    end
+    Store.TakeCord(cordId, 1)
 
     local savedItems = {}
     for _, it in ipairs(seq) do
@@ -836,8 +834,8 @@ function M.Build()
                 Draw.ImageBox(vg, def.icon, rx + 26, ry + rh * 0.5, 34, 34, 0, 1.0, (cid == "red_silk") and nil or tc)
                 Draw.Text(vg, rx + 52, ry + rh * 0.34, def.name, 13, isSel and C.gold or C.paper, "l", "m", "serif", "bold")
                 Draw.Text(vg, rx + 52, ry + rh * 0.68, string.format("%s · +%d估价", def.style or "", def.bonus or 0), 10.5, C.text2, "l", "m", "sans", "normal")
-                local rTxt = def.free and "免费常用" or (own > 0 and string.format("持有 %d条", own) or string.format("急购%d元", def.price))
-                local rCol = def.free and C.jade or (own > 0 and C.gold or C.warn)
+                local rTxt = (own > 0) and string.format("持有 %d条", own) or string.format("急购%d元", def.price)
+                local rCol = (own > 0) and C.jade or C.warn
                 Draw.Text(vg, rx + rw - 12, ry + rh * 0.5, rTxt, 11.5, rCol, "r", "m", "sans", "bold")
             end
         end,
@@ -847,7 +845,7 @@ function M.Build()
                 if x >= rc.x and x <= rc.x + rc.w and y >= rc.y and y <= rc.y + rc.h then
                     local cid = rc.cordId
                     local def = BeadData.CordDef(cid)
-                    if not def.free and Store.CordCount(cid) <= 0 then
+                    if Store.CordCount(cid) <= 0 then
                         if not Economy.SpendMoney(def.price, "购入" .. def.name) then
                             Kit.ShowToast("资金不足", true)
                             return
@@ -983,6 +981,17 @@ function M.Enter(data)
         end
     end
 
+    local initCord = data.cordId
+    if not initCord then
+        for _, cid in ipairs(BeadData.CORD_ORDER) do
+            if Store.CordCount(cid) > 0 then
+                initCord = cid
+                break
+            end
+        end
+        initCord = initCord or "elastic"
+    end
+
     S = {
         root = root,
         holder = holder,
@@ -990,7 +999,7 @@ function M.Enter(data)
         seq = seq,
         selIdx = #seq > 0 and #seq or 0,
         stripPage = 1,
-        cordId = data.cordId or ((Store.CordCount("red_silk") > 0 and #seq <= 3) and "red_silk" or "elastic"),
+        cordId = initCord,
         pickTab = "jade",
         pickPage = 1,
         pickOpen = false,
