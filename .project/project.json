@@ -7,7 +7,7 @@
   "entry": "main.lua",
   "version": "1.0.0",
   "taptap_publish": {
-    "title": "从矿工到珠宝大师",
+    "title": "深渊珠宝匠",
     "description": "",
     "category": "casual",
     "screen_orientation": "portrait",
@@ -22,5 +22,27 @@
     "icon": "",
     "screenshots": [],
     "promotional_image": ""
+  },
+  "dc_publish_sync": {
+    "synced": true,
+    "dcVersion": "V-20261213",
+    "dcStatus": "INIT",
+    "baseFields": {
+      "title": "深渊珠宝匠",
+      "description": null,
+      "category": "casual",
+      "trial_note": null,
+      "icon_url": "https://img.tapimg.com/market/images/ef4719159691d7db73760cadfc67eac4.png",
+      "banner_url": null,
+      "square_promo_url": null,
+      "cover_horizontal_url": null,
+      "cover_vertical_url": null,
+      "screenshot_urls": null
+    },
+    "pending": {},
+    "baseGameplayDemoVideoId": 0
+  },
+  "metadata": {
+    "updated_at": "2026-12-18T13:01:01.813Z"
   }
 }
