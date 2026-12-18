@@ -1,4 +1,4 @@
--- 《宝匠：从矿工到珠宝大师》UrhoX 入口
+-- 《深渊珠宝匠》UrhoX 入口
 local UI = require("urhox-libs/UI")
 local Theme = require("Gui/Theme")
 local Canvas = require("Gui/Canvas")
@@ -132,7 +132,7 @@ local function parseBootStage()
 end
 
 function Start()
-    graphics.windowTitle = "宝匠：从矿工到珠宝大师"
+    graphics.windowTitle = "深渊珠宝匠"
     UI.Init({
         theme = "default-dark",
         fonts = Theme.FONTS,
@@ -229,7 +229,7 @@ function Start()
     end
     _G.GameRuntime = { App = App, Audio = Audio, Gfx = Gfx, Modals = Modals, Task = Task, Kit = Kit, MinePreload = MinePreload, UI = UI, Store = Store, Backpack = Backpack, Warehouse = Warehouse, RoughAppraiseModal = RoughAppraiseModal, OwnedPicker = OwnedPicker, MountHelper = MountHelper, PieceDetailModal = PieceDetailModal, Tutorial = Tutorial, Achievements = Achievements, AchievementModal = AchievementModal, CelebrateOverlay = CelebrateOverlay, MineSummaryModal = MineSummaryModal, Require = require }
     App.Goto(bootStage, bootData, true)
-    print("=== 《宝匠：从矿工到珠宝大师》启动 -> " .. bootStage .. " ===")
+    print("=== 《深渊珠宝匠》启动 -> " .. bootStage .. " ===")
 end
 
 function Stop()

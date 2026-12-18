@@ -1925,18 +1925,18 @@ end
 
 function M.ShopName()
     local n = M.state and M.state.shopName
-    if type(n) ~= "string" then return "宝匠珠宝" end
+    if type(n) ~= "string" then return "深渊珠宝匠" end
     local trimmed = n:gsub("^%s+", ""):gsub("%s+$", "")
-    if trimmed == "" or trimmed == "宝匠" then
-        return "宝匠珠宝"
+    if trimmed == "" or trimmed == "宝匠" or trimmed == "宝匠珠宝" then
+        return "深渊珠宝匠"
     end
     return trimmed
 end
 
 function M.SetShopName(raw)
-    if not M.state then return "宝匠珠宝" end
+    if not M.state then return "深渊珠宝匠" end
     local trimmed = utf8Trunc(tostring(raw or ""), 6)
-    M.state.shopName = (trimmed ~= "") and trimmed or "宝匠珠宝"
+    M.state.shopName = (trimmed ~= "") and trimmed or "深渊珠宝匠"
     M.MarkDirty()
     M.Flush()
     return M.ShopName()

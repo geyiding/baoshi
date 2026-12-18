@@ -44,7 +44,7 @@ local function openRenameModal(isFirstTime)
         nameSubLbl:SetText(nameFirstMode and "一盏灯、一把镊，输入心仪店名（最多6字）" or "随时可改 · 最多 6 个字")
     end
     if nameCancelBtn then
-        nameCancelBtn:SetText(nameFirstMode and "暂用宝匠" or "取消")
+        nameCancelBtn:SetText(nameFirstMode and "暂用默认" or "取消")
     end
     if nameConfirmBtn then
         nameConfirmBtn:SetText(nameFirstMode and "挂匾开张" or "确认修改")
@@ -144,7 +144,7 @@ function M.Build()
         text = "取消", variant = "secondary", flexGrow = 1, flexBasis = 0, height = 42, fontSize = 13,
         onClick = function()
             if nameFirstMode then
-                Store.SetShopName("宝匠珠宝")
+                Store.SetShopName("深渊珠宝匠")
                 Kit.RefreshChrome()
             end
             nameMask:SetVisible(false)
