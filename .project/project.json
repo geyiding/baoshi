@@ -5,7 +5,7 @@
     "id": "675344608"
   },
   "entry": "main.lua",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "taptap_publish": {
     "title": "深渊珠宝匠",
     "category": "casual",
@@ -14,13 +14,29 @@
     "app_platforms": "1,2",
     "app_id": 1159472,
     "developer_id": 381865,
-    "miniapp_id": "tapmcyetdjtrlkrwjx"
+    "miniapp_id": "tapmcyetdjtrlkrwjx",
+    "description": "下矿掘原石、打灯擦窗切翡翠，雕琢镶嵌DIY手串经营珠宝馆。",
+    "trial_note": "还原真打灯擦窗与切料博弈，愿你切涨出货，欢迎多提宝贵建议！"
   },
   "assets": {
-    "icon": "",
-    "screenshots": [],
-    "promotional_image": "",
-    "icon_url": "https://img.tapimg.com/market/images/ef4719159691d7db73760cadfc67eac4.png"
+    "icon": "./_uploads/e6eb6531c056ccd49397e2d805aa7346c4fa9303465e964fc05a44196494c968.png",
+    "screenshots": [
+      "./_uploads/1d3a98698fdddeb45f2005008da1e78e7f8cf831d329c886edfe3a1b4f5dfbfb.png",
+      "./_uploads/b76a8ac097883188ec402946a29542bf4d96349a9cd5cca635192019406c52cf.png",
+      "./_uploads/7146f6a1cc38ac56dfd7637f29b3cd072e3b9982792bfb27bbabac4e46fcee6e.png"
+    ],
+    "promotional_image": "./_uploads/df4ec6e079b1b42e870dcccb2a6badd4962384baa1f1f93973d105dcf18c75a8.png",
+    "icon_url": "https://img-tc.tapimg.com/market/images/FnQcwvSELJe8cEv7EuLRLFLM9rJi.png",
+    "screenshot_urls": [
+      "https://img-tc.tapimg.com/market/images/FjQ-t7WWXJzG7d09n4jg_60pq80l.png",
+      "https://img-tc.tapimg.com/market/images/Fh6j7zH6soLgrCJWkmUjyH0A9RS0.png",
+      "https://img-tc.tapimg.com/market/images/FhPztQVk6XcfhFPiEOlmZlgF_dwX.png"
+    ],
+    "promotional_image_url": "https://img-tc.tapimg.com/market/images/FpXtE8fS_4wahOLDPB1Xln-YcA3L.png",
+    "cover_horizontal": "./_uploads/0ae4b6ba62c12bfeae7283f9f117a55614b9670a800bea06d56c409a96ffaa95.png",
+    "cover_horizontal_url": "https://img-tc.tapimg.com/market/images/FpF-Hc8WomIAViVuSCc-lXqVAsil.png",
+    "cover_vertical": "./_uploads/09941d3a74d10c33452b677d49096556a9e52e3d3a8b3cc858b6a8f6ec0c2975.png",
+    "cover_vertical_url": "https://img-tc.tapimg.com/market/images/Fulc-rg2Otis6RZQ1wdNreUSsVXo.png"
   },
   "dc_publish_sync": {
     "synced": true,
@@ -28,21 +44,25 @@
     "dcStatus": "INIT",
     "baseFields": {
       "title": "深渊珠宝匠",
-      "description": null,
+      "description": "下矿掘原石、打灯擦窗切翡翠，雕琢镶嵌DIY手串经营珠宝馆。",
       "category": "casual",
-      "trial_note": null,
-      "icon_url": "https://img.tapimg.com/market/images/ef4719159691d7db73760cadfc67eac4.png",
-      "banner_url": null,
+      "trial_note": "还原真打灯擦窗与切料博弈，愿你切涨出货，欢迎多提宝贵建议！",
+      "icon_url": "https://img-tc.tapimg.com/market/images/FnQcwvSELJe8cEv7EuLRLFLM9rJi.png",
+      "banner_url": "https://img-tc.tapimg.com/market/images/FpXtE8fS_4wahOLDPB1Xln-YcA3L.png",
       "square_promo_url": null,
-      "cover_horizontal_url": null,
-      "cover_vertical_url": null,
-      "screenshot_urls": null
+      "cover_horizontal_url": "https://img-tc.tapimg.com/market/images/FpF-Hc8WomIAViVuSCc-lXqVAsil.png",
+      "cover_vertical_url": "https://img-tc.tapimg.com/market/images/Fulc-rg2Otis6RZQ1wdNreUSsVXo.png",
+      "screenshot_urls": [
+        "https://img-tc.tapimg.com/market/images/FjQ-t7WWXJzG7d09n4jg_60pq80l.png",
+        "https://img-tc.tapimg.com/market/images/Fh6j7zH6soLgrCJWkmUjyH0A9RS0.png",
+        "https://img-tc.tapimg.com/market/images/FhPztQVk6XcfhFPiEOlmZlgF_dwX.png"
+      ]
     },
     "pending": {},
     "baseGameplayDemoVideoId": 0
   },
   "metadata": {
-    "updated_at": "2026-12-18T13:15:06.361Z"
+    "updated_at": "2026-12-18T13:27:33.368Z"
   },
   "test_qrcode": {
     "url": "https://img-tc.tapimg.com/market/images/FnGYVjy48Wm4tlhGvNmOhdthzGLT.png",
