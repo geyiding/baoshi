@@ -204,6 +204,8 @@ end
 ---@type table[]
 local moneyLabels = {}
 ---@type table[]
+local shopNameLabels = {}
+---@type table[]
 local redDots = {}
 ---@type table[]
 local gearDots = {}
@@ -216,6 +218,10 @@ function M.RefreshChrome()
     local mStr = M.FmtMoney(Store.state.money or 0, true)
     for _, lbl in ipairs(moneyLabels) do
         lbl:SetText(mStr)
+    end
+    local sStr = Store.ShopName()
+    for _, lbl in ipairs(shopNameLabels) do
+        lbl:SetText(sStr)
     end
     local unread = UpdateNotes.HasUnread(Store.prefs)
     local achUnseen = (M.HasUnseenAchievements and M.HasUnseenAchievements()) == true
@@ -241,6 +247,7 @@ end
 function M.Topbar(opts)
     opts = opts or {}
     local leftBtn = nil
+    local titleLbl = nil
     if opts.backText then
         leftBtn = M.Btn {
             text = opts.backText,
@@ -250,16 +257,79 @@ function M.Topbar(opts)
             fontSize = 13,
             onClick = opts.onBack,
         }
-    else
-        leftBtn = UI.Label {
+    elseif opts.onTitleClick then
+        local initName = opts.titleText or Store.ShopName()
+        titleLbl = UI.Label {
             id = opts.titleId,
-            text = opts.titleText or (Store.ShopName() .. "珠宝"),
-            fontSize = 16,
-            fontFamily = Theme.Family(opts.titleText or "", "serif"),
+            text = initName,
+            fontSize = 13.5,
+            fontFamily = Theme.Family(initName, "serif"),
+            fontWeight = "bold",
+            fontColor = C.gold,
+            whiteSpace = "nowrap",
+            pointerEvents = "none",
+        }
+        shopNameLabels[#shopNameLabels + 1] = titleLbl
+        local editIcon = M.Canvas {
+            position = "relative",
+            width = 13,
+            height = 13,
+            flexShrink = 0,
+            pointerEvents = "none",
+            onDraw = function(vg, _, _, cw, ch)
+                nvgSave(vg)
+                nvgTranslate(vg, cw * 0.5, ch * 0.5)
+                nvgRotate(vg, -0.785398)
+                -- 精致金色笔身与笔尖（纯矢量防字体缺字）
+                nvgBeginPath(vg)
+                nvgRect(vg, -4.2, -1.6, 6.8, 3.2)
+                nvgFillColor(vg, Theme.Nvg(C.gold, 230))
+                nvgFill(vg)
+                nvgBeginPath(vg)
+                nvgMoveTo(vg, 2.8, -1.6)
+                nvgLineTo(vg, 5.4, 0)
+                nvgLineTo(vg, 2.8, 1.6)
+                nvgClosePath(vg)
+                nvgFillColor(vg, Theme.Nvg(C.paper, 240))
+                nvgFill(vg)
+                nvgRestore(vg)
+                -- 底线
+                nvgBeginPath(vg)
+                nvgMoveTo(vg, 2.0, ch - 1.5)
+                nvgLineTo(vg, cw - 1.5, ch - 1.5)
+                nvgStrokeColor(vg, Theme.Nvg(C.gold, 175))
+                nvgStrokeWidth(vg, 1.1)
+                nvgStroke(vg)
+            end,
+        }
+        leftBtn = M.SkinPanel {
+            skin = "ink",
+            height = 36,
+            paddingLeft = 10,
+            paddingRight = 8,
+            flexDirection = "row",
+            alignItems = "center",
+            gap = 5,
+            pointerEvents = "auto",
+            onClick = function()
+                Audio.Play("click", 0.65)
+                opts.onTitleClick()
+            end,
+            children = { titleLbl, editIcon },
+        }
+    else
+        local initName = opts.titleText or Store.ShopName()
+        titleLbl = UI.Label {
+            id = opts.titleId,
+            text = initName,
+            fontSize = 15,
+            fontFamily = Theme.Family(initName, "serif"),
             fontWeight = "bold",
             fontColor = C.gold,
             whiteSpace = "nowrap",
         }
+        shopNameLabels[#shopNameLabels + 1] = titleLbl
+        leftBtn = titleLbl
     end
 
     local moneyLbl = UI.Label {
@@ -351,6 +421,7 @@ function M.Topbar(opts)
         },
     }
     bar.backBtn = leftBtn
+    bar.titleLbl = titleLbl
     return bar
 end
 

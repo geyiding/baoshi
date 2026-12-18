@@ -224,9 +224,19 @@ local function refreshToolButtons()
     else
         if storeBtn then storeBtn:SetVisible(false) end
         if altBtn then altBtn:SetVisible(false) end
+        local canSellWindowed = (not S.publicMode) and (not S.soldOut) and (
+            (#(S.carvedWindows or {}) > 0) or (S.rough and S.rough.playerWindowed == true)
+        )
         nextBtn:SetVisible(true)
-        nextBtn:SetText("去取料")
-        nextBtn:SetDisabled(true)
+        if canSellWindowed then
+            nextBtn:SetText("留窗去卖")
+            nextBtn:SetVisualState("gold", { 24, 28, 24, 255 }, 1.0)
+            nextBtn:SetDisabled(blocked or S.cutting)
+        else
+            nextBtn:SetText("去取料")
+            nextBtn:SetVisualState("primary", C.paper, 1.0)
+            nextBtn:SetDisabled(true)
+        end
     end
     if undoBtn then
         undoBtn:SetVisible(false)
@@ -374,8 +384,12 @@ end
 
 local function sampleWindowCarve(lp)
     if not S or S.sliced or not lp then return end
+    local prevWinN = #(S.carvedWindows or {})
     local gr, cot, dirt, moss = JadeField.JadeAt(lp.x, lp.y, lp.z, S.rough.J)
     CutHelper.AddCarvedWindow(S.carvedWindows, lp, getBrush().radius, gr)
+    if prevWinN == 0 and #(S.carvedWindows or {}) > 0 then
+        refreshToolButtons()
+    end
     local nearCrack, cr, ci = JadeData.AnyCrackNear(S.rough, lp.x, lp.y, lp.z, 0.22)
     if nearCrack and ci then
         JadeData.RecordFoundCrack(S.rough, lp, ci, cr and cr.kind == "major", S.field)
@@ -1001,7 +1015,11 @@ function M.Build()
             else
                 if S and not S.sliced and not S.soldOut then
                     if returnUncutRoughToWarehouse() then
-                        Kit.ShowToast("原石已退回原石仓库")
+                        if S.rough and S.rough.playerWindowed == true then
+                            Kit.ShowToast("已留存擦窗并退回仓库，可去坊市「收购」钓鱼售出")
+                        else
+                            Kit.ShowToast("原石已退回原石仓库")
+                        end
                     end
                 elseif S and S.sliced and not S.soldOut and not S.slabSaved and (S.bestVal or 0) > 0 then
                     if S.rough and S.rough.partner then
@@ -1310,7 +1328,18 @@ function M.Build()
         disabledTextColor = { 196, 186, 170, 224 },
         disabled = true,
         onClick = function()
-            if not S or not S.sliced or S.soldOut or isInputBlocked() then return end
+            if not S or S.soldOut or isInputBlocked() then return end
+            if not S.sliced then
+                local canSellWindowed = (not S.publicMode) and (
+                    (#(S.carvedWindows or {}) > 0) or (S.rough and S.rough.playerWindowed == true)
+                )
+                if not canSellWindowed then return end
+                if returnUncutRoughToWarehouse() then
+                    Kit.ShowToast("已留存擦窗印记，前往坊市收购售出")
+                end
+                App.Goto("market_hub", { view = "buyback_shop", buybackTab = "rough" })
+                return
+            end
             if S.rough.partner then
                 local buyout = S.buyoutCost or floor((S.bestVal or 1000) * 0.36)
                 if not Economy.SpendMoney(buyout, "买断合股毛料") then

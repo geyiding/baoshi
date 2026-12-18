@@ -11,6 +11,7 @@ local Config = require("Config")
 local Store = require("Core/Store")
 local MineData = require("Data/MineData")
 local MetalData = require("Data/MetalData")
+local FossilData = require("Data/FossilData")
 local MineFx = require("Stages/MineFx")
 local MinePickaxe = require("Stages/MinePickaxe")
 
@@ -674,6 +675,15 @@ local function spawnTunnelBand(job, bandIdx, buildVisuals)
             if built and built.node and extra and extra.inPocket then
                 built.node.scale = Vector3(0.75, 0.75, 0.75)
             end
+        elseif kind == "fossil" and extra and extra.fossilItem then
+            built = MineFx.BuildExtraFindMesh(floorRoot, pos, {
+                cat = "curio",
+                glow = extra.fossilItem.glow or { 0.92, 0.74, 0.34 },
+            }, seedVal)
+            if built and built.node then
+                local sc = extra.inPocket and 0.80 or 0.95
+                built.node.scale = Vector3(sc, sc, sc)
+            end
         end
         if not built then return nil end
         if built.node then built.node:SetDeepEnabled(false) end
@@ -695,6 +705,7 @@ local function spawnTunnelBand(job, bandIdx, buildVisuals)
             oreQty = extra and extra.oreQty or 1,
             oreItem = extra and extra.oreItem or nil,
             findDef = extra and extra.findDef or nil,
+            fossilItem = extra and extra.fossilItem or nil,
             inPocket = extra and extra.inPocket or false,
             pocketId = extra and extra.pocketId or nil,
             exp = 0,
@@ -738,23 +749,29 @@ local function spawnTunnelBand(job, bandIdx, buildVisuals)
         local pkMinT = (pkDepth >= 25) and 2 or ((pkDepth >= 8) and 1 or 0)
         local nd1 = addNoduleObj(pk1.pos + offList[1], ((seed * 41 + 911 + 17) % 99991) + 1, 2, pkMinT, k1, false, pk1.id)
         local prof = MineData.DepthProfile(pkDepth)
-        local curioOdd = (pkDepth >= 20.0) and clampVal(0.06 + 0.28 * (prof and prof.p or 0), 0.06, 0.36) or 0.0
         local sp2 = nil
-        if rng() < curioOdd then
-            local owned = (Store.state and Store.state.curios) or {}
-            local availCurios = {}
-            for _, ef in ipairs(MineData.EXTRA_FINDS or {}) do
-                if ef.cat == "curio" and not ((tonumber(owned[ef.id]) or 0) > 0) then
-                    availCurios[#availCurios + 1] = ef
-                end
-            end
-            if #availCurios > 0 then
-                local pickDef = availCurios[floor(rng() * #availCurios) + 1] or availCurios[1]
+        local owned = (Store.state and Store.state.curios) or {}
+        if pkDepth >= 20.0 and not ((tonumber(owned.water_crystal) or 0) > 0) and rng() < clampVal(0.08 + 0.16 * (prof and prof.p or 0), 0.08, 0.24) then
+            local wcDef = MineData.ExtraFindById("water_crystal")
+            if wcDef then
                 sp2 = addSpecial("artifact", 0.24, pk1.pos + offList[2], {
-                    findDef = pickDef,
+                    findDef = wcDef,
                     inPocket = true,
                     pocketId = pk1.id,
                 })
+            end
+        end
+        if not sp2 and pkDepth >= 35.0 then
+            local fosOdd = clampVal(0.10 + 0.26 * (prof and prof.p or 0), 0.10, 0.36)
+            if rng() < fosOdd then
+                local fosItem = FossilData.MakeFossilItem(seed * 47 + 613 + bandIdx * 29, pkDepth)
+                if fosItem then
+                    sp2 = addSpecial("fossil", 0.25, pk1.pos + offList[2], {
+                        fossilItem = fosItem,
+                        inPocket = true,
+                        pocketId = pk1.id,
+                    })
+                end
             end
         end
         if not sp2 then
@@ -849,6 +866,23 @@ local function spawnTunnelBand(job, bandIdx, buildVisuals)
             local oreTier = (oreDepthM >= 90) and 3 or ((oreDepthM >= 25) and 2 or 1)
             local oItem = MetalData.MakeOreChunk(seed * 29 + oi * 389, ospec.ot, oreTier, { shapeId = "s1x1", weightG = weightG })
             addSpecial(ospec.ot, rad, pos, { oreItem = oItem })
+        end
+    end
+
+    -- 中深层古化石脉（>=45m 随深度概率递增，高价值可交易奇珍）
+    if bandDepthM >= 45.0 then
+        local profBand = MineData.DepthProfile(bandDepthM)
+        local wallFosOdd = clampVal(0.16 + 0.20 * (profBand and profBand.p or 0), 0.16, 0.36)
+        if rng() < wallFosOdd then
+            local fPos = tryPlaceOnVein(veins[3] or veins[2], 0.45, 0.85, 0.26, 0.20, 0.18, 0.18, 1.35, 2.70, false)
+                or tryPlace(-1.10, 1.10, -1.75, 1.65, 0.26, 1.30, 2.65, 0.16, true)
+            if fPos then
+                local fDepthM = max(45.0, (fPos.z - M.SurfZ(fPos.x, fPos.y)) * DEPTH_M_PER_Z)
+                local fosItem = FossilData.MakeFossilItem(seed * 61 + bandIdx * 97 + 409, fDepthM)
+                if fosItem then
+                    addSpecial("fossil", 0.26, fPos, { fossilItem = fosItem })
+                end
+            end
         end
     end
 end

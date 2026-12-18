@@ -21,10 +21,10 @@ local prevBtn, nextBtn, dropBtn, openBtn, pubBtn, tabRow
 local tabBtns = {}
 
 local TABS = {
-    { key = "all",  label = "全部" },
-    { key = "jade", label = "玉石" },
-    { key = "gem",  label = "彩宝" },
-    { key = "ore",  label = "原矿" },
+    { key = "all",    label = "全部" },
+    { key = "jade",   label = "玉石" },
+    { key = "gem",    label = "彩宝" },
+    { key = "fossil", label = "化石" },
 }
 
 local state = {
@@ -57,8 +57,8 @@ local function matchEntry(it)
         return cat == "jade"
     elseif tb == "gem" then
         return (cat == "gem" or cat == "crystal")
-    elseif tb == "ore" then
-        return (cat == "ore" or cat == "curio")
+    elseif tb == "fossil" or tb == "ore" then
+        return (cat == "fossil" or cat == "ore" or cat == "curio")
     end
     return true
 end
@@ -146,23 +146,24 @@ local function refreshUI()
         else
             clueLbl:SetText(Pack.ClueLine(sel))
             local hasWin = (sel.form == "window" or sel.form == "bright" or (type(sel.preWindows) == "table" and #sel.preWindows > 0))
-            clueLbl:SetStyle({ fontColor = (hasWin and C.jade) or ((sel.kind == "ore") and C.gold or C.text2) })
+            clueLbl:SetStyle({ fontColor = (hasWin and C.jade) or ((sel.kind == "ore" or sel.kind == "fossil") and C.gold or C.text2) })
         end
     end
 
     local isSellOnly = (state.sellMode == true)
     local isCurio = (sel ~= nil and sel.kind == "curio")
+    local isFossil = (sel ~= nil and sel.kind == "fossil")
     local showPub = (not isSellOnly) and sel ~= nil and sel.kind == "jade" and not sel.preStripped and state.onPublicCut ~= nil
     if dropBtn then
-        dropBtn:SetVisible(not isSellOnly)
+        dropBtn:SetVisible(not isSellOnly and not isFossil)
         dropBtn:SetText("玉市卖")
         dropBtn:SetDisabled(sel == nil or isCurio)
     end
     openBtn:SetDisabled(sel == nil or (not isSellOnly and isCurio))
     if pubBtn then pubBtn:SetVisible(showPub) end
-    if isSellOnly then
+    if isSellOnly or isFossil then
         openBtn:SetStyle({ flexGrow = 1.4 })
-        openBtn:SetText("相石卖料")
+        openBtn:SetText("相石交易")
     elseif showPub then
         dropBtn:SetStyle({ flexGrow = 0.78 })
         openBtn:SetStyle({ flexGrow = 0.80 })
@@ -268,12 +269,17 @@ local function openAppraiseModal()
 end
 
 local function goMarketSell()
+    local entries = visibleEntries()
+    local sel = entries[state.selIdx] and entries[state.selIdx].item
+    local btab = (sel and sel.kind == "fossil") and "fossil" or "rough"
     closeModal()
-    require("App").Goto("market_hub", { view = "buyback_shop", buybackTab = "rough" })
+    require("App").Goto("market_hub", { view = "buyback_shop", buybackTab = btab })
 end
 
 local function openSelected()
-    if state.sellMode then
+    local entries = visibleEntries()
+    local sel = entries[state.selIdx] and entries[state.selIdx].item
+    if state.sellMode or (sel and sel.kind == "fossil") then
         openAppraiseModal()
         return
     end

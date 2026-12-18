@@ -1,13 +1,12 @@
--- 全馆图文图鉴（纯 2D 零 3D 开销）：2 页 × 12 格展示 21 种矿石及全部可制饰品
+-- 矿物与化石全馆图鉴（纯矿物/化石标本 · 零成品 · 翡翠玉润镶金 3×3 分页纯图网格）
 local UI = require("urhox-libs/UI")
 local Theme = require("Gui/Theme")
 local Draw = require("Gui/Draw")
 local Kit = require("Gui/Kit")
-local PieceIcon2D = require("Gui/PieceIcon2D")
+local Config = require("Config")
 local Economy = require("Core/Economy")
 local Audio = require("Core/Audio")
 local Gfx = require("Core/Gfx")
-local Judge = require("Core/Judge")
 local App = require("App")
 
 local M = {}
@@ -15,17 +14,132 @@ local C = Theme.C
 
 local floor, ceil, min, max = math.floor, math.ceil, math.min, math.max
 
-local PER_PAGE = 12
+local PER_PAGE = 9
+
+local TABS = {
+    { key = "all",    label = "全部" },
+    { key = "gem",    label = "彩宝" },
+    { key = "jade",   label = "名玉" },
+    { key = "ore",    label = "金银" },
+    { key = "fossil", label = "化石" },
+}
+
+local RARITY_TAG = {
+    [1] = "常见",
+    [2] = "少见",
+    [3] = "稀有",
+    [4] = "珍稀",
+    [5] = "绝世",
+}
 
 ---@type table|nil
 local S = nil
 ---@type table|nil
-local page
+local page, titleLbl, countLbl
+local prevBtn, nextBtn, pageLbl
+local detTitleLbl, detSpecLbl, detStatusLbl
+local tabBtns = {}
 
-local function selectStoneIdx(idx)
-    if not S or not S.stones or #S.stones == 0 then return end
-    S.selIdx = max(1, min(#S.stones, idx))
-    S.pageIdx = ceil(S.selIdx / PER_PAGE)
+local function strokeSeg(vg, x1, y1, x2, y2, col, width)
+    nvgBeginPath(vg)
+    nvgMoveTo(vg, x1, y1)
+    nvgLineTo(vg, x2, y2)
+    nvgStrokeColor(vg, col)
+    nvgStrokeWidth(vg, width)
+    nvgStroke(vg)
+end
+
+local function rgbNvg(rgb, alpha)
+    if not rgb then return nil end
+    return nvgRGBA(
+        floor(min(255, max(0, (rgb[1] or 1) * 255))),
+        floor(min(255, max(0, (rgb[2] or 1) * 255))),
+        floor(min(255, max(0, (rgb[3] or 1) * 255))),
+        alpha or 255
+    )
+end
+
+local function refreshUI()
+    if not S then return end
+    local entries, gotInCat, totalInCat, gotAll, totalAll = Economy.GetMineralCodexCatalog(S.cat or "all")
+    S.entries = entries
+    S.gotInCat = gotInCat
+    S.totalInCat = totalInCat
+    S.gotAll = gotAll
+    S.totalAll = totalAll
+
+    local n = #entries
+    local totalPages = max(1, ceil(n / PER_PAGE))
+    S.pageIdx = max(1, min(totalPages, S.pageIdx or 1))
+    if n == 0 then
+        S.selIdx = 0
+    else
+        S.selIdx = max(1, min(n, S.selIdx or 1))
+        local minSlot = (S.pageIdx - 1) * PER_PAGE + 1
+        local maxSlot = min(n, S.pageIdx * PER_PAGE)
+        if S.selIdx < minSlot or S.selIdx > maxSlot then
+            S.selIdx = minSlot
+        end
+    end
+
+    for _, tb in ipairs(TABS) do
+        local b = tabBtns[tb.key]
+        if b then
+            b:SetActive((S.cat or "all") == tb.key, "gold", false)
+        end
+    end
+
+    if titleLbl then
+        titleLbl:SetText("矿物化石图鉴")
+    end
+    if countLbl then
+        countLbl:SetText(string.format("已收录 %d/%d", floor(gotAll or 0), floor(totalAll or 30)))
+    end
+    if pageLbl then
+        pageLbl:SetText(string.format("%d / %d", floor(S.pageIdx), floor(totalPages)))
+    end
+    if prevBtn then prevBtn:SetDisabled(S.pageIdx <= 1) end
+    if nextBtn then nextBtn:SetDisabled(S.pageIdx >= totalPages) end
+
+    local sel = (S.selIdx >= 1) and entries[S.selIdx] or nil
+    if not sel then
+        if detTitleLbl then detTitleLbl:SetText("暂无条目") end
+        if detSpecLbl then detSpecLbl:SetText("") end
+        if detStatusLbl then detStatusLbl:SetText("") end
+        return
+    end
+
+    local rTag = RARITY_TAG[sel.rarity or 1] or "珍稀"
+    if sel.discovered then
+        if detTitleLbl then
+            detTitleLbl:SetText(string.format("%s · %s%s", sel.name, rTag, sel.catLabel or ""))
+            detTitleLbl:SetStyle({ fontColor = C.gold })
+        end
+        if detSpecLbl then
+            detSpecLbl:SetText(string.format("%s · %s", sel.specLine or "", sel.note or ""))
+            detSpecLbl:SetStyle({ fontColor = C.paper })
+        end
+        if detStatusLbl then
+            local valTxt = (sel.bestVal and sel.bestVal > 0)
+                and string.format(" · 最高估 %s元", Config.FmtMoney(sel.bestVal))
+                or (sel.baseVal and string.format(" · 参考 %s元起", Config.FmtMoney(sel.baseVal)) or "")
+            detStatusLbl:SetText(string.format("已发现 %d 次%s", floor(max(1, sel.count or 1)), valTxt))
+            detStatusLbl:SetStyle({ fontColor = C.jade })
+        end
+    else
+        if detTitleLbl then
+            detTitleLbl:SetText(string.format("？？？ · %s%s", rTag, sel.catLabel or ""))
+            detTitleLbl:SetStyle({ fontColor = C.text2 })
+        end
+        if detSpecLbl then
+            detSpecLbl:SetText(sel.specLine or "尚未发掘收录的天然矿藏")
+            detSpecLbl:SetStyle({ fontColor = C.text2 })
+        end
+        if detStatusLbl then
+            detStatusLbl:SetText(sel.depthHint or "继续深挖或逛坊市即可发掘")
+            detStatusLbl:SetStyle({ fontColor = C.text3 })
+        end
+    end
 end
 
 function M.Build()
@@ -34,159 +148,302 @@ function M.Build()
         onBack = function() App.Goto("home", {}) end,
     }
 
-    local canvas = Kit.Canvas {
+    local bgCanvas = Kit.Canvas {
+        position = "absolute",
+        left = 0,
+        top = 0,
+        right = 0,
+        bottom = 0,
+        pointerEvents = "none",
         onDraw = function(vg, _, _, w, h)
-            if not S or not S.stones then return end
-            local stones = S.stones
-            local totalPages = max(1, ceil(#stones / PER_PAGE))
-            S.pageIdx = max(1, min(totalPages, S.pageIdx or 1))
-            local sel = stones[S.selIdx or 1]
+            Draw.ImageCover(vg, "Textures/Scenes/studio_home_bg.png", 0, 0, w, h, 0.5, 0.92)
+            nvgBeginPath(vg)
+            nvgRect(vg, 0, 0, w, h)
+            nvgFillPaint(vg, nvgLinearGradient(vg, 0, 0, 0, h, nvgRGBA(10, 18, 15, 178), nvgRGBA(8, 14, 12, 218)))
+            nvgFill(vg)
+        end,
+    }
 
-            -- 顶摘要行 + 翻页控件
-            Draw.TextFit(
-                vg, 14, 62,
-                string.format("全馆图鉴 · %d石 %d/%d", #stones, S.gotAll or 0, S.totalAll or 120),
-                w - 124, 12.5, C.gold, "l", "m", "serif", "bold"
-            )
-            local pBtnW, pBtnH = 26, 22
-            local navX = w - 12 - pBtnW * 2 - 42
-            local navY = 51
-            S.prevRect = { x = navX, y = navY, w = pBtnW, h = pBtnH }
-            S.nextRect = { x = navX + pBtnW + 42, y = navY, w = pBtnW, h = pBtnH }
-            Draw.RoundRect(vg, navX, navY, pBtnW, pBtnH, 6, nvgRGBA(24, 19, 16, 232), nvgRGBA(201, 166, 107, 140), 1.0)
-            Draw.Text(vg, navX + pBtnW * 0.5, navY + pBtnH * 0.5, "‹", 13, C.gold, "c", "m", "sans", "bold")
-            Draw.Text(vg, navX + pBtnW + 21, navY + pBtnH * 0.5, string.format("%d/%d", S.pageIdx, totalPages), 11, C.text2, "c", "m", "sans", "bold")
-            Draw.RoundRect(vg, S.nextRect.x, navY, pBtnW, pBtnH, 6, nvgRGBA(24, 19, 16, 232), nvgRGBA(201, 166, 107, 140), 1.0)
-            Draw.Text(vg, S.nextRect.x + pBtnW * 0.5, navY + pBtnH * 0.5, "›", 13, C.gold, "c", "m", "sans", "bold")
+    titleLbl = UI.Label {
+        text = "矿物化石图鉴",
+        fontSize = 16,
+        height = 24,
+        fontFamily = "serif",
+        fontWeight = "bold",
+        fontColor = C.gold,
+        whiteSpace = "nowrap",
+    }
+    countLbl = UI.Label {
+        text = "已收录 0/30",
+        fontSize = 12.5,
+        height = 20,
+        fontFamily = "sans",
+        fontWeight = "bold",
+        fontColor = C.jade,
+        whiteSpace = "nowrap",
+    }
+    local headerRow = UI.Panel {
+        width = "100%",
+        height = 28,
+        flexShrink = 0,
+        flexDirection = "row",
+        justifyContent = "space-between",
+        alignItems = "center",
+        paddingHorizontal = 14,
+        children = { titleLbl, countLbl },
+    }
 
-            -- 1. 上半区：固定 2×6 矿石分页网格（12 格/页，换页 0px 跳变）
-            local marginX = 12
-            local gap = 5
-            local colsTop = 6
-            local tileW = floor((w - marginX * 2 - gap * (colsTop - 1)) / colsTop)
-            local tileH = min(56, max(48, floor((h - 140) * 0.11)))
-            local topY = 78
-            local stoneRects = {}
-            local startIdx = (S.pageIdx - 1) * PER_PAGE
+    tabBtns = {}
+    local tabChildren = {}
+    for _, tb in ipairs(TABS) do
+        local b = Kit.Btn {
+            text = tb.label,
+            variant = "secondary",
+            flexGrow = 1,
+            flexBasis = 0,
+            height = 32,
+            fontSize = 11.5,
+            paddingHorizontal = 2,
+            onClick = function()
+                if not S then return end
+                S.cat = tb.key
+                S.pageIdx = 1
+                S.selIdx = 1
+                Audio.Play("click", 0.6)
+                refreshUI()
+            end,
+        }
+        tabBtns[tb.key] = b
+        tabChildren[#tabChildren + 1] = b
+    end
+    local tabRow = UI.Panel {
+        width = "100%",
+        height = 34,
+        flexShrink = 0,
+        flexDirection = "row",
+        gap = 5,
+        paddingHorizontal = 12,
+        marginTop = 2,
+        marginBottom = 4,
+        children = tabChildren,
+    }
 
-            for slot = 1, PER_PAGE do
-                local stIdx = startIdx + slot
-                local st = stones[stIdx]
-                local r = floor((slot - 1) / colsTop)
-                local c = (slot - 1) % colsTop
-                local tx = marginX + c * (tileW + gap)
-                local ty = topY + r * (tileH + gap)
-                if st then
-                    local isSel = (stIdx == (S.selIdx or 1))
-                    stoneRects[#stoneRects + 1] = { x = tx, y = ty, w = tileW, h = tileH, idx = stIdx }
+    local gridCanvas = Kit.Canvas {
+        position = "relative",
+        width = "100%",
+        flexGrow = 1,
+        flexShrink = 1,
+        pointerEvents = "auto",
+        onDraw = function(vg, _, _, cw, ch)
+            if not S or not S.entries then return end
+            local entries = S.entries
+            local padX = 12
+            local cs = min(floor((cw - padX * 2) / 3), floor((ch - 8) / 3))
+            cs = max(72, min(118, cs))
+            local gw, gh = cs * 3, cs * 3
+            local x0 = floor((cw - gw) * 0.5)
+            local y0 = floor((ch - gh) * 0.5)
+            S.gridRect = { x0 = x0, y0 = y0, cs = cs, gw = gw, gh = gh }
 
-                    Draw.RoundRect(
-                        vg, tx, ty, tileW, tileH, 8,
-                        isSel and nvgRGBA(48, 36, 22, 245) or nvgRGBA(24, 19, 16, 232),
-                        isSel and Theme.Nvg(C.gold, 245) or nvgRGBA(120, 96, 68, 90),
-                        isSel and 1.6 or 1.0
-                    )
-                    if st.icon then
-                        Draw.ImageBox(vg, st.icon, tx + tileW * 0.5, ty + tileH * 0.42, tileW * 0.54, tileH * 0.44, 0, 1.0)
-                    elseif st.thumbSpec then
-                        PieceIcon2D.Draw(vg, st.thumbSpec, tx + tileW * 0.5, ty + tileH * 0.42, tileW * 0.54, tileH * 0.46)
+            Draw.RoundRect(vg, x0 + 2, y0 + 3, gw - 4, gh - 2, 6, nvgRGBA(0, 0, 0, 90))
+            nvgBeginPath(vg)
+            nvgRect(vg, x0, y0, gw, gh)
+            nvgFillPaint(vg, nvgLinearGradient(vg, x0, y0, x0, y0 + gh, nvgRGBA(20, 32, 27, 232), nvgRGBA(13, 21, 18, 240)))
+            nvgFill(vg)
+
+            local startIdx = ((S.pageIdx or 1) - 1) * PER_PAGE
+            for slot = 0, 8 do
+                local idx = startIdx + slot + 1
+                local gx, gy = slot % 3, floor(slot / 3)
+                local cx = x0 + gx * cs
+                local cy = y0 + gy * cs
+                local it = entries[idx]
+                local isSel = (it ~= nil and idx == S.selIdx)
+
+                if it then
+                    if isSel then
+                        nvgBeginPath(vg)
+                        nvgRect(vg, cx, cy, cs, cs)
+                        nvgFillColor(vg, nvgRGBA(40, 52, 42, 232))
+                        nvgFill(vg)
                     end
-                    Draw.TextFit(vg, tx + tileW * 0.5, ty + tileH - 11, st.name, tileW - 6, 9.5, isSel and C.gold or C.paper, "c", "m", "serif", "bold")
-                    local cStr = string.format("%d/%d", st.unlocked, st.total)
-                    Draw.Text(vg, tx + tileW - 4, ty + 8, cStr, 8, st.unlocked > 0 and C.jade or C.text3, "r", "m", "sans", "bold")
+                    local midX, midY = cx + cs * 0.5, cy + cs * 0.5
+                    local iconSz = cs - 16
+                    if it.discovered then
+                        local glow = it.glow or { 0.85, 0.78, 0.52 }
+                        if nvgRadialGradient then
+                            local gp = nvgRadialGradient(vg, midX, midY, 2, cs * 0.44, rgbNvg(glow, 96), rgbNvg(glow, 0))
+                            nvgBeginPath(vg)
+                            nvgCircle(vg, midX, midY, cs * 0.44)
+                            nvgFillPaint(vg, gp)
+                            nvgFill(vg)
+                        end
+                        Draw.ImageBox(vg, it.icon, midX, midY, iconSz, iconSz, 0, 1.0, nil, 1.02)
+                    else
+                        Draw.ImageBox(vg, it.icon, midX, midY, iconSz * 0.90, iconSz * 0.90, 0, 0.62, nvgRGBA(68, 92, 82, 215), 1.02)
+                    end
                 end
             end
-            S.stoneRects = stoneRects
 
-            if not sel then return end
+            local lineCol = nvgRGBA(223, 193, 134, 72)
+            for i = 1, 2 do
+                strokeSeg(vg, x0 + i * cs + 0.5, y0, x0 + i * cs + 0.5, y0 + gh, lineCol, 1.0)
+                strokeSeg(vg, x0, y0 + i * cs + 0.5, x0 + gw, y0 + i * cs + 0.5, lineCol, 1.0)
+            end
+            Draw.RoundRect(vg, x0, y0, gw, gh, 4, nil, nvgRGBA(223, 193, 134, 155), 1.2)
 
-            -- 2. 中部矿石标题与可制款数摘要
-            local detY = topY + tileH * 2 + gap + 12
-            Draw.RoundRect(vg, marginX, detY, w - marginX * 2, 46, 10, nvgRGBA(22, 17, 14, 242), nvgRGBA(168, 134, 82, 110), 1.0)
-            Draw.TextFit(
-                vg, marginX + 12, detY + 15,
-                string.format("%s · %s", sel.name, sel.craftSummary),
-                w - marginX * 2 - 24, 13.5, C.gold, "l", "m", "serif", "bold"
-            )
-            Draw.TextFit(
-                vg, marginX + 12, detY + 34,
-                sel.note or "",
-                w - marginX * 2 - 24, 11, C.text2, "l", "m", "serif"
-            )
-
-            -- 3. 下半区：当前选中矿石的全部可制饰品陈列网格
-            local items = sel.items or {}
-            local gridY = detY + 56
-            local gridH = max(140, h - gridY - 14)
-            local gridW = w - marginX * 2
-            local cols = (#items <= 3) and #items or 2
-            local rows = ceil(#items / max(1, cols))
-            local cGap = 7
-            local cardW = floor((gridW - cGap * (cols - 1)) / max(1, cols))
-            local cardH = (#items <= 3) and min(168, floor(gridH * 0.56)) or min(116, floor((gridH - cGap * (rows - 1)) / max(1, rows)))
-            local startY = gridY + ((#items <= 3) and 8 or max(0, floor((gridH - (rows * cardH + (rows - 1) * cGap)) * 0.5)))
-
-            for idx, item in ipairs(items) do
-                local col = (idx - 1) % cols
-                local row = floor((idx - 1) / cols)
-                local cx = marginX + col * (cardW + cGap)
-                local cy = startY + row * (cardH + cGap)
-                local unlocked = (item.grade ~= nil)
-
-                Draw.RoundRect(
-                    vg, cx, cy, cardW, cardH, 10,
-                    unlocked and nvgRGBA(32, 22, 18, 244) or nvgRGBA(18, 16, 15, 225),
-                    unlocked and nvgRGBA(201, 166, 107, 175) or nvgRGBA(86, 74, 62, 85),
-                    unlocked and 1.3 or 1.0
-                )
-
-                if cols == 2 then
-                    local iconSz = min(cardH - 10, cardW * 0.42)
-                    PieceIcon2D.Draw(vg, item.pieceSpec, cx + iconSz * 0.58, cy + cardH * 0.5, iconSz, iconSz, { locked = not unlocked })
-                    local tx = cx + iconSz + 8
-                    local tw = cardW - iconSz - 14
-                    Draw.TextFit(vg, tx, cy + cardH * 0.36, item.title, tw, 12.5, unlocked and C.paper or C.text2, "l", "m", "serif", "bold")
-                    if unlocked then
-                        local g = Judge.GRADES[item.grade] or Judge.GRADES[2]
-                        Draw.TextFit(vg, tx, cy + cardH * 0.68, g.name, tw, 11, C.gold, "l", "m", "serif", "bold")
-                    else
-                        Draw.TextFit(vg, tx, cy + cardH * 0.68, "未收录", tw, 10.5, C.text3, "l", "m", "serif")
-                    end
-                else
-                    local iconSz = min(cardW - 14, cardH - 42)
-                    PieceIcon2D.Draw(vg, item.pieceSpec, cx + cardW * 0.5, cy + (cardH - 32) * 0.5, iconSz, iconSz, { locked = not unlocked })
-                    Draw.TextFit(vg, cx + cardW * 0.5, cy + cardH - 24, item.title, cardW - 10, 12.5, unlocked and C.paper or C.text2, "c", "m", "serif", "bold")
-                    if unlocked then
-                        local g = Judge.GRADES[item.grade] or Judge.GRADES[2]
-                        Draw.TextFit(vg, cx + cardW * 0.5, cy + cardH - 9, g.name, cardW - 10, 10.5, C.gold, "c", "m", "serif", "bold")
-                    else
-                        Draw.TextFit(vg, cx + cardW * 0.5, cy + cardH - 9, "未收录", cardW - 10, 10, C.text3, "c", "m", "serif")
-                    end
-                end
+            local selSlot = (S.selIdx or 1) - startIdx - 1
+            if S.selIdx and S.selIdx >= 1 and entries[S.selIdx] and selSlot >= 0 and selSlot < 9 then
+                local sgx, sgy = selSlot % 3, floor(selSlot / 3)
+                Draw.RoundRect(vg, x0 + sgx * cs + 1, y0 + sgy * cs + 1, cs - 2, cs - 2, 2, nil, nvgRGBA(223, 193, 134, 248), 1.8)
             end
         end,
         onUp = function(x, y)
-            if not S then return end
-            local pr, nr = S.prevRect, S.nextRect
-            local totalPages = max(1, ceil(#S.stones / PER_PAGE))
-            if pr and x >= pr.x and x <= pr.x + pr.w and y >= pr.y and y <= pr.y + pr.h then
-                S.pageIdx = (S.pageIdx <= 1) and totalPages or (S.pageIdx - 1)
-                Audio.Play("click", 0.7)
-                return
-            end
-            if nr and x >= nr.x and x <= nr.x + nr.w and y >= nr.y and y <= nr.y + nr.h then
-                S.pageIdx = (S.pageIdx >= totalPages) and 1 or (S.pageIdx + 1)
-                Audio.Play("click", 0.7)
-                return
-            end
-            for _, sr in ipairs(S.stoneRects or {}) do
-                if x >= sr.x and x <= sr.x + sr.w and y >= sr.y and y <= sr.y + sr.h then
-                    Audio.Play("click", 0.7)
-                    selectStoneIdx(sr.idx)
-                    return
+            if not S or not S.gridRect then return end
+            local gr = S.gridRect
+            local gx = floor((x - gr.x0) / gr.cs)
+            local gy = floor((y - gr.y0) / gr.cs)
+            if gx >= 0 and gx < 3 and gy >= 0 and gy < 3 then
+                local idx = ((S.pageIdx or 1) - 1) * PER_PAGE + gy * 3 + gx + 1
+                if S.entries and S.entries[idx] then
+                    S.selIdx = idx
+                    Audio.Play("click", 0.58)
+                    refreshUI()
                 end
             end
         end,
+    }
+
+    prevBtn = Kit.Btn {
+        text = "上页",
+        variant = "secondary",
+        width = 74,
+        height = 30,
+        fontSize = 11.5,
+        onClick = function()
+            if not S or (S.pageIdx or 1) <= 1 then return end
+            S.pageIdx = S.pageIdx - 1
+            S.selIdx = (S.pageIdx - 1) * PER_PAGE + 1
+            Audio.Play("click", 0.58)
+            refreshUI()
+        end,
+    }
+    pageLbl = UI.Label {
+        text = "1 / 4",
+        fontSize = 12,
+        height = 20,
+        fontColor = C.paper,
+        textAlign = "center",
+        whiteSpace = "nowrap",
+    }
+    nextBtn = Kit.Btn {
+        text = "下页",
+        variant = "secondary",
+        width = 74,
+        height = 30,
+        fontSize = 11.5,
+        onClick = function()
+            if not S then return end
+            local totalP = max(1, ceil(#(S.entries or {}) / PER_PAGE))
+            if (S.pageIdx or 1) >= totalP then return end
+            S.pageIdx = S.pageIdx + 1
+            S.selIdx = (S.pageIdx - 1) * PER_PAGE + 1
+            Audio.Play("click", 0.58)
+            refreshUI()
+        end,
+    }
+    local pagerRow = UI.Panel {
+        width = "100%",
+        height = 34,
+        flexShrink = 0,
+        paddingHorizontal = 16,
+        marginBottom = 4,
+        flexDirection = "row",
+        justifyContent = "space-between",
+        alignItems = "center",
+        children = { prevBtn, pageLbl, nextBtn },
+    }
+
+    local detThumb = Kit.Canvas {
+        position = "relative",
+        width = 74,
+        height = 74,
+        flexShrink = 0,
+        pointerEvents = "none",
+        onDraw = function(vg, _, _, cw, ch)
+            Draw.RoundRect(vg, 0, 0, cw, ch, 8, nvgRGBA(12, 20, 17, 236), nvgRGBA(223, 193, 134, 125), 1.0)
+            local sel = (S and S.entries and S.selIdx >= 1) and S.entries[S.selIdx] or nil
+            if not sel then return end
+            if sel.discovered then
+                local glow = sel.glow or { 0.88, 0.78, 0.48 }
+                if nvgRadialGradient then
+                    local gp = nvgRadialGradient(vg, cw * 0.5, ch * 0.5, 2, cw * 0.46, rgbNvg(glow, 108), rgbNvg(glow, 0))
+                    nvgBeginPath(vg)
+                    nvgCircle(vg, cw * 0.5, ch * 0.5, cw * 0.46)
+                    nvgFillPaint(vg, gp)
+                    nvgFill(vg)
+                end
+                Draw.ImageBox(vg, sel.icon, cw * 0.5, ch * 0.5, 60, 60, 0, 1.0, nil, 1.02)
+            else
+                Draw.ImageBox(vg, sel.icon, cw * 0.5, ch * 0.5, 56, 56, 0, 0.62, nvgRGBA(68, 92, 82, 215), 1.02)
+            end
+        end,
+    }
+    detTitleLbl = UI.Label {
+        text = "矿物标本",
+        fontSize = 14.5,
+        height = 22,
+        fontFamily = "serif",
+        fontWeight = "bold",
+        fontColor = C.gold,
+        whiteSpace = "nowrap",
+    }
+    detSpecLbl = UI.Label {
+        text = "",
+        width = "100%",
+        fontSize = 11,
+        minHeight = 18,
+        fontColor = C.paper,
+        whiteSpace = "normal",
+    }
+    detStatusLbl = UI.Label {
+        text = "",
+        width = "100%",
+        fontSize = 11,
+        height = 18,
+        fontColor = C.jade,
+        whiteSpace = "nowrap",
+    }
+    local detailDock = Kit.SkinPanel {
+        skin = "card",
+        height = 108,
+        flexShrink = 0,
+        marginHorizontal = 12,
+        marginBottom = 10,
+        padding = 10,
+        flexDirection = "row",
+        alignItems = "center",
+        gap = 10,
+        children = {
+            detThumb,
+            UI.Panel {
+                flexGrow = 1,
+                flexShrink = 1,
+                justifyContent = "center",
+                gap = 4,
+                children = { detTitleLbl, detSpecLbl, detStatusLbl },
+            },
+        },
+    }
+
+    local body = UI.Panel {
+        position = "absolute",
+        left = 0,
+        right = 0,
+        top = 56,
+        bottom = 0,
+        flexDirection = "column",
+        children = { headerRow, tabRow, gridCanvas, pagerRow, detailDock },
     }
 
     page = UI.Panel {
@@ -195,7 +452,7 @@ function M.Build()
         height = "100%",
         visible = false,
         pointerEvents = "box-none",
-        children = { canvas, topbar },
+        children = { bgCanvas, body, topbar },
     }
     M.page = page
     return page
@@ -204,22 +461,25 @@ end
 function M.Enter(data)
     data = data or {}
     Gfx.Set3DActive(false)
-    Gfx.SetBgColor(0.032, 0.024, 0.020)
-    local stones, gotAll, totalAll = Economy.GetStoneCodexCatalog()
-    local selIdx = 1
-    if data.stoneId then
-        for i, st in ipairs(stones) do
-            if st.id == data.stoneId then selIdx = i; break end
+    Gfx.SetBgColor(0.032, 0.044, 0.038)
+    S = {
+        cat = data.cat or "all",
+        pageIdx = 1,
+        selIdx = 1,
+        entries = {},
+        gridRect = nil,
+    }
+    refreshUI()
+    if data.stoneId and S.entries then
+        for i, st in ipairs(S.entries) do
+            if st.id == data.stoneId then
+                S.selIdx = i
+                S.pageIdx = ceil(i / PER_PAGE)
+                refreshUI()
+                break
+            end
         end
     end
-    S = {
-        stones = stones,
-        gotAll = gotAll,
-        totalAll = totalAll,
-        selIdx = selIdx,
-        pageIdx = ceil(selIdx / PER_PAGE),
-        stoneRects = {},
-    }
     Kit.RefreshChrome()
 end
 
@@ -228,6 +488,28 @@ end
 
 function M.Exit()
     S = nil
+end
+
+function M._GetQa()
+    return {
+        state = S,
+        refreshUI = refreshUI,
+        switchCat = function(k)
+            if S then
+                S.cat = k
+                S.pageIdx = 1
+                S.selIdx = 1
+                refreshUI()
+            end
+        end,
+        selectIdx = function(i)
+            if S and S.entries and S.entries[i] then
+                S.selIdx = i
+                S.pageIdx = ceil(i / PER_PAGE)
+                refreshUI()
+            end
+        end,
+    }
 end
 
 return M

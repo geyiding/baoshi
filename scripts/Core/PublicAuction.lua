@@ -366,6 +366,13 @@ function M.BuyLot(lotIdx)
     lot.rough.originName = lot.originName
     lot.rough.partner = nil
     lot.rough.fromAuction = true
+    lot.rough.hadAuctionWindow = (lot.rough.form == "window" or lot.rough.form == "bright" or (type(lot.rough.preWindows) == "table" and #lot.rough.preWindows > 0))
+    lot.rough.auctionWinCount = (type(lot.rough.preWindows) == "table") and #lot.rough.preWindows or 0
+    if lot.rough.kind == "jade" then
+        Store.RecordMineralCodex("jade:" .. tostring(lot.rough.stone or "jade"), price)
+    elseif lot.rough.preStripped and lot.rough.species then
+        Store.RecordMineralCodex("gem:" .. tostring(lot.rough.species), price)
+    end
     Store.MarkDirty()
     Store.Flush()
     return true, { price = price, lot = lot }

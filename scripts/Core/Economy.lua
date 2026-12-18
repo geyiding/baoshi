@@ -7,6 +7,7 @@ local JadeData = require("Data/JadeData")
 local CarveData = require("Data/CarveData")
 local MultiData = require("Data/MultiData")
 local MetalData = require("Data/MetalData")
+local FossilData = require("Data/FossilData")
 local Judge = require("Core/Judge")
 local Species = require("Data/Species")
 local Cuts = require("Data/Cuts")
@@ -204,6 +205,15 @@ function M.RecordCodex(piece)
         local mt = (piece.mount == "pendant") and "pendant" or "ring"
         got = recordKey(string.format("gem:%s:%s:%s", sp, piece.cut or "round", mt), g) or got
     end
+    -- 同步点亮底层「矿物与化石图鉴」
+    if piece.kind == "jade" then
+        Store.RecordMineralCodex("jade:" .. tostring(piece.stone or "jade"), tonumber(piece.price) or 0)
+    elseif piece.kind == "metal" then
+        local okKey = (piece.metal == "silver") and "ore:silver" or "ore:gold"
+        Store.RecordMineralCodex(okKey, tonumber(piece.price) or 0)
+    elseif piece.kind == "gem" or piece.kind == "multi" then
+        Store.RecordMineralCodex("gem:" .. tostring(piece.species or "sapphire"), tonumber(piece.price) or 0)
+    end
     return got
 end
 
@@ -382,8 +392,338 @@ function M.GetStoneCodexCatalog()
 end
 
 function M.CodexStats()
-    local _, got, total = M.GetStoneCodexCatalog()
-    return got, total
+    local _, _, _, gotAll, totalAll = M.GetMineralCodexCatalog("all")
+    return gotAll, totalAll
+end
+
+local MINERAL_SPEC_META = {
+    garnet       = { icon = "Textures/Minerals/garnet.png",       origin = "片岩 · 变质岩系", depthHint = "出没：0–80米浅中矿脉" },
+    amethyst     = { icon = "Textures/Compare/amethyst.png",      origin = "晶洞 · 石英热液", depthHint = "出没：0–60米风化晶洞" },
+    moonstone    = { icon = "Textures/Minerals/moonstone.png",    origin = "伟晶 · 长石矿脉", depthHint = "出没：15–100米石英老脉" },
+    aquamarine   = { icon = "Textures/Compare/aquamarine.png",    origin = "伟晶 · 绿柱石脉", depthHint = "出没：20–120米石英老脉" },
+    topaz        = { icon = "Textures/Minerals/topaz.png",        origin = "伟晶 · 含氟气成", depthHint = "出没：35–160米赤铁坑" },
+    tourmaline   = { icon = "Textures/Minerals/tourmaline.png",   origin = "伟晶 · 复三方晶", depthHint = "出没：45–180米中深矿脉" },
+    tanzanite    = { icon = "Textures/Minerals/tanzanite.png",    origin = "片岩 · 黝帘石脉", depthHint = "出没：75–220米暗河层" },
+    demantoid    = { icon = "Textures/Compare/demantoid.png",     origin = "蛇纹 · 翠绿榴石", depthHint = "出没：100–260米幽岩层" },
+    opal         = { icon = "Textures/Minerals/opal.png",         origin = "晶洞 · 含水硅胶", depthHint = "出没：110–280米幽岩层" },
+    sapphire     = { icon = "Textures/Compare/sapphire.png",      origin = "灰岩 · 刚玉原生", depthHint = "出没：120–320米深矿脉" },
+    emerald      = { icon = "Textures/Compare/emerald.png",       origin = "片岩 · 祖母绿脉", depthHint = "出没：140–360米深岩脉" },
+    spinel       = { icon = "Textures/Minerals/spinel.png",       origin = "灰岩 · 尖晶共生", depthHint = "出没：150–400米深坑" },
+    ruby         = { icon = "Textures/Compare/ruby.png",          origin = "灰岩 · 鸽血刚玉", depthHint = "出没：180–450米深坑" },
+    padparadscha = { icon = "Textures/Minerals/padparadscha.png", origin = "灰岩 · 莲花刚玉", depthHint = "出没：220–520米太古层" },
+    diamond      = { icon = "Textures/Compare/diamond.png",       origin = "角砾 · 金伯利岩", depthHint = "出没：240–600米极深脉" },
+}
+
+local JADE_MINERAL_LIST = {
+    {
+        id = "jade",
+        name = "缅甸翡翠",
+        rarity = 4,
+        hardness = 7.0,
+        origin = "硬玉 · 钠铝硅酸盐",
+        depthHint = "出没：全深度矿脉与玉市公盘",
+        note = "玉石之王，以种水色底工五维定高低",
+        icon = "Textures/Rough/slab_jade_green.png",
+        glow = { 0.24, 0.78, 0.46 },
+    },
+    {
+        id = "hetian",
+        name = "和田美玉",
+        rarity = 3,
+        hardness = 6.5,
+        origin = "透闪石 · 软玉系",
+        depthHint = "出没：20米以上老坑与坊市",
+        note = "温润如羊脂凝白，内敛油脂光泽",
+        icon = "Textures/Rough/slab_hetian_white.png",
+        glow = { 0.90, 0.88, 0.78 },
+    },
+    {
+        id = "nanhong",
+        name = "保山南红",
+        rarity = 2,
+        hardness = 7.0,
+        origin = "赤玉 · 隐晶玛瑙",
+        depthHint = "出没：浅中矿脉与早市原石",
+        note = "柿子红锦红浓艳凝润，满肉少裂为贵",
+        icon = "Textures/Minerals/nanhong.png",
+        glow = { 0.90, 0.26, 0.16 },
+    },
+    {
+        id = "lapis",
+        name = "青金石",
+        rarity = 2,
+        hardness = 5.5,
+        origin = "方钠石 · 含金星斑",
+        depthHint = "出没：浅层岩脉与早市原石",
+        note = "帝王青底色纯正，金星细点如夜空",
+        icon = "Textures/Minerals/lapis.png",
+        glow = { 0.18, 0.36, 0.86 },
+    },
+    {
+        id = "tianhuang",
+        name = "寿山田黄",
+        rarity = 5,
+        hardness = 2.5,
+        origin = "地开石 · 寿山溪卵",
+        depthHint = "出没：80米以上深矿与奇珍会",
+        note = "微透明橘黄温泽，隐见萝卜丝纹与红筋",
+        icon = "Textures/Rough/slab_tianhuang_gold.png",
+        glow = { 0.96, 0.72, 0.18 },
+    },
+    {
+        id = "jixue",
+        name = "昌化鸡血",
+        rarity = 5,
+        hardness = 3.0,
+        origin = "辰砂 · 迪开石",
+        depthHint = "出没：100米以上深脉与公盘",
+        note = "朱砂鲜红血脉贯通玉地，血活地透为珍",
+        icon = "Textures/Compare/jixue.png",
+        glow = { 0.88, 0.16, 0.18 },
+    },
+}
+
+local ORE_MINERAL_LIST = {
+    {
+        id = "gold",
+        name = "原生金矿",
+        rarity = 2,
+        hardness = 2.8,
+        origin = "自然金 · 石英矿脉",
+        depthHint = "出没：全深度伴生矿簇（需提纯）",
+        note = "延展绝佳的天然金矿块，火炼可铸999足金锭",
+        icon = "Textures/Metal/ore_gold.png",
+        glow = { 0.98, 0.78, 0.28 },
+    },
+    {
+        id = "silver",
+        name = "原生银矿",
+        rarity = 1,
+        hardness = 2.7,
+        origin = "自然银 · 热液矿脉",
+        depthHint = "出没：全深度伴生矿簇（需提纯）",
+        note = "冷冽皎洁的天然银脉矿，火炼铸造足银与镶托",
+        icon = "Textures/Metal/ore_silver.png",
+        glow = { 0.80, 0.86, 0.96 },
+    },
+}
+
+function M.SyncMineralCodexFromState()
+    if not Store.state then return end
+    Store.state.mineralCodex = Store.state.mineralCodex or {}
+    local mc = Store.state.mineralCodex
+    local dayNow = max(1, floor(tonumber(Store.state.day) or 1))
+    local function mark(k, v)
+        if type(k) ~= "string" or k == "" then return end
+        local val = max(0, floor(tonumber(v) or 0))
+        local cur = mc[k]
+        if type(cur) ~= "table" then
+            mc[k] = { count = 1, bestVal = val, firstDay = dayNow }
+        elseif val > (tonumber(cur.bestVal) or 0) then
+            cur.bestVal = val
+        end
+    end
+
+    for _, p in ipairs(Store.state.pieces or {}) do
+        if type(p) == "table" and not p.master then
+            if p.kind == "jade" then
+                mark("jade:" .. tostring(p.stone or "jade"), p.price)
+            elseif p.kind == "metal" then
+                mark((p.metal == "silver") and "ore:silver" or "ore:gold", p.price)
+            elseif p.kind == "gem" or p.kind == "multi" then
+                mark("gem:" .. tostring(p.species or "sapphire"), p.price)
+            end
+        end
+    end
+    for _, r in ipairs(Store.state.warehouse or {}) do
+        if type(r) == "table" then
+            if r.kind == "fossil" and r.fossilId then
+                mark("fossil:" .. tostring(r.fossilId), r.sellVal)
+            elseif r.kind == "jade" then
+                mark("jade:" .. tostring(r.stone or "jade"), r.ask)
+            elseif r.kind == "ore" then
+                mark((r.oreType == "silver") and "ore:silver" or "ore:gold", 0)
+            elseif r.preStripped and r.species then
+                mark("gem:" .. tostring(r.species), r.ask)
+            end
+        end
+    end
+    for _, sl in ipairs(Store.state.jadeSlabs or {}) do
+        if type(sl) == "table" and sl.rough then
+            mark("jade:" .. tostring(sl.rough.stone or "jade"), sl.bestVal)
+        end
+    end
+    for _, lg in ipairs(Store.state.looseGems or {}) do
+        if type(lg) == "table" and lg.rough and lg.rough.species then
+            mark("gem:" .. tostring(lg.rough.species), lg.val)
+        end
+    end
+    for _, o in ipairs(Store.state.rawOres or {}) do
+        if type(o) == "table" then
+            mark((o.oreType == "silver") and "ore:silver" or "ore:gold", 0)
+        end
+    end
+    for cid, cnt in pairs(Store.state.curios or {}) do
+        if (tonumber(cnt) or 0) > 0 then
+            mark("fossil:" .. tostring(cid), 2000)
+        end
+    end
+    for k, _ in pairs(Store.state.codex or {}) do
+        local gemSp = k:match("^gem:([^:]+)") or k:match("^halo:([^:]+)") or k:match("^tennis:([^:]+)")
+        if gemSp and Species.SPECIES[gemSp] then
+            mark("gem:" .. gemSp, 0)
+        else
+            local stKey = k:match("^stone:([^:]+)") or k:match("^carve:([^:]+)")
+            if stKey and JadeData.STONES[stKey] then
+                mark("jade:" .. stKey, 0)
+            elseif k:match("^jade:") then
+                mark("jade:jade", 0)
+            elseif k:match("^metal:silver") then
+                mark("ore:silver", 0)
+            elseif k:match("^metal:") then
+                mark("ore:gold", 0)
+            end
+        end
+    end
+end
+
+function M.GetMineralCodexCatalog(catFilter)
+    M.SyncMineralCodexFromState()
+    local mc = (Store.state and Store.state.mineralCodex) or {}
+    local all = {}
+
+    for _, spKey in ipairs(Species.SPECIES_ORDER or {}) do
+        local sp = Species.SPECIES[spKey]
+        if sp then
+            local meta = MINERAL_SPEC_META[spKey] or {}
+            local key = "gem:" .. spKey
+            local rec = type(mc[key]) == "table" and mc[key] or nil
+            all[#all + 1] = {
+                id = spKey,
+                key = key,
+                cat = "gem",
+                catLabel = "彩宝",
+                name = sp.name,
+                rarity = sp.rarity or 1,
+                icon = meta.icon or ("Textures/Compare/" .. spKey .. ".png"),
+                glow = sp.tint or { 0.72, 0.80, 0.92 },
+                specLine = string.format("莫氏%.1f · %s", tonumber(sp.hardness) or 7.0, meta.origin or "天然矿脉"),
+                note = sp.note or "天然彩色宝石原矿",
+                depthHint = meta.depthHint or "出没：矿脉与深坑岩壁",
+                discovered = (rec ~= nil),
+                count = (rec and rec.count) or 0,
+                bestVal = (rec and rec.bestVal) or 0,
+                tradeable = false,
+            }
+        end
+    end
+
+    for _, jd in ipairs(JADE_MINERAL_LIST) do
+        local key = "jade:" .. jd.id
+        local rec = type(mc[key]) == "table" and mc[key] or nil
+        all[#all + 1] = {
+            id = jd.id,
+            key = key,
+            cat = "jade",
+            catLabel = "名玉",
+            name = jd.name,
+            rarity = jd.rarity,
+            icon = jd.icon,
+            glow = jd.glow,
+            specLine = string.format("莫氏%.1f · %s", jd.hardness, jd.origin),
+            note = jd.note,
+            depthHint = jd.depthHint,
+            discovered = (rec ~= nil),
+            count = (rec and rec.count) or 0,
+            bestVal = (rec and rec.bestVal) or 0,
+            tradeable = false,
+        }
+    end
+
+    for _, od in ipairs(ORE_MINERAL_LIST) do
+        local key = "ore:" .. od.id
+        local rec = type(mc[key]) == "table" and mc[key] or nil
+        all[#all + 1] = {
+            id = od.id,
+            key = key,
+            cat = "ore",
+            catLabel = "金银",
+            name = od.name,
+            rarity = od.rarity,
+            icon = od.icon,
+            glow = od.glow,
+            specLine = string.format("莫氏%.1f · %s", od.hardness, od.origin),
+            note = od.note,
+            depthHint = od.depthHint,
+            discovered = (rec ~= nil),
+            count = (rec and rec.count) or 0,
+            bestVal = (rec and rec.bestVal) or 0,
+            tradeable = true,
+        }
+    end
+
+    for _, fid in ipairs(FossilData.ORDER or {}) do
+        local fdef = FossilData.Get(fid)
+        if fdef then
+            local key = "fossil:" .. fid
+            local rec = type(mc[key]) == "table" and mc[key] or nil
+            all[#all + 1] = {
+                id = fid,
+                key = key,
+                cat = "fossil",
+                catLabel = "化石",
+                name = fdef.name,
+                rarity = fdef.rarity or 4,
+                icon = fdef.sprite,
+                glow = fdef.glow,
+                specLine = string.format("%s · 高价可交易", fdef.era or "古生物化石"),
+                note = fdef.note,
+                depthHint = string.format("出没：%d米以下中深矿脉（可直售坊市）", floor(fdef.minDepth or 40)),
+                discovered = (rec ~= nil),
+                count = (rec and rec.count) or 0,
+                bestVal = (rec and rec.bestVal) or 0,
+                tradeable = true,
+                baseVal = fdef.baseVal,
+            }
+        end
+    end
+
+    do
+        local wc = MineData.ExtraFindById and MineData.ExtraFindById("water_crystal")
+        if wc then
+            local key = "fossil:water_crystal"
+            local rec = type(mc[key]) == "table" and mc[key] or nil
+            all[#all + 1] = {
+                id = "water_crystal",
+                key = key,
+                cat = "fossil",
+                catLabel = "奇晶",
+                name = wc.name,
+                rarity = 4,
+                icon = wc.sprite,
+                glow = wc.glow,
+                specLine = "天然水胆包裹体 · 镇店奇珍",
+                note = wc.effectShort or "公盘压灯续航+3秒",
+                depthHint = "出没：20米以下空心晶洞腔体",
+                discovered = (rec ~= nil),
+                count = (rec and rec.count) or 0,
+                bestVal = (rec and rec.bestVal) or 0,
+                tradeable = false,
+            }
+        end
+    end
+
+    local gotAll, totalAll = 0, #all
+    local filtered = {}
+    local gotInCat = 0
+    for _, it in ipairs(all) do
+        if it.discovered then gotAll = gotAll + 1 end
+        if not catFilter or catFilter == "all" or it.cat == catFilter then
+            filtered[#filtered + 1] = it
+            if it.discovered then gotInCat = gotInCat + 1 end
+        end
+    end
+    return filtered, gotInCat, #filtered, gotAll, totalAll
 end
 
 function M.GetCodexEntries(cat)

@@ -801,7 +801,7 @@ local function buildShopItems(v)
             end
         elseif tab == "rough" then
             for _, r in ipairs(st.warehouse or {}) do
-                if type(r) == "table" and r.kind ~= "curio" then
+                if type(r) == "table" and r.kind ~= "curio" and r.kind ~= "fossil" then
                     Pack.InitRoughShape(r)
                     local cat = Pack.CategoryOf(r)
                     local hasWin = (r.form == "window" or r.form == "bright" or (type(r.preWindows) == "table" and #r.preWindows > 0))
@@ -841,6 +841,26 @@ local function buildShopItems(v)
                                 App.Goto("strip", { rough = targetR })
                             end
                         end
+                    )
+                end
+            end
+        elseif tab == "fossil" then
+            for _, r in ipairs(st.warehouse or {}) do
+                if type(r) == "table" and r.kind == "fossil" then
+                    Pack.InitRoughShape(r)
+                    local thumb = {
+                        kind = "rough",
+                        rough = r,
+                        sprite = Pack.RoughSprite(r),
+                        glowRgb = Pack.RoughGlowRgb(r),
+                    }
+                    addBuybackEntry(
+                        { kind = "rough", rough = r },
+                        thumb,
+                        "化",
+                        Pack.ClueLine(r),
+                        nil,
+                        VaultCatalog.RoughMetaLine(r)
                     )
                 end
             end
@@ -1195,6 +1215,7 @@ function M.Build()
         { key = "pieces", label = "成品" },
         { key = "semi",   label = "半料" },
         { key = "rough",  label = "原石" },
+        { key = "fossil", label = "化石" },
         { key = "mat",    label = "杂料" },
     }
     buybackTabBtns = {}
@@ -1206,8 +1227,8 @@ function M.Build()
             flexGrow = 1,
             flexBasis = 0,
             height = 30,
-            fontSize = 11.5,
-            paddingHorizontal = 2,
+            fontSize = 11,
+            paddingHorizontal = 1,
             onClick = function()
                 if S then
                     S.buybackTab = bt.key

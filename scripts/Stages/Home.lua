@@ -30,9 +30,31 @@ local NAV_ITEMS = {
 ---@type table|nil
 local S = nil
 ---@type table|nil
-local page, shopTitleLbl, nameMask, nameInput
+local page, shopTitleLbl, nameMask, nameInput, nameTitleLbl, nameSubLbl, nameCancelBtn, nameConfirmBtn, nameFirstMode
 ---@type table|nil
 local dayConfirmMask, dayCfmLine1, dayCfmLine2, dayCfmOkBtn
+
+local function openRenameModal(isFirstTime)
+    if not nameMask then return end
+    nameFirstMode = (isFirstTime == true)
+    if nameTitleLbl then
+        nameTitleLbl:SetText(nameFirstMode and "给铺子起个号" or "修改店铺字号")
+    end
+    if nameSubLbl then
+        nameSubLbl:SetText(nameFirstMode and "一盏灯、一把镊，输入心仪店名（最多6字）" or "随时可改 · 最多 6 个字")
+    end
+    if nameCancelBtn then
+        nameCancelBtn:SetText(nameFirstMode and "暂用宝匠" or "取消")
+    end
+    if nameConfirmBtn then
+        nameConfirmBtn:SetText(nameFirstMode and "挂匾开张" or "确认修改")
+    end
+    if nameInput then
+        nameInput:SetText(nameFirstMode and "" or Store.ShopName())
+    end
+    Audio.Play("click", 0.65)
+    nameMask:SetVisible(true)
+end
 
 local function advanceToNextDay()
     local d, delivered, expired, returns, totalFine = Economy.AdvanceDay()
@@ -95,56 +117,78 @@ end
 
 function M.Build()
     local topbar = Kit.Topbar {
-        titleText = Store.ShopName() .. "珠宝",
+        titleText = Store.ShopName(),
         titleId = "homeShopTitle",
+        onTitleClick = function() openRenameModal(false) end,
         hideSettings = true,
     }
-    shopTitleLbl = (topbar --[[@as { backBtn: Label }]]).backBtn
+    shopTitleLbl = topbar.titleLbl
 
-    -- 初次开张起号弹窗
+    -- 开张起名 / 随时改店名弹窗
     nameInput = UI.TextField {
-        width = "100%", height = 40, placeholder = "拾光（最多4字）",
-        fontSize = 14, textColor = C.paper,
-        backgroundColor = { 16, 12, 10, 240 }, borderColor = C.line2, borderWidth = 1, borderRadius = 8,
+        width = "100%", height = 40, placeholder = "输入店名（最多6字）",
+        maxLength = 6,
+        fontSize = 14, textColor = C.paper, placeholderColor = C.text3,
+        backgroundColor = { 16, 12, 10, 240 }, borderColor = C.line2, focusedBorderColor = C.gold,
+        borderWidth = 1, borderRadius = 8,
+    }
+    nameTitleLbl = UI.Label {
+        text = "给铺子起个号", fontSize = 17, fontFamily = "serif", fontWeight = "bold",
+        fontColor = C.gold, alignSelf = "center", whiteSpace = "nowrap",
+    }
+    nameSubLbl = UI.Label {
+        text = "一盏灯、一把镊，小店今日开张", fontSize = 12,
+        fontColor = C.text2, alignSelf = "center", whiteSpace = "nowrap",
+    }
+    nameCancelBtn = Kit.Btn {
+        text = "取消", variant = "secondary", flexGrow = 1, flexBasis = 0, height = 42, fontSize = 13,
+        onClick = function()
+            if nameFirstMode then
+                Store.SetShopName("宝匠珠宝")
+                Kit.RefreshChrome()
+            end
+            nameMask:SetVisible(false)
+        end,
+    }
+    nameConfirmBtn = Kit.Btn {
+        text = "确认修改", variant = "gold", flexGrow = 1, flexBasis = 0, height = 42, fontSize = 13,
+        onClick = function()
+            local rawTxt = nameInput and nameInput:GetText() or ""
+            local trimmed = rawTxt:gsub("^%s+", ""):gsub("%s+$", "")
+            if not nameFirstMode and trimmed == "" then
+                Kit.ShowToast("店名不能为空", true)
+                return
+            end
+            local newName = Store.SetShopName(trimmed)
+            nameMask:SetVisible(false)
+            Kit.RefreshChrome()
+            Audio.Play("stamp")
+            Kit.ShowToast("店名已更新为「" .. newName .. "」")
+        end,
     }
     nameMask = UI.Panel {
         position = "absolute", left = 0, top = 0, width = "100%", height = "100%",
-        backgroundColor = { 0, 0, 0, 185 },
+        backgroundColor = { 8, 10, 9, 148 },
         justifyContent = "center", alignItems = "center",
         visible = false, zIndex = 60, pointerEvents = "auto",
+        onClick = function()
+            if not nameFirstMode then
+                nameMask:SetVisible(false)
+            end
+        end,
         children = {
             Kit.SkinPanel {
                 skin = "modal",
                 width = "90%", maxWidth = 390, padding = 20, gap = 12,
+                pointerEvents = "auto",
+                onClick = function() end,
                 children = {
-                    UI.Label { text = "给铺子起个号", fontSize = 17, fontFamily = "serif", fontWeight = "bold", fontColor = C.gold, alignSelf = "center" },
-                    UI.Label { text = "一盏灯、一把镊，小店今日开张", fontSize = 12, fontColor = C.text2, alignSelf = "center" },
+                    nameTitleLbl,
+                    nameSubLbl,
                     nameInput,
                     UI.Panel {
                         width = "100%", flexDirection = "row", gap = 8,
-                        children = {
-                            Kit.Btn {
-                                text = "暂用宝匠", variant = "secondary", flexGrow = 1,
-                                onClick = function()
-                                    Store.state.shopName = "宝匠"
-                                    Store.MarkDirty()
-                                    nameMask:SetVisible(false)
-                                    if shopTitleLbl then shopTitleLbl:SetText("宝匠珠宝") end
-                                end,
-                            },
-                            Kit.Btn {
-                                text = "挂匾开张", variant = "primary", flexGrow = 1,
-                                onClick = function()
-                                    local txt = (nameInput and nameInput:GetText() or ""):gsub("^%s+", ""):gsub("%s+$", "")
-                                    Store.state.shopName = (txt ~= "") and txt or "宝匠"
-                                    Store.MarkDirty()
-                                    Store.Flush()
-                                    nameMask:SetVisible(false)
-                                    if shopTitleLbl then shopTitleLbl:SetText(Store.ShopName() .. "珠宝") end
-                                    Audio.Play("stamp")
-                                end,
-                            },
-                        },
+                        children = { nameCancelBtn, nameConfirmBtn },
                     },
                 },
             },
@@ -424,11 +468,15 @@ function M.Enter(data)
     if nameMask then nameMask:SetVisible(false) end
     if dayConfirmMask then dayConfirmMask:SetVisible(false) end
     S = { plaqueRects = nil, hotspots = {}, navPress = nil }
-    if shopTitleLbl then shopTitleLbl:SetText(Store.ShopName() .. "珠宝") end
+    if shopTitleLbl then shopTitleLbl:SetText(Store.ShopName()) end
     Kit.RefreshChrome()
 
     local needName = (not data.qaBoot) and (not Store.state.shopName or Store.state.shopName == "")
-    if nameMask then nameMask:SetVisible(needName) end
+    if needName then
+        openRenameModal(true)
+    elseif nameMask then
+        nameMask:SetVisible(false)
+    end
 end
 
 function M.Update(_)
@@ -464,6 +512,11 @@ function M._GetQa()
         openDayConfirm = openDayConfirm,
         dayConfirmMask = dayConfirmMask,
         dayCfmOkBtn = dayCfmOkBtn,
+        openRenameModal = openRenameModal,
+        nameMask = nameMask,
+        nameInput = nameInput,
+        nameConfirmBtn = nameConfirmBtn,
+        shopTitleLbl = shopTitleLbl,
         plaqueRects = function() return S and S.plaqueRects or nil end,
         hotspots = function() return S and S.hotspots or {} end,
     }

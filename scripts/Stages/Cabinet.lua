@@ -536,8 +536,8 @@ function M.Build()
         end
         if sel.kind == "rough" and sel.rough then
             local r = sel.rough
-            if slotNo == 2 then
-                App.Goto("market_hub", { view = "buyback_shop", buybackTab = "rough" })
+            if slotNo == 2 or r.kind == "fossil" then
+                App.Goto("market_hub", { view = "buyback_shop", buybackTab = (r.kind == "fossil") and "fossil" or "rough" })
                 return
             end
             removeWarehouseRough(r)

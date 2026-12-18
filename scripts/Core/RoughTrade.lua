@@ -5,7 +5,9 @@ local Economy = require("Core/Economy")
 local Pack = require("Core/Pack")
 local Species = require("Data/Species")
 local JadeData = require("Data/JadeData")
+local JadeField = require("Core/JadeField")
 local MetalData = require("Data/MetalData")
+local FossilData = require("Data/FossilData")
 local MultiData = require("Data/MultiData")
 local BeadData = require("Data/BeadData")
 local CertData = require("Data/CertData")
@@ -49,47 +51,52 @@ local BUYER_POOL = {
     {
         id = "jade_boss",
         client = "南市玉器行",
-        role = "玉石行东",
+        role = "鹰眼行家",
         portrait = "Textures/Clients/jade_boss.png",
         loLine = "皮面平平，稳价收一块",
         hiLine = "这皮相我看得准",
         style = "steady",
+        archetype = "master",
     },
     {
         id = "collector",
         client = "城东藏家",
-        role = "稀珍藏家",
+        role = "豪气追窗",
         portrait = "Textures/Clients/eastern_collector.png",
         loLine = "蒙头拼个内里造化",
         hiLine = "这表现敢往上加价",
         style = "bold",
+        archetype = "chaser",
     },
     {
         id = "silver_boss",
         client = "街口银楼",
-        role = "金银行东",
+        role = "看窗抢货",
         portrait = "Textures/Clients/silver_merchant.png",
         loLine = "按外相市价现结",
         hiLine = "带窗见绿我就多出",
         style = "steady",
+        archetype = "chaser",
     },
     {
         id = "tea_scholar",
         client = "茶馆雅客",
-        role = "鉴藏名士",
+        role = "鉴玉名士",
         portrait = "Textures/Clients/tea_scholar.png",
         loLine = "拿回去亲自慢慢解",
         hiLine = "打灯看着水头足，加收",
         style = "bold",
+        archetype = "master",
     },
     {
         id = "embroidery_lady",
         client = "林家绣楼",
-        role = "定制东家",
+        role = "迷绿东家",
         portrait = "Textures/Clients/embroidery_lady.png",
         loLine = "看着勉强，按普通料收",
         hiLine = "底色透润，我高价收了",
         style = "bold",
+        archetype = "chaser",
     },
 }
 
@@ -127,12 +134,103 @@ local function countShallowCracks(r)
     return shallow
 end
 
+function M.AnalyzePlayerWindows(r)
+    if not r or Pack.CategoryOf(r) ~= "jade" then return nil end
+    if type(r.preWindows) ~= "table" or #r.preWindows == 0 or not r.J then return nil end
+
+    local surfZ = JadeData.SurfaceZhong(r)
+    local zCore = tonumber(r.zhong) or surfZ
+    local cCore = tonumber(r.colorAmt) or 0.25
+    local bestWinEst, sumWinEst = 0, 0
+    local bestGreen, sumGreen, sumCot = 0, 0, 0
+    local anyWindowCrack = false
+    local hitCrackIdx = {}
+    local nWin = 0
+
+    for _, pw in ipairs(r.preWindows) do
+        if type(pw) == "table" then
+            nWin = nWin + 1
+            local px = tonumber(pw.x) or 0
+            local py = tonumber(pw.y) or 0
+            local pz = tonumber(pw.z) or -0.8
+            local pts = {
+                { px, py, pz },
+                { px + 0.07, py, pz },
+                { px - 0.07, py, pz },
+                { px, py + 0.07, pz },
+                { px, py - 0.07, pz },
+            }
+            local grSum, cotSum, dirtSum, mossSum = 0, 0, 0, 0
+            for _, pt in ipairs(pts) do
+                local gr, cot, dt, ms = JadeField.JadeAt(pt[1], pt[2], pt[3], r.J)
+                grSum = grSum + (gr or 0)
+                cotSum = cotSum + (cot or 0)
+                dirtSum = dirtSum + (dt or 0)
+                mossSum = mossSum + (ms or 0)
+            end
+            local gAvg = grSum / 5
+            local effCot = max(cotSum / 5, (dirtSum / 5) * 0.85, (mossSum / 5) * 0.72)
+            local winCrack, _, ci = JadeData.AnyCrackNear(r, px, py, pz, (tonumber(pw.r) or 0.20) * 0.72, false)
+            if winCrack then
+                anyWindowCrack = true
+                if ci then hitCrackIdx[ci] = true end
+            end
+            local wVal = JadeData.EstimateWindowMarketVal(r, surfZ, gAvg, effCot, winCrack and 1 or 0)
+            if wVal > bestWinEst then bestWinEst = wVal end
+            sumWinEst = sumWinEst + wVal
+            if gAvg > bestGreen then bestGreen = gAvg end
+            sumGreen = sumGreen + gAvg
+            sumCot = sumCot + effCot
+        end
+    end
+    if nWin == 0 then return nil end
+
+    local avgWinEst = sumWinEst / nWin
+    local avgCotton = sumCot / nWin
+    local effWinVal = (nWin == 1) and bestWinEst or (bestWinEst * 0.45 + avgWinEst * 0.55)
+    if anyWindowCrack then
+        effWinVal = effWinVal * 0.58
+    end
+
+    local hiddenShallowCracks = 0
+    for ci, c in ipairs(JadeData.CracksOf(r) or {}) do
+        if type(c) == "table" and c.deep ~= true and not hitCrackIdx[ci] then
+            hiddenShallowCracks = hiddenShallowCracks + 1
+        end
+    end
+
+    local isThinRind = ((surfZ - zCore) >= 0.10) or ((bestGreen - cCore) >= 0.18)
+    local hasHiddenGoodCore = ((zCore - surfZ) >= 0.10) or ((cCore - bestGreen) >= 0.14)
+    local isGoodWindow = (not anyWindowCrack) and (bestGreen >= 0.30 or surfZ >= 0.56) and (avgCotton < 0.32)
+
+    return {
+        winCount = nWin,
+        effWinVal = max(120, Config.RoundPrice(effWinVal)),
+        bestWinEst = max(120, Config.RoundPrice(bestWinEst)),
+        bestGreen = bestGreen,
+        avgGreen = sumGreen / nWin,
+        avgCotton = avgCotton,
+        anyWindowCrack = anyWindowCrack,
+        isGoodWindow = isGoodWindow,
+        hiddenShallowCracks = hiddenShallowCracks,
+        isThinRind = isThinRind,
+        hasHiddenGoodCore = hasHiddenGoodCore,
+        surfZ = surfZ,
+    }
+end
+
 function M.ExteriorMarketVal(r)
     if not r then return 0 end
     Pack.EnsureShape(r)
     local cat = Pack.CategoryOf(r)
-    if cat == "jade" then
+    if cat == "fossil" then
+        return max(2000, Config.RoundPrice(tonumber(r.sellVal) or 20000))
+    elseif cat == "jade" then
         local base = JadeData.EstimateRoughAsk(r, 1.0)
+        local winInfo = M.AnalyzePlayerWindows(r)
+        if winInfo and r.playerWindowed then
+            return max(200, Config.RoundPrice(winInfo.effWinVal * 0.80 + base * 0.20))
+        end
         local sc = countShallowCracks(r)
         local scMul = (sc == 0 and 1.00) or (sc == 1 and 0.84) or 0.70
         return max(200, Config.RoundPrice(base * scMul))
@@ -229,6 +327,9 @@ function M.TrueOpenedValue(r)
             }
     elseif cat == "curio" then
         return max(500, tonumber(r.sellVal) or 2000), r.name or "天然奇物", "完整奇珍", { cat = "curio" }
+    elseif cat == "fossil" then
+        local fv = max(2000, Config.RoundPrice(tonumber(r.sellVal) or 20000))
+        return fv, r.name or "远古化石", (r.gradeLabel or "完整全品") .. " · " .. (r.era or "古生物化石"), { cat = "fossil", fossilId = r.fossilId }
     end
     local sp = Species.SPECIES[r.species or "amethyst"] or Species.SPECIES.amethyst
     local sh = Pack.Shape3D(r.shapeId)
@@ -259,27 +360,60 @@ function M.InspectInfo(r)
     local shallowCracks = (cat == "jade") and countShallowCracks(r) or 0
 
     local family, colorHint, physHint
-    if cat == "jade" then
+    if cat == "fossil" then
+        local fdef = FossilData.Get(r.fossilId)
+        family = (r.era or (fdef and fdef.era) or "太古地质遗珍") .. " · " .. (r.gradeLabel or "完整全品")
+        colorHint = string.format("参考市价：%s元", fmtCoins(extVal))
+        physHint = (r.note and r.note ~= "") and r.note or (fdef and fdef.note) or "深层高价古化石标本"
+    elseif cat == "jade" then
         local orig = JadeData.ORIGINS[r.originId or "xinchang"] or JadeData.ORIGINS.xinchang
         local rind = (JadeData.RINDS[r.rind] and JadeData.RINDS[r.rind].name) or "沙皮"
         local prefix = (r.stone == "jade") and orig.name or (r.originName or JadeData.StoneName(r.stone))
         family = prefix .. " · " .. rind
-        if hasWin then
+        local winInfo = hasWin and M.AnalyzePlayerWindows(r) or nil
+        if winInfo then
+            local zw = JadeData.ZhongWord(winInfo.surfZ or JadeData.SurfaceZhong(r), r.stone)
+            local cw = JadeData.ColorWord(r.hue or "green", winInfo.bestGreen or 0.35, r.stone)
+            if r.playerWindowed then
+                colorHint = string.format("自擦%d窗：见%s · %s", floor(winInfo.winCount), zw, cw)
+            else
+                colorHint = string.format("窗口打灯：见%s · %s", zw, cw)
+            end
+            if winInfo.anyWindowCrack then
+                physHint = "窗上已见裂纹 · 买家必将压价"
+            elseif shallowCracks >= 1 then
+                physHint = string.format("窗面洁净 · 别处隐见 %d 道浅裂", floor(shallowCracks))
+            else
+                physHint = "窗面洁净透光 · 内部切后方知"
+            end
+        elseif hasWin then
             local hDef = JadeData.HUES and JadeData.HUES[r.hue or "green"]
             local zw = JadeData.ZhongWord(JadeData.SurfaceZhong(r), r.stone)
             colorHint = string.format("窗口打灯：见%s · %s", zw, (hDef and hDef.name) or "绿")
+            physHint = (shallowCracks >= 1)
+                and string.format("皮见 %d 道浅裂 · 深裂未明", shallowCracks)
+                or "皮面无明裂 · 内部切后方知"
         elseif r.songhua and r.mang then
             colorHint = "皮相打灯：见松花伴莽带"
+            physHint = (shallowCracks >= 1)
+                and string.format("皮见 %d 道浅裂 · 深裂未明", shallowCracks)
+                or "皮面无明裂 · 内部切后方知"
         elseif r.songhua then
             colorHint = "皮相打灯：表皮散见松花"
+            physHint = (shallowCracks >= 1)
+                and string.format("皮见 %d 道浅裂 · 深裂未明", shallowCracks)
+                or "皮面无明裂 · 内部切后方知"
         elseif r.mang then
             colorHint = "皮相打灯：隐见细密莽带"
+            physHint = (shallowCracks >= 1)
+                and string.format("皮见 %d 道浅裂 · 深裂未明", shallowCracks)
+                or "皮面无明裂 · 内部切后方知"
         else
             colorHint = "皮相打灯：全皮紧致难透光"
+            physHint = (shallowCracks >= 1)
+                and string.format("皮见 %d 道浅裂 · 深裂未明", shallowCracks)
+                or "皮面无明裂 · 内部切后方知"
         end
-        physHint = (shallowCracks >= 1)
-            and string.format("皮见 %d 道浅裂 · 深裂未明", shallowCracks)
-            or "皮面无明裂 · 内部切后方知"
     elseif cat == "ore" then
         family = r.veinName or ((r.oreType == "silver") and "原生银矿脉" or "原生金矿脉")
         colorHint = (r.clue or "含脉原矿") .. " · 纯度须火炼"
@@ -354,56 +488,129 @@ function M.BuildBuyerOffers(r)
     if not r then return {} end
     local info = M.InspectInfo(r)
     local extVal = info.extVal
+    local cat = info.cat
     local day = (Store.state and Store.state.day) or 1
     local ep = buybackEpoch()
     local rng = makeRng(hashSeed(r, day * 37 + ep * 101 + 11))
 
-    local idx1 = floor(rng() * #BUYER_POOL) + 1
-    local idx2 = ((idx1 + floor(rng() * (#BUYER_POOL - 1))) % #BUYER_POOL) + 1
-    local b1 = BUYER_POOL[idx1] or BUYER_POOL[1]
-    local b2 = BUYER_POOL[idx2] or BUYER_POOL[2]
+    local masters = { BUYER_POOL[1], BUYER_POOL[4] }
+    local chasers = { BUYER_POOL[2], BUYER_POOL[3], BUYER_POOL[5] }
+    local b1, b2
+    local hasMaster = (rng() < 0.48)
+    if hasMaster then
+        local mPick = masters[floor(rng() * #masters) + 1] or masters[1]
+        local cPick = chasers[floor(rng() * #chasers) + 1] or chasers[1]
+        if rng() < 0.5 then
+            b1, b2 = mPick, cPick
+        else
+            b1, b2 = cPick, mPick
+        end
+    else
+        local c1 = floor(rng() * #chasers) + 1
+        local c2 = ((c1 + floor(rng() * (#chasers - 1))) % #chasers) + 1
+        b1, b2 = chasers[c1] or chasers[1], chasers[c2] or chasers[2]
+    end
 
-    -- 原石直卖略低于精工切出，但保留皮相博弈涨跌波动；玩家自擦过窗/剥皮按真实外相成交
-    local m1 = 0.64 + rng() * 0.16
-    local m2 = 0.56 + rng() * 0.36
-    local p1 = max(40, Config.RoundPrice(extVal * m1))
-    local p2 = max(40, Config.RoundPrice(extVal * m2))
+    local winInfo = (cat == "jade") and M.AnalyzePlayerWindows(r) or nil
+    local baseAsk = (cat == "jade") and max(200, JadeData.EstimateRoughAsk(r, 1.0)) or extVal
 
-    -- 仅对刚拍回未动过的全皮原石做防套利折价封顶；玩家自己擦过窗/剥过皮则按真实外相成交
     local paid = tonumber(r.costPaid) or 0
-    local playerWorked = (r.playerWindowed == true) or (r.preStripped == true)
-    if paid > 0 and not playerWorked then
-        p1 = min(p1, max(40, floor(paid * 0.72)))
-        p2 = min(p2, max(40, floor(paid * 0.78)))
+    local workedNewWindow = (r.playerWindowed == true) and (not r.hadAuctionWindow or #(r.preWindows or {}) > (tonumber(r.auctionWinCount) or 0))
+    local playerWorked = workedNewWindow or (r.preStripped == true)
+    local applyShopCap = (paid > 0 and not playerWorked)
+
+    local function priceAndLineFor(b, slotIdx)
+        local pr, line
+        if cat == "fossil" then
+            local integ = tonumber(r.integrity) or 1.0
+            if b.archetype == "master" or b.id == "collector" then
+                local mul = (integ >= 1.25 and (1.02 + rng() * 0.36)) or (0.86 + rng() * 0.38)
+                pr = max(500, Config.RoundPrice(extVal * mul))
+                line = (integ >= 1.25) and "品相罕见完整，高价收藏！" or "这件古化石难得，实在价收"
+            else
+                local mul = (slotIdx == 1) and (0.58 + rng() * 0.16) or (0.70 + rng() * 0.18)
+                pr = max(500, Config.RoundPrice(extVal * mul))
+                line = (slotIdx == 1) and "罕见古化石，按行内市价收" or "古物稀奇，我多添一点"
+            end
+            return pr, line
+        end
+
+        if cat == "jade" and winInfo then
+            local wVal = winInfo.effWinVal
+            if b.archetype == "master" then
+                if winInfo.anyWindowCrack then
+                    pr = max(60, Config.RoundPrice(wVal * (0.34 + rng() * 0.16)))
+                    line = "窗边已见裂纹，只能压价收"
+                elseif winInfo.hiddenShallowCracks >= 1 then
+                    pr = max(60, Config.RoundPrice(min(wVal, baseAsk) * (0.44 + rng() * 0.20)))
+                    line = "窗擦得巧，可背面压灯见裂"
+                elseif winInfo.isThinRind and rng() < 0.85 then
+                    pr = max(60, Config.RoundPrice(min(wVal, baseAsk) * (0.48 + rng() * 0.22)))
+                    line = "色浮皮口内里恐垮，只给稳价"
+                elseif winInfo.hasHiddenGoodCore and rng() < 0.85 then
+                    pr = max(80, Config.RoundPrice(max(wVal, baseAsk) * (1.02 + rng() * 0.28)))
+                    line = "别处压灯水头极足，实在高价收"
+                else
+                    pr = max(60, Config.RoundPrice(wVal * (0.72 + rng() * 0.18)))
+                    line = "皮窗相符，按行内公道价收"
+                end
+            else
+                if winInfo.anyWindowCrack then
+                    pr = max(60, Config.RoundPrice(wVal * (0.38 + rng() * 0.18)))
+                    line = "窗上就带裂，不敢高收"
+                elseif winInfo.isGoodWindow then
+                    local mul = (b.id == "collector") and (1.18 + rng() * 0.62) or (1.10 + rng() * 0.50)
+                    pr = max(80, Config.RoundPrice(wVal * mul))
+                    line = (b.id == "collector") and "这口窗水头绝了！我高价拿下" or "窗口翠色真透，我加价抢收"
+                else
+                    pr = max(60, Config.RoundPrice(wVal * (0.64 + rng() * 0.22)))
+                    line = "窗口表现一般，按市价现结"
+                end
+            end
+        else
+            local mul = (slotIdx == 1) and (0.64 + rng() * 0.16) or (0.56 + rng() * 0.36)
+            pr = max(40, Config.RoundPrice(extVal * mul))
+            if b.archetype == "master" and info.shallowCracks >= 1 then
+                pr = min(pr, max(40, Config.RoundPrice(extVal * (0.48 + rng() * 0.18))))
+                line = "皮见浅裂，得压点价"
+            elseif info.shallowCracks >= 1 and pr < extVal * 0.98 then
+                line = "皮见浅裂，得压点价"
+            elseif info.hasWin and pr >= extVal * 1.02 then
+                line = "窗口水头不错，我高收"
+            else
+                line = (pr >= extVal * 1.04) and b.hiLine or b.loLine
+            end
+        end
+
+        if applyShopCap then
+            local capMul = (slotIdx == 1) and 0.72 or 0.78
+            pr = min(pr, max(40, floor(paid * capMul)))
+        end
+        return pr, line
     end
 
-    local function pickLine(b, pr)
-        if info.shallowCracks >= 1 and pr < extVal * 0.98 then
-            return "皮见浅裂，得压点价"
-        end
-        if info.hasWin and pr >= extVal * 1.02 then
-            return "窗口水头不错，我高收"
-        end
-        return (pr >= extVal * 1.04) and b.hiLine or b.loLine
-    end
+    local p1, l1 = priceAndLineFor(b1, 1)
+    local p2, l2 = priceAndLineFor(b2, 2)
 
     return {
         {
             idx = 1,
             client = b1.client,
             role = b1.role,
+            archetype = b1.archetype,
             portrait = b1.portrait,
             style = b1.style,
-            line = pickLine(b1, p1),
+            line = l1,
             price = p1,
         },
         {
             idx = 2,
             client = b2.client,
             role = b2.role,
+            archetype = b2.archetype,
             portrait = b2.portrait,
             style = b2.style,
-            line = pickLine(b2, p2),
+            line = l2,
             price = p2,
         },
     }
@@ -439,6 +646,51 @@ function M.ExecuteSale(r, buyerIdx)
     Store.MarkDirty()
     Store.Flush()
 
+    local cat = Pack.CategoryOf(r)
+    if cat == "fossil" then
+        local fVal = max(2000, Config.RoundPrice(tonumber(r.sellVal) or 20000))
+        local sold = offer.price
+        local delta = sold - fVal
+        local fRatio = sold / max(1, fVal)
+        local verdict, badge, moodTag, moodLine, summary
+        if fRatio >= 1.05 then
+            verdict = "big_win"
+            badge = "高价藏出"
+            moodTag = "喜获至宝"
+            moodLine = "太古遗珍品相绝佳，千金难买心头好！"
+            summary = string.format("溢价成交 %s元（参考 %s元）", fmtCoins(sold), fmtCoins(fVal))
+        elseif fRatio < 0.72 then
+            verdict = "slight_miss"
+            badge = "折价脱手"
+            moodTag = "暗自窃喜"
+            moodLine = "捡了个古生物大漏，多谢让利！"
+            summary = string.format("低于参考约 %s元", fmtCoins(-delta))
+        else
+            verdict = "fair"
+            badge = "稳妥落袋"
+            moodTag = "满意成交"
+            moodLine = "好标本！银货两讫，交个藏友。"
+            summary = string.format("现结 %s元（参考 %s元）", fmtCoins(sold), fmtCoins(fVal))
+        end
+        return true, {
+            isRoughCut = false,
+            soldPrice = sold,
+            buyer = offer,
+            trueVal = fVal,
+            trueName = r.name or "远古化石",
+            cutNote = (r.gradeLabel or "完整") .. " · " .. (r.era or "化石标本"),
+            cutSpec = nil,
+            npcMoodTag = moodTag,
+            npcMoodLine = moodLine,
+            delta = delta,
+            verdict = verdict,
+            badge = badge,
+            summary = summary,
+            glowRgb = Pack.RoughGlowRgb(r) or { 0.92, 0.74, 0.34 },
+            sprite = Pack.RoughSprite(r),
+        }
+    end
+
     local trueVal, trueName, cutNote, cutSpec = M.TrueOpenedValue(r)
     local sold = offer.price
     local delta = sold - trueVal
@@ -448,8 +700,15 @@ function M.ExecuteSale(r, buyerIdx)
     local npcMoodTag = "点头称善"
     local npcMoodLine = "成色地道，价钱公道，双赢！"
     local summary = ""
+    local isTopGlassGreen = (type(cutSpec) == "table" and cutSpec.cat == "jade" and (tonumber(cutSpec.zhong) or 0) >= 0.80 and (tonumber(cutSpec.colorAmt) or 0) >= 0.45 and ratio >= 1.20)
 
-    if ratio >= 1.80 then
+    if isTopGlassGreen or ratio >= 2.20 then
+        verdict = "miss"
+        badge = "卖飞神料！"
+        npcMoodTag = "狂喜拍案"
+        npcMoodLine = string.format("天啊！竟切出%s，今儿彻底发财！", trueName)
+        summary = string.format("卖飞约 %s元 · 买家爆赚", fmtCoins(-delta))
+    elseif ratio >= 1.65 then
         verdict = "miss"
         badge = "错失大货"
         npcMoodTag = "狂喜拍案"
@@ -461,13 +720,15 @@ function M.ExecuteSale(r, buyerIdx)
         npcMoodTag = "暗自得意"
         npcMoodLine = string.format("稳赚！竟出了%s，好眼力！", trueName)
         summary = string.format("少卖约 %s元", fmtCoins(-delta))
-    elseif ratio < 0.50 then
+    elseif ratio < 0.62 then
         verdict = "big_win"
-        badge = "神机止损"
+        badge = (r.playerWindowed == true) and "钓鱼大胜" or "神机止损"
         npcMoodTag = "捶胸顿足"
-        npcMoodLine = string.format("栽了！%s，亏麻了！", cutNote or "内里崩裂")
+        npcMoodLine = (r.playerWindowed == true)
+            and string.format("栽了！%s，窗好里垮亏麻了！", cutNote or "内里崩裂")
+            or string.format("栽了！%s，亏麻了！", cutNote or "内里崩裂")
         summary = string.format("成功止损净赚 +%s元", fmtCoins(delta))
-    elseif ratio < 0.82 then
+    elseif ratio < 0.84 then
         verdict = "win"
         badge = "慧眼止损"
         npcMoodTag = "连连叹气"
@@ -480,6 +741,7 @@ function M.ExecuteSale(r, buyerIdx)
     end
 
     return true, {
+        isRoughCut = true,
         soldPrice = sold,
         buyer = offer,
         trueVal = trueVal,
@@ -766,6 +1028,9 @@ function M.BuildAssetOffers(asset)
     end
     local info = M.AssetBaseValue(asset)
     if not info then return {} end
+    if info.kind == "rough" and asset.rough then
+        return M.BuildBuyerOffers(asset.rough)
+    end
 
     local day = (Store.state and Store.state.day) or 1
     local ep = buybackEpoch()
@@ -859,9 +1124,7 @@ end
 function M.ExecuteAssetSale(asset, buyerIdx)
     if type(asset) ~= "table" then return false, "无效货品" end
     if asset.kind == "rough" and asset.rough then
-        local ok, res = M.ExecuteSale(asset.rough, buyerIdx)
-        if ok and res then res.isRoughCut = true end
-        return ok, res
+        return M.ExecuteSale(asset.rough, buyerIdx)
     end
 
     local info = M.AssetBaseValue(asset)

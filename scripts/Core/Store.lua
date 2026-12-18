@@ -105,6 +105,7 @@ local function freshState()
         auction = {},
         pubAuction = nil,
         codex = {},
+        mineralCodex = {},
         activeDistrict = "local_pit",
         unlockedDistricts = { local_pit = true },
         concessions = {},
@@ -573,6 +574,21 @@ local function normalizeState(d)
     st.auction = type(d.auction) == "table" and d.auction or {}
     st.pubAuction = type(d.pubAuction) == "table" and d.pubAuction or nil
     st.codex = type(d.codex) == "table" and d.codex or {}
+    st.mineralCodex = {}
+    if type(d.mineralCodex) == "table" then
+        for k, v in pairs(d.mineralCodex) do
+            if type(k) == "string" and k ~= "" and #k <= 64 then
+                if type(v) == "table" then
+                    local cnt = math.max(1, math.floor(tonumber(v.count) or 1))
+                    local bv = math.max(0, math.floor(tonumber(v.bestVal) or 0))
+                    local fd = math.max(1, math.floor(tonumber(v.firstDay) or st.day or 1))
+                    st.mineralCodex[k] = { count = cnt, bestVal = bv, firstDay = fd }
+                elseif v == true or (tonumber(v) or 0) > 0 then
+                    st.mineralCodex[k] = { count = 1, bestVal = 0, firstDay = st.day or 1 }
+                end
+            end
+        end
+    end
     st.activeDistrict = type(d.activeDistrict) == "string" and d.activeDistrict or "local_pit"
     st.unlockedDistricts = type(d.unlockedDistricts) == "table" and d.unlockedDistricts or { local_pit = true }
     st.unlockedDistricts.local_pit = true
@@ -1036,6 +1052,7 @@ local function packCloudData()
         auction = st.auction,
         pubAuction = st.pubAuction,
         codex = st.codex,
+        mineralCodex = st.mineralCodex,
         activeDistrict = st.activeDistrict,
         unlockedDistricts = st.unlockedDistricts,
         concessions = st.concessions,
@@ -1220,6 +1237,7 @@ function M.FetchCloud(cb)
                             auction = cProg and cProg.auction,
                             pubAuction = cProg and cProg.pubAuction,
                             codex = cProg and cProg.codex,
+                            mineralCodex = cProg and cProg.mineralCodex,
                             activeDistrict = cProg and cProg.activeDistrict,
                             unlockedDistricts = cProg and cProg.unlockedDistricts,
                             concessions = cProg and cProg.concessions,
@@ -1584,6 +1602,7 @@ function M.DepositHaulToWarehouse()
     for _, item in ipairs(flat) do
         if type(item) == "table" and item.kind == "curio" and item.curioId then
             M.AddCurio(item.curioId, 1)
+            M.RecordMineralCodex("fossil:" .. tostring(item.curioId), tonumber(item.sellVal) or 0)
             movedCurios = movedCurios + 1
         elseif type(item) == "table" and item.kind == "ore" then
             local clean = sanitizeRawOre(item, #M.state.rawOres + 1)
@@ -1627,6 +1646,11 @@ function M.DepositHaulToWarehouse()
                 end
             end
         elseif #M.state.warehouse < cap then
+            if type(item) == "table" and item.kind == "fossil" and item.fossilId then
+                M.RecordMineralCodex("fossil:" .. tostring(item.fossilId), tonumber(item.sellVal) or 0)
+            elseif type(item) == "table" and item.kind == "jade" then
+                M.RecordMineralCodex("jade:" .. tostring(item.stone or "jade"), tonumber(item.ask) or 0)
+            end
             table.insert(M.state.warehouse, 1, item)
             movedStones = movedStones + 1
         else
@@ -1865,9 +1889,59 @@ function M.AddCurio(id, delta)
     return nxt
 end
 
+function M.RecordMineralCodex(entryKey, estVal)
+    if not M.state or type(entryKey) ~= "string" or entryKey == "" then return false end
+    M.state.mineralCodex = M.state.mineralCodex or {}
+    local cur = M.state.mineralCodex[entryKey]
+    local val = math.max(0, math.floor(tonumber(estVal) or 0))
+    local dayNow = math.max(1, math.floor(tonumber(M.state.day) or 1))
+    if type(cur) ~= "table" then
+        M.state.mineralCodex[entryKey] = { count = 1, bestVal = val, firstDay = dayNow }
+        M.MarkDirty()
+        return true
+    end
+    cur.count = math.max(1, math.floor(tonumber(cur.count) or 0) + 1)
+    if val > (tonumber(cur.bestVal) or 0) then
+        cur.bestVal = val
+    end
+    M.MarkDirty()
+    return false
+end
+
+local function utf8Trunc(str, maxChars)
+    if type(str) ~= "string" then return "" end
+    local clean = str:gsub("[\r\n]", " "):gsub("^%s+", ""):gsub("%s+$", "")
+    if clean == "" then return "" end
+    local lim = math.max(1, math.floor(tonumber(maxChars) or 6))
+    local cnt = 0
+    local outEnd = #clean
+    for pos, _ in utf8.codes(clean) do
+        cnt = cnt + 1
+        if cnt > lim then
+            outEnd = pos - 1
+            break
+        end
+    end
+    return clean:sub(1, outEnd)
+end
+
 function M.ShopName()
-    local n = M.state.shopName
-    return (n and n ~= "") and n or "宝匠"
+    local n = M.state and M.state.shopName
+    if type(n) ~= "string" then return "宝匠珠宝" end
+    local trimmed = n:gsub("^%s+", ""):gsub("%s+$", "")
+    if trimmed == "" or trimmed == "宝匠" then
+        return "宝匠珠宝"
+    end
+    return trimmed
+end
+
+function M.SetShopName(raw)
+    if not M.state then return "宝匠珠宝" end
+    local trimmed = utf8Trunc(tostring(raw or ""), 6)
+    M.state.shopName = (trimmed ~= "") and trimmed or "宝匠珠宝"
+    M.MarkDirty()
+    M.Flush()
+    return M.ShopName()
 end
 
 function M.IsInVault(p)

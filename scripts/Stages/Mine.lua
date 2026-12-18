@@ -323,6 +323,9 @@ local function collectNodule(nd)
             pushUniqueKey(sh.takenNods, nodKey)
         end
         local info = RoughTrade.InspectInfo(nd.rough)
+        if nd.rough and nd.rough.kind == "jade" then
+            Store.RecordMineralCodex("jade:" .. tostring(nd.rough.stone or "jade"), info and info.extVal or trueVal or 0)
+        end
         recordTripItem(MineSummaryModal.BuildThumbEntry({ kind = "rough", rough = nd.rough }), info and info.extVal or 0, 1, 0, 0)
         markShaftDirty(true)
         refreshMineButtons()
@@ -800,6 +803,7 @@ local function collectSpecial(sp)
             pushUniqueKey(sh.takenSpecs, spKey)
         end
         local oreSell = MetalData.OreSellPrice(ore)
+        Store.RecordMineralCodex("ore:" .. tostring(sp.kind or "gold"), oreSell)
         recordTripItem(
             MineSummaryModal.BuildThumbEntry({ kind = "ore", oreType = sp.kind }),
             oreSell,
@@ -866,6 +870,7 @@ local function collectSpecial(sp)
         if sh and spKey then
             pushUniqueKey(sh.takenSpecs, spKey)
         end
+        Store.RecordMineralCodex("fossil:" .. tostring(def.id), def.price or 2000)
         recordTripItem(MineSummaryModal.BuildThumbEntry({ kind = "curio", icon = def.sprite }), def.price or 600, 1, 0, 0)
         markShaftDirty(true)
         refreshMineButtons()
@@ -886,6 +891,54 @@ local function collectSpecial(sp)
         }, function()
             if S and S.overlay and savedPos then
                 S.overlay:SpawnBagFly(savedPos, curioItem, def.glow or sp.glowRgb, 0)
+            end
+            refreshMineButtons()
+        end)
+    elseif sp.kind == "fossil" and sp.fossilItem then
+        local item = {}
+        for k, v in pairs(sp.fossilItem) do item[k] = v end
+        Pack.InitRoughShape(item)
+        local cols, rows = Config.BackpackGrid(Store.state)
+        Store.state.haul = Store.state.haul or {}
+        Pack.EnsurePacked(Store.state.haul, cols, rows)
+        if not Pack.TryAdd(Store.state.haul, cols, rows, item, Config.HasAbility(Store.state, "backpack")) then
+            triggerFullBagBanner(item)
+            return
+        end
+        local savedPos = sp.pos
+        sp.taken = true
+        disposeMineItem(sp)
+        S.artifactsFound = (S.artifactsFound or 0) + 1
+        S.hauledThisTrip = (S.hauledThisTrip or 0) + 1
+        S.floorCollected = (S.floorCollected or 0) + 1
+        S.recentItem = item
+        S.recentItemT = 0.85
+        local sh = curShaft()
+        local spKey = sp.key or sp.idx
+        if sh and spKey then
+            pushUniqueKey(sh.takenSpecs, spKey)
+        end
+        Store.RecordMineralCodex("fossil:" .. tostring(item.fossilId or "amber_fossil"), item.sellVal or 0)
+        recordTripItem(MineSummaryModal.BuildThumbEntry({ kind = "fossil", icon = item.sprite }), item.sellVal or 20000, 1, 0, 0)
+        markShaftDirty(true)
+        refreshMineButtons()
+
+        Audio.Play("reveal", 0.96)
+        Audio.Play("sparkle", 0.92)
+        Audio.Play("stamp", 0.80)
+        if savedPos then S.lampTarget = savedPos end
+        openReveal({
+            tier = 3,
+            stars = min(MineData.STAR_MAX or 10, 4 + (item.rarity or 3)),
+            maxStars = MineData.STAR_MAX or 10,
+            ribbon = "发掘古化石",
+            image = item.sprite,
+            name = item.name or "远古化石",
+            note = string.format("%s · 估%s", item.gradeLabel or "完整", Kit.FmtMoney(item.sellVal or 0, "元")),
+            rgb = item.glow or sp.glowRgb or { 242, 186, 92 },
+        }, function()
+            if S and S.overlay and savedPos then
+                S.overlay:SpawnBagFly(savedPos, item, item.glow or sp.glowRgb, 0)
             end
             refreshMineButtons()
         end)

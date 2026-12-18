@@ -2,6 +2,7 @@
 local Species = require("Data/Species")
 local JadeData = require("Data/JadeData")
 local MetalData = require("Data/MetalData")
+local FossilData = require("Data/FossilData")
 local Rough = require("Gem/Rough")
 
 local M = {}
@@ -79,6 +80,7 @@ M.CATEGORY_COLOR = {
     crystal = { 116, 212, 244, 240 },
     ore = { 236, 194, 88, 240 },
     curio = { 255, 216, 112, 240 },
+    fossil = { 242, 186, 92, 240 },
 }
 
 local SANDY_RINDS = { huangsha = true, baiyan = true, sajin = true, baishipi = true }
@@ -89,6 +91,7 @@ local DEPTH_ORIG = { [1] = "浅层砂岩", [2] = "中层石英脉", [3] = "深�
 
 function M.CategoryOf(r)
     if not r then return "gem" end
+    if r.kind == "fossil" then return "fossil" end
     if r.kind == "curio" then return "curio" end
     if r.kind == "ore" then return "ore" end
     if r.kind == "jade" then return "jade" end
@@ -115,6 +118,9 @@ function M.RoughGlowRgb(r)
         return (r.oreType == "silver") and { 0.78, 0.84, 0.92 } or { 0.94, 0.76, 0.28 }
     elseif cat == "curio" then
         return { 0.96, 0.82, 0.38 }
+    elseif cat == "fossil" then
+        local fdef = FossilData.Get(r.fossilId)
+        return (type(r.glow) == "table" and r.glow) or (fdef and fdef.glow) or { 0.92, 0.72, 0.34 }
     end
     return nil
 end
@@ -140,6 +146,10 @@ function M.DisplayLabel(r)
     if cat == "curio" then
         return r.name or "天然奇物"
     end
+    if cat == "fossil" then
+        local fdef = FossilData.Get(r.fossilId)
+        return r.name or (fdef and fdef.name) or "远古化石"
+    end
     if cat == "ore" then
         return (r.oreType == "silver") and "原生银矿" or "原生金矿"
     end
@@ -163,6 +173,11 @@ function M.ClueLine(r)
     if cat == "curio" then
         return (r.effectShort and r.effectShort ~= "") and r.effectShort or "镇店天然奇物"
     end
+    if cat == "fossil" then
+        local fdef = FossilData.Get(r.fossilId)
+        local era = r.era or (fdef and fdef.era) or "远古地质遗珍"
+        return string.format("%s · %s", r.gradeLabel or "完整古件", era)
+    end
     if cat == "crystal" then
         return string.format("已剥原晶 · %.2fct可直切", tonumber(r.roughCt) or 0)
     end
@@ -180,6 +195,11 @@ function M.ClueLine(r)
 end
 
 local function pickSprite(r)
+    if r.kind == "fossil" then
+        if r.sprite and r.sprite ~= "" then return r.sprite end
+        local fdef = FossilData.Get(r.fossilId)
+        return (fdef and fdef.sprite) or "Textures/Rough/curio_amber_fossil.png"
+    end
     if r.kind == "curio" then
         if r.sprite and r.sprite ~= "" then return r.sprite end
         return (r.curioId == "water_crystal") and "Textures/Rough/curio_water_crystal.png" or "Textures/Rough/curio_amber_fossil.png"
@@ -295,6 +315,15 @@ end
 
 function M.EnsureShape(r)
     if not r then return r end
+    if r.kind == "fossil" then
+        local fdef = FossilData.Get(r.fossilId)
+        local sid = r.shapeId or (fdef and fdef.shapeId) or "s1x1"
+        r.shapeId = M.SHAPES[sid] and sid or "s1x1"
+        r.rot = 0
+        r.sprite = pickSprite(r)
+        r.label = M.DisplayLabel(r)
+        return r
+    end
     if r.kind == "curio" then
         r.shapeId = "s1x1"
         r.rot = 0
@@ -418,6 +447,9 @@ function M.StackKey(r)
     M.InitRoughShape(r)
     if r.kind == "curio" then
         return "curio:" .. tostring(r.curioId or r.name or "")
+    end
+    if r.kind == "fossil" then
+        return "fossil:" .. tostring(r.fossilId or r.name or "")
     end
     if r.kind == "ore" then
         return string.format("ore:%s:%s", r.oreType or "gold", r.shapeId or "s1x1")

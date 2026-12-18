@@ -250,6 +250,7 @@ local function takeOut()
 
     Audio.Play("reveal")
     S.revealed = true
+    Store.RecordMineralCodex("gem:" .. tostring(S.rough.species or "amethyst"), (S.rough and tonumber(S.rough.ask)) or 0)
     S.hintMain = string.format("%s · 原晶 %.2fct", sp.name, ct)
     S.hintSub = sp.note
     takeBtn:SetVisible(false)

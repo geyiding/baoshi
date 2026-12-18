@@ -390,10 +390,10 @@ function M.BuildThumbEntry(item)
             sprite = (ot == "silver") and "Textures/Metal/ingot_silver.png" or "Textures/Metal/ingot_gold.png",
             glowRgb = (ot == "silver") and { 0.80, 0.84, 0.90 } or { 0.95, 0.80, 0.28 },
         }
-    elseif item.kind == "curio" then
+    elseif item.kind == "curio" or item.kind == "fossil" then
         return {
             sprite = item.icon,
-            glowRgb = { 0.42, 0.92, 0.68 },
+            glowRgb = (item.kind == "fossil") and { 0.94, 0.74, 0.34 } or { 0.42, 0.92, 0.68 },
         }
     end
     return nil

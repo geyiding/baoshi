@@ -145,7 +145,13 @@ function M.RoughMetaLine(r)
     Pack.InitRoughShape(r)
     local cat = Pack.CategoryOf(r)
     local parts = {}
-    if cat == "crystal" then
+    if cat == "fossil" then
+        parts[#parts + 1] = r.gradeLabel or "完整全品"
+        if (tonumber(r.sellVal) or 0) > 0 then
+            parts[#parts + 1] = "估" .. fmtPrice(r.sellVal)
+        end
+        return table.concat(parts, " · ")
+    elseif cat == "crystal" then
         parts[#parts + 1] = string.format("晶料 %.2fct", tonumber(r.roughCt) or 0)
     elseif cat == "ore" then
         parts[#parts + 1] = "原矿 " .. MetalData.FormatWeight(MetalData.OreWeightG(r))
@@ -198,10 +204,10 @@ local function buildRoughItems()
         if type(r) == "table" then
             Pack.InitRoughShape(r)
             local cat = Pack.CategoryOf(r)
-            local act1 = (r.kind == "ore") and "去提纯" or (r.preStripped and "设计切工" or "去开石")
-            local act2 = (r.kind ~= "curio") and "去收购" or nil
+            local act1 = (r.kind == "fossil") and "去交易" or ((r.kind == "ore") and "去提纯" or (r.preStripped and "设计切工" or "去开石"))
+            local act2 = (r.kind ~= "curio" and r.kind ~= "fossil") and "去收购" or nil
             local hasWin = (r.form == "window" or r.form == "bright" or (type(r.preWindows) == "table" and #r.preWindows > 0))
-            local badge = (cat == "ore") and "矿" or ((cat == "crystal") and "晶" or (hasWin and "窗" or nil))
+            local badge = (cat == "fossil") and "化" or ((cat == "ore") and "矿" or ((cat == "crystal") and "晶" or (hasWin and "窗" or nil)))
             out[#out + 1] = {
                 cat = "rough",
                 kind = "rough",

@@ -243,7 +243,13 @@ local function refreshUI()
     colorLbl:SetStyle({ fontColor = (info.hasWin or not isRoughMode) and C.jade or C.gold })
     physLbl:SetText(info.physHint)
     if inspectNoteLbl then
-        inspectNoteLbl:SetText(isRoughMode and "打灯估价完成，售出当场切开揭晓" or "两位买家已出价，当场现金结算")
+        local noteTxt = "两位买家已出价，当场现金结算"
+        if isRoughMode then
+            noteTxt = (info.cat == "fossil")
+                and "古生物化石整件交易，选定买家当场现结"
+                or "打灯估价完成，售出当场切开揭晓"
+        end
+        inspectNoteLbl:SetText(noteTxt)
     end
 
     for i = 1, 2 do
@@ -268,14 +274,18 @@ local function refreshUI()
         refreshBuyersBtn:SetDisabled(not canFree)
     end
     if isRoughMode then
-        local openTxt = "自己开石"
-        if info.cat == "ore" then
-            openTxt = "去提纯"
-        elseif info.cat == "crystal" then
-            openTxt = "设计切工"
+        if info.cat == "fossil" then
+            selfBtn:SetVisible(false)
+        else
+            local openTxt = "自己开石"
+            if info.cat == "ore" then
+                openTxt = "去提纯"
+            elseif info.cat == "crystal" then
+                openTxt = "设计切工"
+            end
+            selfBtn:SetText(openTxt)
+            selfBtn:SetVisible(true)
         end
-        selfBtn:SetText(openTxt)
-        selfBtn:SetVisible(true)
     elseif state.onSelfOpen then
         selfBtn:SetText(activeAsset.kind == "slab" and "去取料" or (activeAsset.kind == "loose_gem" and "去镶嵌" or "去加工"))
         selfBtn:SetVisible(true)
@@ -355,24 +365,24 @@ function M.EnsureBuilt()
 
     local heroImgCanvas = Kit.Canvas {
         position = "relative",
-        width = 122,
-        height = 122,
+        width = 108,
+        height = 108,
         flexShrink = 0,
         pointerEvents = "none",
         onDraw = function(vg, _, _, cw, ch)
             if state.asset and state.asset.thumb and not (state.asset.kind == "rough" and state.asset.rough) then
-                VaultCatalog.DrawItemThumb(vg, state.asset.thumb, cw * 0.5, ch * 0.5, 106)
+                VaultCatalog.DrawItemThumb(vg, state.asset.thumb, cw * 0.5, ch * 0.5, 96)
                 return
             end
             local r = state.rough or (state.asset and state.asset.rough)
             if not r then return end
-            drawRoughHero(vg, cw * 0.5, ch * 0.5, 114, r, Pack.RoughGlowRgb(r), Pack.RoughSprite(r))
+            drawRoughHero(vg, cw * 0.5, ch * 0.5, 102, r, Pack.RoughGlowRgb(r), Pack.RoughSprite(r))
         end,
     }
     nameLbl = UI.Label {
         text = "彩宝·片岩料",
-        fontSize = 15.5,
-        height = 23,
+        fontSize = 15,
+        height = 22,
         fontFamily = "serif",
         fontWeight = "normal",
         fontColor = C.gold,
@@ -380,33 +390,36 @@ function M.EnsureBuilt()
     }
     familyLbl = UI.Label {
         text = "片岩 · 祖母绿系",
-        fontSize = 12.5,
-        height = 20,
+        width = "100%",
+        fontSize = 11.5,
+        minHeight = 18,
         fontColor = C.paper,
-        whiteSpace = "nowrap",
+        whiteSpace = "normal",
     }
     colorLbl = UI.Label {
         text = "皮相打灯：表皮紧实",
-        fontSize = 12,
-        height = 19,
+        width = "100%",
+        fontSize = 11.5,
+        minHeight = 18,
         fontColor = C.jade,
-        whiteSpace = "nowrap",
+        whiteSpace = "normal",
     }
     physLbl = UI.Label {
         text = "皮面无明裂 · 内部切后方知",
-        fontSize = 11.5,
-        height = 19,
+        width = "100%",
+        fontSize = 11,
+        minHeight = 18,
         fontColor = C.text2,
-        whiteSpace = "nowrap",
+        whiteSpace = "normal",
     }
 
     local heroRow = UI.Panel {
         width = "100%",
-        height = 128,
+        minHeight = 116,
         flexShrink = 0,
         flexDirection = "row",
         alignItems = "center",
-        gap = 10,
+        gap = 8,
         paddingHorizontal = 4,
         children = {
             heroImgCanvas,
@@ -414,7 +427,7 @@ function M.EnsureBuilt()
                 flexGrow = 1,
                 flexShrink = 1,
                 justifyContent = "center",
-                gap = 4,
+                gap = 3,
                 children = { nameLbl, familyLbl, colorLbl, physLbl },
             },
         },
@@ -462,11 +475,12 @@ function M.EnsureBuilt()
         }
         c.lineLbl = UI.Label {
             text = "带瑕看缘分",
-            fontSize = 11,
-            height = 20,
+            width = "100%",
+            fontSize = 10.5,
+            minHeight = 28,
             fontColor = { 82, 66, 48, 255 },
             textAlign = "center",
-            whiteSpace = "nowrap",
+            whiteSpace = "normal",
         }
         c.priceLbl = UI.Label {
             text = "980 元",
@@ -493,7 +507,7 @@ function M.EnsureBuilt()
             flexGrow = 1,
             flexBasis = 0,
             height = 192,
-            padding = 10,
+            padding = 9,
             justifyContent = "space-between",
             alignItems = "center",
             children = {
