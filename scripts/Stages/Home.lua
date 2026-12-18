@@ -99,7 +99,7 @@ function M.Build()
         titleId = "homeShopTitle",
         hideSettings = true,
     }
-    shopTitleLbl = UI.FindById("homeShopTitle")
+    shopTitleLbl = (topbar --[[@as { backBtn: Label }]]).backBtn
 
     -- 初次开张起号弹窗
     nameInput = UI.TextField {
