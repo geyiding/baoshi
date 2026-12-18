@@ -5,6 +5,7 @@ local Draw = require("Gui/Draw")
 local Kit = require("Gui/Kit")
 local Store = require("Core/Store")
 local Pack = require("Core/Pack")
+local VaultCatalog = require("Core/VaultCatalog")
 local Species = require("Data/Species")
 local RoughAppraiseModal = require("Gui/RoughAppraiseModal")
 local Audio = require("Core/Audio")
@@ -85,6 +86,10 @@ end
 local function itemLabel(it)
     if not it then return "仓库空空" end
     Pack.InitRoughShape(it)
+    local meta = VaultCatalog.RoughMetaLine(it)
+    if meta ~= "" then
+        return string.format("%s · %s", Pack.DisplayLabel(it), meta)
+    end
     local cat = Pack.CategoryOf(it)
     if cat == "crystal" then
         return string.format("%s · %.2fct", Pack.DisplayLabel(it), tonumber(it.roughCt) or 0)

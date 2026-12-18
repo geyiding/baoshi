@@ -350,7 +350,7 @@ local meleeTabRow, meleeTabMeleeBtn, meleeTabAccBtn, meleeTabBeadBtn
 local buybackTabRow
 local buybackTabBtns = {}
 local shopPrevBtn, shopPageLbl, shopNextBtn
-local shopDetailTitleLbl, shopDetailSubLbl, shopAct1Btn, shopAct2Btn
+local shopDetailTitleLbl, shopDetailMetaLbl, shopDetailSubLbl, shopAct1Btn, shopAct2Btn
 
 local function certList()
     local out = {}
@@ -663,6 +663,7 @@ local function buildShopItems(v)
                 piece = p,
                 seal = cert and ((cert.authentic == false) and "red" or "gold") or nil,
                 title = p.name or "展柜藏品",
+                meta = VaultCatalog.PieceMetaLine(p, { hideCert = true }),
                 sub = sub,
                 act1Text = act1T,
                 act1Variant = act1V,
@@ -678,17 +679,31 @@ local function buildShopItems(v)
         Store.DepositHaulToWarehouse()
         local tab = (S and S.buybackTab) or "pieces"
         local st = Store.state or {}
-        local function addBuybackEntry(asset, thumb, badge, subTxt, onSelfOpenFn)
+        local function addBuybackEntry(asset, thumb, badge, subTxt, onSelfOpenFn, metaTxt)
             local info = RoughTrade.AssetBaseValue(asset)
             if not info then return end
             asset.thumb = thumb
+            local canFree = RoughTrade.CanFreeRefreshBuyback()
             out[#out + 1] = {
                 kind = "buyback",
                 vaultEntry = thumb,
                 badge = badge,
                 seal = (asset.kind == "piece" and asset.piece and thumb.certAuth) or nil,
                 title = info.label,
+                meta = metaTxt,
                 sub = subTxt or info.colorHint,
+                act1Text = canFree and "免费换客" or "今日已换",
+                act1Variant = canFree and "secondary" or "ghost",
+                act1Disabled = not canFree,
+                act1Fn = function()
+                    if not RoughTrade.UseFreeRefreshBuyback() then
+                        Kit.ShowToast("今日免费换客已用完，明日自动换新")
+                        return
+                    end
+                    Audio.Play("click", 0.72)
+                    Kit.ShowToast("已换来两位新买家")
+                    refreshAll()
+                end,
                 act2Text = "询价出手",
                 act2Variant = "gold",
                 act2Disabled = false,
@@ -719,7 +734,9 @@ local function buildShopItems(v)
                         { kind = "piece", piece = p },
                         thumb,
                         inCab and "在展" or g.seal,
-                        string.format("%s · 参考 %s元", g.name, Kit.FmtMoney(p.price or 0))
+                        VaultCatalog.PieceSpecLine(p),
+                        nil,
+                        VaultCatalog.PieceMetaLine(p)
                     )
                 end
             end
@@ -742,7 +759,8 @@ local function buildShopItems(v)
                                 slabId = sl.id, rough = sl.rough, cut = sl.cut, usedB = sl.usedB, usedA = sl.usedA,
                                 returnStage = "market_hub", returnView = "buyback_shop",
                             })
-                        end
+                        end,
+                        VaultCatalog.SlabMetaLine(sl)
                     )
                 end
             end
@@ -765,7 +783,8 @@ local function buildShopItems(v)
                                 Kit.ShowToast("暂无金银锭，先备锭镶嵌")
                                 App.Goto("crafthub", { tab = "mount" })
                             end
-                        end
+                        end,
+                        VaultCatalog.LooseGemMetaLine(lg)
                     )
                 end
             end
@@ -965,6 +984,18 @@ local function refreshShopDock()
 
     if sel then
         shopDetailTitleLbl:SetText(sel.title or "")
+        if shopDetailMetaLbl then
+            local mTxt = (type(sel.meta) == "string" and sel.meta ~= "") and sel.meta or nil
+            if mTxt then
+                shopDetailMetaLbl:SetText(mTxt)
+                shopDetailMetaLbl:SetVisible(true)
+                shopDetailMetaLbl:SetStyle({ height = 18 })
+            else
+                shopDetailMetaLbl:SetText("")
+                shopDetailMetaLbl:SetVisible(false)
+                shopDetailMetaLbl:SetStyle({ height = 0 })
+            end
+        end
         shopDetailSubLbl:SetText(sel.sub or "")
         if sel.act1Text and sel.act1Fn then
             shopAct1Btn:SetText(sel.act1Text)
@@ -984,6 +1015,11 @@ local function refreshShopDock()
         end
     else
         shopDetailTitleLbl:SetText(S.view == "cert_agency" and "暂无可送检藏品" or (S.view == "buyback_shop" and "该类暂无可售藏品" or "暂无商品"))
+        if shopDetailMetaLbl then
+            shopDetailMetaLbl:SetText("")
+            shopDetailMetaLbl:SetVisible(false)
+            shopDetailMetaLbl:SetStyle({ height = 0 })
+        end
         shopDetailSubLbl:SetText(S.view == "cert_agency" and "制作成品后可来此出证定级" or (S.view == "buyback_shop" and "可切换上方分类或下矿制作后再来" or ""))
         shopAct1Btn:SetVisible(false)
         shopAct2Btn:SetVisible(false)
@@ -1065,7 +1101,8 @@ refreshAll = function()
         end
         shopMetaLbl:SetText(string.format("已解锁 %d/%d 套模具 · 可无限浇铸", ownCnt, #MetalData.MOLD_ORDER))
     elseif v == "buyback_shop" then
-        shopMetaLbl:SetText("买家看眼缘出价 · 均价远低于委托")
+        local canFree = RoughTrade.CanFreeRefreshBuyback()
+        shopMetaLbl:SetText(canFree and "每日自动换客 · 今日免费换客 1/1" or "今日已换客 · 明日自动换新")
     else
         shopMetaLbl:SetText("出证定级 · 若为处理货将大幅贬值")
     end
@@ -1367,6 +1404,14 @@ function M.Build()
         fontColor = C.paper,
         whiteSpace = "nowrap",
     }
+    shopDetailMetaLbl = UI.Label {
+        text = "",
+        width = "100%",
+        height = 18,
+        fontSize = 11,
+        fontColor = C.jade,
+        whiteSpace = "nowrap",
+    }
     shopDetailSubLbl = UI.Label {
         text = "",
         width = "100%",
@@ -1415,14 +1460,14 @@ function M.Build()
             },
             Kit.SkinPanel {
                 skin = "card",
-                width = "100%", height = 94, padding = 8,
+                width = "100%", height = 112, padding = 8,
                 flexDirection = "row", alignItems = "center", gap = 8,
                 children = {
                     shopPreviewCanvas,
                     UI.Panel {
-                        flexGrow = 1, flexShrink = 1, height = 78, justifyContent = "space-between",
+                        flexGrow = 1, flexShrink = 1, height = 96, justifyContent = "space-between",
                         children = {
-                            UI.Panel { width = "100%", gap = 1, children = { shopDetailTitleLbl, shopDetailSubLbl } },
+                            UI.Panel { width = "100%", gap = 0, children = { shopDetailTitleLbl, shopDetailMetaLbl, shopDetailSubLbl } },
                             UI.Panel { width = "100%", height = 34, flexDirection = "row", gap = 6, children = { shopAct1Btn, shopAct2Btn } },
                         },
                     },
@@ -1761,6 +1806,7 @@ function M._GetQa()
         shopAct2Btn = shopAct2Btn,
         shopPrevBtn = shopPrevBtn,
         shopNextBtn = shopNextBtn,
+        shopMetaLbl = shopMetaLbl,
         meleeTabMeleeBtn = meleeTabMeleeBtn,
         meleeTabAccBtn = meleeTabAccBtn,
         meleeTabBeadBtn = meleeTabBeadBtn,

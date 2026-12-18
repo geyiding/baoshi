@@ -4,6 +4,7 @@ local Theme = require("Gui/Theme")
 local Draw = require("Gui/Draw")
 local Kit = require("Gui/Kit")
 local Store = require("Core/Store")
+local VaultCatalog = require("Core/VaultCatalog")
 local Economy = require("Core/Economy")
 local Pack = require("Core/Pack")
 local Species = require("Data/Species")
@@ -663,7 +664,8 @@ local function triggerAction()
                 pickItems[#pickItems + 1] = {
                     key = p.id,
                     label = p.name or "素面无事牌",
-                    sub = string.format("%s · 可精雕", Store.IsInCabinet(p) and "展柜" or "库存"),
+                    meta = VaultCatalog.PieceMetaLine(p),
+                    sub = "待精雕 · " .. VaultCatalog.PieceSpecLine(p),
                     piece = p,
                     active = true,
                     dotCol = { 218, 96, 76 },
@@ -674,11 +676,11 @@ local function triggerAction()
                 Pack.InitRoughShape(sl.rough)
                 local sName = JadeData.StoneName(sl.rough.stone)
                 local zw = JadeData.ZhongWord(sl.rough.zhong or 0.6, sl.rough.stone)
-                local halfLeft = "单片切料"
                 pickItems[#pickItems + 1] = {
                     key = sl.id,
                     label = string.format("%s · %s", sName, zw),
-                    sub = string.format("%s · 估%s元", halfLeft, Kit.FmtMoney(sl.bestVal or 0)),
+                    meta = VaultCatalog.SlabMetaLine(sl),
+                    sub = "可规划取料成型",
                     icon = Pack.SlabSprite(sl.rough),
                     active = true,
                     data = en,
@@ -710,7 +712,8 @@ local function triggerAction()
             pickItems[#pickItems + 1] = {
                 key = lg.id,
                 label = string.format("%s · %s", sp and sp.name or "宝石", cut and cut.name or "切工"),
-                sub = string.format("%.2fct · 抛光%d%%", tonumber(lg.carat) or 1.0, floor((lg.polish or 0.96) * 100 + 0.5)),
+                meta = VaultCatalog.LooseGemMetaLine(lg),
+                sub = string.format("%s · 待镶金银戒托", cut and cut.name or "刻面"),
                 piece = { kind = "gem", loose = true, species = lg.rough.species, cut = lg.cutId, sat = lg.rough.sat, phenom = lg.rough.phenom or lg.rough.rare },
                 active = true,
                 dotCol = matchOrd and { 218, 96, 76 } or nil,
@@ -734,7 +737,8 @@ local function triggerAction()
             pickItems[#pickItems + 1] = {
                 key = p.id,
                 label = p.name or "素面蛋面",
-                sub = string.format("%s · 估%s元", Store.IsInCabinet(p) and "展柜" or "库存", Kit.FmtMoney(p.price or 0)),
+                meta = VaultCatalog.PieceMetaLine(p),
+                sub = "可镶戒托 · " .. VaultCatalog.PieceSpecLine(p),
                 piece = p,
                 active = true,
                 data = p,

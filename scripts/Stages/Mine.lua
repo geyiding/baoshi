@@ -19,6 +19,7 @@ local MinePreload = require("Stages/MinePreload")
 local LootReveal = require("Gui/LootReveal")
 local RoughTrade = require("Core/RoughTrade")
 local Achievements = require("Core/Achievements")
+local MineSummaryModal = require("Gui/MineSummaryModal")
 local App = require("App")
 
 local M = {}
@@ -30,21 +31,26 @@ local min, max, floor, sin, cos, abs, sqrt, PI =
 ---@type table|nil
 local S = nil
 ---@type table|nil
-local page, topbar, doneBtn, bagBtn, zoomOutBtn, zoomOutWrap, advanceBtn, advanceBtnWrap, revealCanvas
+local page, topbar, doneBtn, bagBtn, zoomOutBtn, zoomOutWrap, revealCanvas, mineCanvas
 local revealVis = false
 
 local LANTERN_ART = {
     path = "Textures/Mine/mine_lantern.png",
 }
 
-local SHAFT_OP_CAP = 480
+local SHAFT_OP_CAP = 320
+local STRIKE_MIN_INTERVAL = 0.14
 local HINT_SLICE = { dstX = 12, dstY = 12, srcX = 24, srcY = 24 }
 local ZOOM_LEVELS = {
-    { label = "放大",   z = -10.8, panScale = 0.0,  depthMul = 0.35, skin = "ink" },
-    { label = "再放大", z = -7.6,  panScale = 0.72, depthMul = 0.65, skin = "inkActive" },
-    { label = "全景",   z = -5.8,  panScale = 1.00, depthMul = 0.85, skin = "gold" },
+    { label = "放大",   z = -10.8, panScale = 0.0,  depthMul = 1.0, skin = "ink" },
+    { label = "再放大", z = -7.6,  panScale = 0.72, depthMul = 1.0, skin = "inkActive" },
+    { label = "全景",   z = -5.8,  panScale = 1.00, depthMul = 1.0, skin = "gold" },
 }
 local DEPTH_DEADBAND = 0.95 -- 深度变化 >= 0.95 世界单位（约 2.85 米）才步进镜头距离
+
+local function round3(v)
+    return floor((tonumber(v) or 0) * 1000 + 0.5) / 1000
+end
 
 local function curShaft()
     return Store.GetMineShaft and Store.GetMineShaft((S and S.districtId) or "local_pit") or (Store.state and Store.state.mineShaft)
@@ -52,9 +58,10 @@ end
 
 local function applyDepthWithDeadband(rawZ, force)
     if not S then return false end
-    local z = min(2.35, max(0.0, tonumber(rawZ) or 0))
-    if z < 0.25 then z = 0.0 end
-    if force or abs(z - (S.camTargetZ or 0)) >= DEPTH_DEADBAND then
+    local minZ = S.windowZ or 0
+    local z = max(minZ, tonumber(rawZ) or minZ)
+    if z < minZ + 0.25 then z = minZ end
+    if force or abs(z - (S.camTargetZ or minZ)) >= DEPTH_DEADBAND then
         S.camTargetZ = z
         return true
     end
@@ -70,7 +77,7 @@ local function setZoomIdx(idx, instant)
     S.camMode = (nextIdx > 1) and "mining" or "overview"
     if nextIdx == 1 then
         S.panTargetX, S.panTargetY = 0, 0
-        applyDepthWithDeadband(0.0, true)
+        applyDepthWithDeadband(S.windowZ or 0, true)
     else
         S.panTargetX = max(-1.05 * cfg.panScale, min(1.05 * cfg.panScale, S.panTargetX or 0))
         S.panTargetY = max(-1.60 * cfg.panScale, min(1.35 * cfg.panScale, S.panTargetY or 0))
@@ -115,9 +122,10 @@ local function openReveal(info, onClose)
     syncRevealVisible()
 end
 
-local BEDROCK_Z = 3.72
-local function bedrockProtect(_, _, pz)
-    return pz >= BEDROCK_Z
+local function windowBackProtect(_, _, pz)
+    local f = S and S.field
+    if not f then return false end
+    return pz >= (f.oz + (f.nz - 2.3) * f.cell)
 end
 
 local function computeExposure(pos, rad)
@@ -250,7 +258,19 @@ local function disposeMineItem(item)
     item.seepMat = nil
 end
 
-local pushUniqueInt, checkCanAdvance, markShaftDirty
+local pushUniqueKey, markShaftDirty
+
+local function recordTripItem(thumbEntry, estDelta, stoneInc, goldGInc, silverGInc)
+    if not S or not S.tripStats then return end
+    local ts = S.tripStats
+    ts.stoneCnt = (ts.stoneCnt or 0) + (stoneInc or 0)
+    ts.goldG = (ts.goldG or 0) + (goldGInc or 0)
+    ts.silverG = (ts.silverG or 0) + (silverGInc or 0)
+    ts.estValue = (ts.estValue or 0) + max(0, floor(tonumber(estDelta) or 0))
+    if thumbEntry and #(ts.thumbs or {}) < 4 then
+        ts.thumbs[#ts.thumbs + 1] = thumbEntry
+    end
+end
 
 local function collectNodule(nd)
     if not S or nd.taken then return end
@@ -298,10 +318,12 @@ local function collectNodule(nd)
         S.hauledThisTrip = (S.hauledThisTrip or 0) + 1
         S.floorCollected = (S.floorCollected or 0) + 1
         local sh = curShaft()
-        if sh and nd.idx then
-            pushUniqueInt(sh.takenNods, nd.idx)
-            checkCanAdvance(sh)
+        local nodKey = nd.key or nd.idx
+        if sh and nodKey then
+            pushUniqueKey(sh.takenNods, nodKey)
         end
+        local info = RoughTrade.InspectInfo(nd.rough)
+        recordTripItem(MineSummaryModal.BuildThumbEntry({ kind = "rough", rough = nd.rough }), info and info.extVal or 0, 1, 0, 0)
         markShaftDirty(true)
         refreshMineButtons()
 
@@ -370,8 +392,9 @@ local function q100(v)
     return floor((tonumber(v) or 0) * 100 + 0.5)
 end
 
-pushUniqueInt = function(arr, val)
-    if type(arr) ~= "table" or not val or val <= 0 then return end
+pushUniqueKey = function(arr, val)
+    if type(arr) ~= "table" or not val or val == "" then return end
+    if type(val) == "number" and val <= 0 then return end
     for _, existing in ipairs(arr) do
         if existing == val then return end
     end
@@ -410,10 +433,11 @@ local function recordShaftOp(op)
                 break
             end
         end
+        if #ops >= SHAFT_OP_CAP then
+            table.remove(ops, 1)
+        end
     end
-    if #ops < SHAFT_OP_CAP then
-        ops[#ops + 1] = op
-    end
+    ops[#ops + 1] = op
 end
 
 local function checkMilestones(sh)
@@ -434,33 +458,6 @@ local function checkMilestones(sh)
     end
 end
 
-checkCanAdvance = function(sh)
-    if not S or not sh then return false end
-    local can = (sh.canAdvance == true) or ((sh.slabM or 0) >= 0.72)
-    if not can then
-        local allTaken = true
-        for _, nd in ipairs(S.nodules or {}) do
-            if not nd.taken then allTaken = false; break end
-        end
-        if allTaken then
-            for _, sp in ipairs(S.specials or {}) do
-                if sp.kind ~= "crack" and not sp.taken then allTaken = false; break end
-            end
-        end
-        if allTaken and ((#(S.nodules or {}) + #(S.specials or {})) > 0) then
-            can = true
-        end
-    end
-    if can and not sh.canAdvance then
-        sh.canAdvance = true
-    end
-    S.canAdvance = sh.canAdvance == true
-    if advanceBtnWrap then
-        advanceBtnWrap:SetVisible(S.canAdvance)
-    end
-    return S.canAdvance
-end
-
 local function replayShaftOps(sh)
     if not S or not S.field or not sh or type(sh.ops) ~= "table" or #sh.ops == 0 then
         return -9.0
@@ -471,15 +468,15 @@ local function replayShaftOps(sh)
         local k = op[1]
         if k == 1 and #op >= 9 then
             S.field:DamagePoly(op[2] * 0.01, op[3] * 0.01, op[4] * 0.01, op[5] * 0.01, op[6] * 0.01, op[7] * 0.01, 0.74, op[8] * 0.01, op[9])
-            S.field:CarvePoly(op[2] * 0.01, op[3] * 0.01, op[4] * 0.01, op[5] * 0.01, op[6] * 0.01, op[7] * 0.01, 0.18, 0.28, (op[9] % 89) + 17, bedrockProtect, 3, true)
+            S.field:CarvePoly(op[2] * 0.01, op[3] * 0.01, op[4] * 0.01, op[5] * 0.01, op[6] * 0.01, op[7] * 0.01, 0.18, 0.28, (op[9] % 89) + 17, windowBackProtect, 3, true)
             rebuilt = true
         elseif k == 2 and #op >= 10 then
-            S.field:CarvePoly(op[2] * 0.01, op[3] * 0.01, op[4] * 0.01, op[5] * 0.01, op[6] * 0.01, op[7] * 0.01, op[8] * 0.01, op[9] * 0.01, op[10], bedrockProtect, 4 + (op[10] % 2), false)
+            S.field:CarvePoly(op[2] * 0.01, op[3] * 0.01, op[4] * 0.01, op[5] * 0.01, op[6] * 0.01, op[7] * 0.01, op[8] * 0.01, op[9] * 0.01, op[10], windowBackProtect, 4 + (op[10] % 2), false)
             local rz = op[4] * 0.01 + op[8] * 0.01 * 0.42
             if rz > maxReachZ then maxReachZ = rz end
             rebuilt = true
         elseif k == 3 and #op >= 6 then
-            S.field:CarvePoly(op[2] * 0.01, op[3] * 0.01, op[4] * 0.01, 0, 0, -1, op[5] * 0.01, 1.85, op[6], bedrockProtect, 5, false)
+            S.field:CarvePoly(op[2] * 0.01, op[3] * 0.01, op[4] * 0.01, 0, 0, -1, op[5] * 0.01, 1.85, op[6], windowBackProtect, 5, false)
             local rz = op[4] * 0.01
             if rz > maxReachZ then maxReachZ = rz end
             rebuilt = true
@@ -492,48 +489,75 @@ local function replayShaftOps(sh)
     return maxReachZ
 end
 
-local function syncTotalDepth(depthM)
+local function syncTotalDepth(rawM)
     if not S then return end
     local sh = curShaft()
-    local dM = round1(min(MineData.SHAFT_SLAB_M, max(0, depthM or 0)))
+    local cand = round1(max(0, tonumber(rawM) or 0))
     if sh then
-        if dM > (sh.slabM or 0) then
-            sh.slabM = dM
-        end
-        local candTotal = round1((sh.baseM or 0) + (sh.slabM or 0))
-        if candTotal > (sh.totalM or 0) then
-            sh.totalM = candTotal
+        if cand > (sh.totalM or 0) then
+            sh.totalM = cand
         end
         S.totalDepthM = sh.totalM
+        S.stratum = MineData.GetStratum(sh.totalM or 0, S.districtId)
         if Store.state.stats then
             Store.state.stats.deepestM = max(Store.state.stats.deepestM or 0, sh.totalM)
         end
         Achievements.CheckDepth(sh.totalM)
         checkMilestones(sh)
     else
-        S.totalDepthM = round1((S.baseDepthM or 0) + max(S.maxDepthM or 0, dM))
+        S.totalDepthM = max(S.totalDepthM or 0, cand)
     end
 end
 
-local function updateDepthFromWorld(wx, wy, reachZ)
+local function maybeShiftTunnel()
+    if not S or not S.job or not S.field then return false end
+    local shifted = false
+    while (S.deepestReachZ or 0) >= (S.windowZ or 0) + 2.30 do
+        S.windowCells = (S.windowCells or 0) + MinePreload.SHIFT_CELLS
+        S.windowZ = round3(S.windowCells * MinePreload.GRID_CELL)
+        MinePreload.ShiftWindow(S.job, S.windowZ, true)
+        S.nodules = S.job.nodules or {}
+        S.specials = S.job.specials or {}
+        S.pockets = S.job.pockets or {}
+        S.field:RebuildDirty(48)
+        local sh = curShaft()
+        if sh then
+            sh.windowCells = S.windowCells
+            sh.windowZ = S.windowZ
+            sh.deepestReachZ = round3(S.deepestReachZ or 0)
+            if type(sh.ops) == "table" then
+                local minKeepZ = (S.field.oz - 1.0) * 100
+                local kept = {}
+                for _, op in ipairs(sh.ops) do
+                    if (op[4] or 0) >= minKeepZ then
+                        kept[#kept + 1] = op
+                    end
+                end
+                sh.ops = kept
+            end
+        end
+        shifted = true
+    end
+    if shifted then
+        markShaftDirty(true)
+    end
+    return shifted
+end
+
+local function updateDepthFromWorld(_, _, reachZ)
     if not S then return end
-    local depthRaw = max(0, min(3.75, reachZ) - MinePreload.SurfZ(wx, wy))
-    -- 1 段岩壁约 3.3 世界单位对应 1.0 米真实视觉掘深（40镐约 0.7~1.0米）
-    local depthM = depthRaw * 0.30
-    if depthM > (S.maxDepthM or 0) then
-        S.maxDepthM = depthM
+    local rZ = max(S.windowZ or 0, tonumber(reachZ) or 0)
+    if rZ > (S.deepestReachZ or 0) then
+        S.deepestReachZ = rZ
     end
-    syncTotalDepth(S.maxDepthM)
-    if depthRaw >= 2.45 and (S.depthZone or 1) < 3 then
-        S.depthZone = 3
-        Audio.Play("reveal")
-        Kit.ShowToast("掘入本段深层岩脉")
-    elseif depthRaw >= 1.25 and (S.depthZone or 1) < 2 then
-        S.depthZone = 2
-        Audio.Play("sparkle")
-        Kit.ShowToast("掘入本段中层矿脉")
+    local sh = curShaft()
+    if sh then
+        sh.deepestReachZ = round3(max(sh.deepestReachZ or 0, S.deepestReachZ or 0))
     end
-    local targetZ = min(2.35, max(0, reachZ - 0.55))
+    local rawM = max(0, ((S.deepestReachZ or 0) - 0.1) * MinePreload.DEPTH_M_PER_Z)
+    syncTotalDepth(rawM)
+    maybeShiftTunnel()
+    local targetZ = max(S.windowZ or 0, rZ - 0.55)
     applyDepthWithDeadband(targetZ, false)
 end
 
@@ -546,19 +570,20 @@ local CAM_DEPTH_OFFSETS = {
 }
 
 local function sampleFocusZ(wx, wy)
+    local wz = S and S.windowZ or 0
     if not S or not S.field then
-        local sz = MinePreload.SurfZ(wx, wy)
-        return min(2.35, max(0.0, sz - 0.55)), sz
+        local sz = max(wz, MinePreload.SurfZ(wx, wy))
+        return max(wz, sz - 0.55), sz
     end
     local sumZ = 0.0
     local fwd = Vector3(0, 0, 1)
     for _, o in ipairs(CAM_DEPTH_OFFSETS) do
         local sx, sy = wx + o[1], wy + o[2]
-        local hit = S.field:Raycast(Ray(Vector3(sx, sy, -4.0), fwd), 12)
-        local pz = (hit and hit.worldPos) and hit.worldPos.z or MinePreload.SurfZ(sx, sy)
+        local hit = S.field:Raycast(Ray(Vector3(sx, sy, wz - 4.0), fwd), 14.0)
+        local pz = (hit and hit.worldPos) and hit.worldPos.z or max(wz, MinePreload.SurfZ(sx, sy))
         sumZ = sumZ + pz * o[3]
     end
-    return min(2.35, max(0.0, sumZ - 0.55)), sumZ
+    return max(wz, sumZ - 0.55), sumZ
 end
 
 local function syncPanFocus(force)
@@ -584,9 +609,9 @@ local function breachPocket(pk, silent)
     pk.breached = true
     local seedUsed = (S.carveSeed % 89)
     if S.field then
-        S.field:CarvePoly(pk.pos.x, pk.pos.y, pk.pos.z - pk.rz * 0.72, 0, 0, -1, pk.r * 0.86, 1.85, seedUsed, bedrockProtect, 5, false)
+        S.field:CarvePoly(pk.pos.x, pk.pos.y, pk.pos.z - pk.rz * 0.72, 0, 0, -1, pk.r * 0.86, 1.85, seedUsed, windowBackProtect, 5, false)
         S.carveSeed = S.carveSeed + 1
-        S.field:RebuildDirty(24)
+        S.field:RebuildDirty(8)
     end
     if pk.liningNode then pk.liningNode:SetDeepEnabled(true) end
     if pk.shellGlow then pk.shellGlow:SetEnabled(false) end
@@ -594,7 +619,7 @@ local function breachPocket(pk, silent)
     local sh = curShaft()
     if sh and not silent then
         recordShaftOp({ 3, q100(pk.pos.x), q100(pk.pos.y), q100(pk.pos.z - pk.rz * 0.72), q100(pk.r * 0.86), seedUsed })
-        pushUniqueInt(sh.breached, pk.id)
+        pushUniqueKey(sh.breached, pk.key or pk.id)
     end
 
     S.geodesOpened = (S.geodesOpened or 0) + 1
@@ -626,10 +651,18 @@ local function breachPocket(pk, silent)
     end
 end
 
-local function refreshExposures(silent)
+local function refreshExposures(silent, nearPos)
     if not S then return end
+    local nx, ny, nz
+    if nearPos then nx, ny, nz = nearPos.x, nearPos.y, nearPos.z end
+    local function inNearRange(p)
+        if not nearPos or not p then return true end
+        local dx, dy, dz = p.x - nx, p.y - ny, p.z - nz
+        return (dx * dx + dy * dy + dz * dz) <= 4.84
+    end
+
     for _, pk in ipairs(S.pockets or {}) do
-        if not pk.breached then
+        if not pk.breached and inNearRange(pk.pos) then
             local steps = pocketFrontSolidSteps(pk)
             if steps == 0 then
                 breachPocket(pk, silent)
@@ -653,7 +686,7 @@ local function refreshExposures(silent)
                 nd.collectible = false
                 if nd.node then nd.node:SetDeepEnabled(false) end
             end
-        else
+        elseif inNearRange(nd.pos) then
             nd.exp = computeExposure(nd.pos, nd.r)
             nd.collectible = (nd.exp >= requiredExposure(nd, "nodule"))
             if not nd.found and nd.exp >= 0.25 then
@@ -688,7 +721,7 @@ local function refreshExposures(silent)
                 sp.collectible = false
                 if sp.node then sp.node:SetDeepEnabled(false) end
             end
-        else
+        elseif inNearRange(sp.pos) then
             sp.exp = computeExposure(sp.pos, sp.r)
             sp.collectible = (sp.exp >= requiredExposure(sp, "special"))
             if not sp.found and sp.exp >= 0.25 then
@@ -762,10 +795,18 @@ local function collectSpecial(sp)
         end
         if not S.hintWarn then S.hintMain = "" end
         local sh = curShaft()
-        if sh and sp.idx then
-            pushUniqueInt(sh.takenSpecs, sp.idx)
-            checkCanAdvance(sh)
+        local spKey = sp.key or sp.idx
+        if sh and spKey then
+            pushUniqueKey(sh.takenSpecs, spKey)
         end
+        local oreSell = MetalData.OreSellPrice(ore)
+        recordTripItem(
+            MineSummaryModal.BuildThumbEntry({ kind = "ore", oreType = sp.kind }),
+            oreSell,
+            0,
+            (sp.kind == "gold") and addedG or 0,
+            (sp.kind == "silver") and addedG or 0
+        )
         markShaftDirty(true)
         refreshMineButtons()
 
@@ -821,10 +862,11 @@ local function collectSpecial(sp)
         S.recentItem = curioItem
         S.recentItemT = 0.85
         local sh = curShaft()
-        if sh and sp.idx then
-            pushUniqueInt(sh.takenSpecs, sp.idx)
-            checkCanAdvance(sh)
+        local spKey = sp.key or sp.idx
+        if sh and spKey then
+            pushUniqueKey(sh.takenSpecs, spKey)
         end
+        recordTripItem(MineSummaryModal.BuildThumbEntry({ kind = "curio", icon = def.sprite }), def.price or 600, 1, 0, 0)
         markShaftDirty(true)
         refreshMineButtons()
 
@@ -867,24 +909,34 @@ local function flushTripToWarehouse()
     return movedStones, overflow, movedOres, movedCurios
 end
 
-local function finishToWorkshop()
+local function finishToWorkshop(fromCollapse)
+    if not S or S.summaryOpened then return end
+    S.summaryOpened = true
     local movedStones, overflow, movedOres, movedCurios = flushTripToWarehouse()
     local ores = movedOres or 0
     local stones = movedStones or 0
     local curios = movedCurios or 0
-    local gain = round1((S and S.totalDepthM or 0) - (S and S.enterDepthM or 0))
+    local totalM = round1((S and S.totalDepthM) or 0)
+    local gain = round1(max(0, totalM - ((S and S.enterDepthM) or 0)))
+    local ts = (S and S.tripStats) or {}
     if (overflow or 0) > 0 then
         Kit.ShowToast(string.format("仓库已满(%d)，余料留矿囊", Store.WarehouseCap()), true)
-    elseif curios > 0 then
-        Kit.ShowToast(string.format("入仓%d石·%d矿·%d奇物", stones, ores, curios))
-    elseif ores > 0 and stones > 0 then
-        Kit.ShowToast(string.format("入仓%d石 · %d矿待提纯", stones, ores))
-    elseif ores > 0 then
-        Kit.ShowToast(string.format("%d矿已收，去坊市提纯", ores))
-    elseif stones <= 0 and gain >= 0.2 then
-        Kit.ShowToast(string.format("今日掘进 +%.1f米", gain))
     end
-    App.Goto("workshop", { modal = "warehouse" })
+    Audio.Play("reveal", 0.78)
+    MineSummaryModal.Open({
+        collapsed = (fromCollapse == true),
+        totalM = totalM,
+        gainM = gain,
+        stratumName = (S and S.stratum and S.stratum.name) or "浅表岩壁",
+        strikes = ts.strikes or S.floorHits or 0,
+        stoneCnt = ts.stoneCnt or (stones + curios),
+        oreG = (ts.goldG or 0) + (ts.silverG or 0),
+        estValue = ts.estValue or 0,
+        thumbs = ts.thumbs or {},
+        onConfirm = function()
+            App.Goto("workshop", { modal = "warehouse" })
+        end,
+    })
 end
 
 ---@param wPos Vector3
@@ -907,43 +959,17 @@ end
 ---@param wNorm Vector3
 ---@param forceCrit boolean|nil
 local function strikeAt(wPos, wNorm, forceCrit)
-    if S.collapsing or S.overlay:IsTransitioning() then return nil end
+    if S.collapsing or S.overlay:IsTransitioning() or MineSummaryModal.IsOpen() then return nil end
     if S.stamina <= 0 then
         S.hintMain = "镐力已尽"
         S.hintWarn = true
         return nil
     end
-    if wPos.z >= BEDROCK_Z - 0.06 then
-        applyDepthWithDeadband(wPos.z - 0.55, false)
-        Audio.Play("tink", 0.90)
-        spawnPickSwing(wPos, wNorm, false, false)
-        if S.sparks then
-            S.sparks:Emit(wPos + wNorm * 0.06, 6, { speed = 2.4, up = 0.35, life = 0.28, dir = wNorm })
-        end
-        local sh = curShaft()
-        if sh then
-            sh.slabM = MineData.SHAFT_SLAB_M
-            sh.totalM = round1(max(sh.totalM or 0, (sh.baseM or 0) + sh.slabM))
-            S.maxDepthM = max(S.maxDepthM or 0, sh.slabM)
-            S.totalDepthM = sh.totalM
-            sh.canAdvance = true
-            S.canAdvance = true
-            if Store.state.stats then
-                Store.state.stats.deepestM = max(Store.state.stats.deepestM or 0, sh.totalM)
-            end
-            Achievements.CheckDepth(sh.totalM)
-            checkMilestones(sh)
-            if advanceBtnWrap then advanceBtnWrap:SetVisible(true) end
-            markShaftDirty(true)
-        end
-        if S.overlay and (S.t - (S.lastBedrockFloatT or -9)) >= 0.65 then
-            S.lastBedrockFloatT = S.t
-            S.overlay:SpawnFloat(wPos, "已抵本段岩底", C.gold, 0.95)
-            Kit.ShowToast("已抵本段岩底 · 点「破层下掘」深入")
-        end
-        return nil
-    end
 
+    S.lastStrikeAt = S.t or 0
+    if S.tripStats then
+        S.tripStats.strikes = (S.tripStats.strikes or 0) + 1
+    end
     S.stamina = S.stamina - 1
     S.floorHits = S.floorHits + 1
     local sh = curShaft()
@@ -964,9 +990,9 @@ local function strikeAt(wPos, wNorm, forceCrit)
     if not didBreak then
         local seedUsed = (S.carveSeed % 89)
         S.field:DamagePoly(core.x, core.y, core.z, wNorm.x, wNorm.y, wNorm.z, 0.74, deltaDmg, seedUsed)
-        S.field:CarvePoly(core.x, core.y, core.z, wNorm.x, wNorm.y, wNorm.z, 0.18, 0.28, seedUsed + 17, bedrockProtect, 3, true)
+        S.field:CarvePoly(core.x, core.y, core.z, wNorm.x, wNorm.y, wNorm.z, 0.18, 0.28, seedUsed + 17, windowBackProtect, 3, true)
         S.carveSeed = S.carveSeed + 1
-        S.field:RebuildDirty(18)
+        S.field:RebuildDirty(4)
         recordShaftOp({ 1, q100(core.x), q100(core.y), q100(core.z), q100(wNorm.x), q100(wNorm.y), q100(wNorm.z), q100(deltaDmg), seedUsed })
 
         Audio.Play("tink", isCrit and 0.98 or 0.90)
@@ -981,9 +1007,9 @@ local function strikeAt(wPos, wNorm, forceCrit)
         local strength = isCrit and 1.65 or 1.32
         local c = wPos - wNorm * 0.18 + Vector3(0, 0, 0.14)
         local seedUsed = (S.carveSeed % 89)
-        local removed = S.field:CarvePoly(c.x, c.y, c.z, wNorm.x, wNorm.y, wNorm.z, radius, strength, seedUsed, bedrockProtect, 4 + (seedUsed % 2), false)
+        local removed = S.field:CarvePoly(c.x, c.y, c.z, wNorm.x, wNorm.y, wNorm.z, radius, strength, seedUsed, windowBackProtect, 4 + (seedUsed % 2), false)
         S.carveSeed = S.carveSeed + 1
-        S.field:RebuildDirty(24)
+        S.field:RebuildDirty(4)
         recordShaftOp({ 2, q100(c.x), q100(c.y), q100(c.z), q100(wNorm.x), q100(wNorm.y), q100(wNorm.z), q100(radius), q100(strength), seedUsed })
         updateDepthFromWorld(wPos.x, wPos.y, c.z + radius * 0.42)
 
@@ -1044,7 +1070,7 @@ local function strikeAt(wPos, wNorm, forceCrit)
         end
     end
 
-    refreshExposures(false)
+    refreshExposures(false, wPos)
 
     local drain = S.stratum.stabDrain or 0
     if drain > 0 then
@@ -1054,8 +1080,8 @@ local function strikeAt(wPos, wNorm, forceCrit)
             S.collapseTimer = 0.95
             S.shake = 0.30
             Audio.Play("crumble", 0.95)
-            S.debris:Burst(Vector3(0, 1.8, -0.5), 26, { speed = 3.2, up = 1.0 })
-            S.dust:Emit(Vector3(0, 0.5, -0.5), 24, { speed = 1.4, up = 0.2, life = 2.0 })
+            S.debris:Burst(Vector3(0, 1.8, -0.5 + (S.camFocusZ or 0)), 26, { speed = 3.2, up = 1.0 })
+            S.dust:Emit(Vector3(0, 0.5, -0.5 + (S.camFocusZ or 0)), 24, { speed = 1.4, up = 0.2, life = 2.0 })
             S.overlay:TriggerBanner("撤", "岩层塌方 · 安全脱身", "所获珍料已送入仓库", { 0.94, 0.46, 0.36 }, true)
             refreshMineButtons()
             return { broke = didBreak, hardness = hardness, matId = matId, prevDmg = prevDmg }
@@ -1072,13 +1098,12 @@ local function strikeAt(wPos, wNorm, forceCrit)
         S.hintMain = ""
         S.hintWarn = false
     end
-    checkCanAdvance(curShaft())
     markShaftDirty(didBreak or (S.floorHits % 4 == 0))
     refreshMineButtons()
     return { broke = didBreak, hardness = hardness, matId = matId, prevDmg = prevDmg }
 end
 
-buildFloor = function(floorNum)
+buildFloor = function(_)
     if not S then return end
     if S.field then S.field:Destroy(); S.field = nil end
     if S.floorRoot then S.floorRoot:Remove(); S.floorRoot = nil end
@@ -1086,19 +1111,17 @@ buildFloor = function(floorNum)
     local sh = Store.EnsureMineShaft(S.districtId)
     local prof = MineData.DepthProfile(sh.totalM or 0)
     local rareBonus = Config.MineRareBonus(Store.state) + (prof and prof.rareBonus or 0)
-    local useFloor = (sh.seam or 0) + 1
-    local job = MinePreload.TakeFloor(useFloor, S.root, rareBonus, S.districtId, {
+    local job = MinePreload.TakeFloor(1, S.root, rareBonus, S.districtId, {
         seed = sh.seed,
-        seam = sh.seam,
-        baseDepthM = sh.baseM,
+        windowZ = sh.windowZ or 0,
     })
-    S.floor = useFloor
-    S.seam = sh.seam or 0
-    S.baseDepthM = sh.baseM or 0
-    S.maxDepthM = sh.slabM or 0
+    S.job = job
+    S.floor = 1
+    S.windowCells = sh.windowCells or 0
+    S.windowZ = sh.windowZ or 0
     S.totalDepthM = sh.totalM or 0
     S.dayStartM = sh.dayStartM or 0
-    S.stratum = (job and job.stratum) or MineData.GetStratum(sh.totalM or 0, S.districtId)
+    S.stratum = MineData.GetStratum(sh.totalM or 0, S.districtId)
     S.stability = 100
     S.floorHits = 0
     S.floorCollected = 0
@@ -1113,14 +1136,14 @@ buildFloor = function(floorNum)
     S.pockets = (job and job.pockets) or {}
     S.outcrops = (job and job.outcrops) or {}
 
-    S.savedReachZ = replayShaftOps(sh) or -9.0
-    local slabRaw = (sh.slabM or 0) / 0.30
-    S.depthZone = (slabRaw >= 2.45) and 3 or ((slabRaw >= 1.25) and 2 or 1)
+    S.savedReachZ = replayShaftOps(sh) or (S.windowZ or 0)
+    S.deepestReachZ = max(sh.deepestReachZ or 0, S.savedReachZ or 0, S.windowZ or 0)
+    local frameZ = max(S.windowZ or 0, (S.deepestReachZ or 0) - 0.55)
 
     local breachedMap = {}
-    for _, pid in ipairs(sh.breached or {}) do breachedMap[pid] = true end
+    for _, pid in ipairs(sh.breached or {}) do breachedMap[pid] = true; breachedMap[tostring(pid)] = true end
     for _, pk in ipairs(S.pockets or {}) do
-        if breachedMap[pk.id] then
+        if breachedMap[pk.key or pk.id] or breachedMap[pk.id] then
             pk.breached = true
             if pk.liningNode then pk.liningNode:SetDeepEnabled(true) end
             if pk.shellGlow then pk.shellGlow:SetEnabled(false) end
@@ -1135,18 +1158,18 @@ buildFloor = function(floorNum)
     end
 
     local takenNodMap = {}
-    for _, idx in ipairs(sh.takenNods or {}) do takenNodMap[idx] = true end
+    for _, k in ipairs(sh.takenNods or {}) do takenNodMap[k] = true; takenNodMap[tostring(k)] = true end
     for _, nd in ipairs(S.nodules or {}) do
-        if nd.idx and takenNodMap[nd.idx] then
+        if (nd.key and takenNodMap[nd.key]) or (nd.idx and takenNodMap[nd.idx]) then
             nd.taken = true
             disposeMineItem(nd)
         end
     end
 
     local takenSpecMap = {}
-    for _, idx in ipairs(sh.takenSpecs or {}) do takenSpecMap[idx] = true end
+    for _, k in ipairs(sh.takenSpecs or {}) do takenSpecMap[k] = true; takenSpecMap[tostring(k)] = true end
     for _, sp in ipairs(S.specials or {}) do
-        if sp.idx and takenSpecMap[sp.idx] then
+        if (sp.key and takenSpecMap[sp.key]) or (sp.idx and takenSpecMap[sp.idx]) then
             sp.taken = true
             disposeMineItem(sp)
         end
@@ -1160,16 +1183,16 @@ buildFloor = function(floorNum)
         Gfx.zone.ambientColor = Color(amb * 0.96, amb * 1.00, amb * 1.08)
     end
     if Gfx.keyNode then
-        Gfx.keyNode.position = Vector3(3.8, 5.2, -6.5)
-        Gfx.keyNode:LookAt(Vector3(0, -0.3, 0))
+        Gfx.keyNode.position = Vector3(3.8, 5.2, -6.5 + frameZ)
+        Gfx.keyNode:LookAt(Vector3(0, -0.3, frameZ))
     end
     if Gfx.keyLight then
         Gfx.keyLight.color = Color(1.0, 0.95, 0.86)
         Gfx.keyLight.brightness = lamp.keyI * 2.15
     end
     if Gfx.rimNode and Gfx.rimLight then
-        Gfx.rimNode.position = Vector3(-4.0, -3.5, -4.2)
-        Gfx.rimNode:LookAt(Vector3(0, 0, 0))
+        Gfx.rimNode.position = Vector3(-4.0, -3.5, -4.2 + frameZ)
+        Gfx.rimNode:LookAt(Vector3(0, 0, frameZ))
         Gfx.rimLight.brightness = lamp.rimI * 1.15
         local rc = (st and st.rimColor) or { 0.68, 0.82, 1.0 }
         Gfx.rimLight.color = Color(0.68 * 0.5 + rc[1] * 0.5, 0.82 * 0.5 + rc[2] * 0.5, 1.0 * 0.5 + rc[3] * 0.5)
@@ -1198,53 +1221,12 @@ buildFloor = function(floorNum)
             S.guideNodule = bestNd
             Store.state.minerGuideDay = Store.state.day or 1
             Store.MarkDirty()
-            Kit.ShowToast("老矿工指路 · 已标出本层名贵矿点")
+            Kit.ShowToast("老矿工指路 · 已标出深处名贵矿点")
         end
     end
-    checkCanAdvance(sh)
     S.hintMain = (#(sh.ops or {}) > 0) and "点选坑洞或矿壁继续开凿" or "点选矿壁直接开凿"
     S.hintWarn = false
     refreshMineButtons()
-end
-
-local function advanceSeam()
-    if not S or not S.canAdvance then return false end
-    local sh = Store.EnsureMineShaft(S.districtId)
-    sh.seam = (sh.seam or 0) + 1
-    sh.baseM = round1(sh.seam * MineData.SHAFT_SLAB_M)
-    sh.slabM = 0
-    sh.totalM = round1(max(sh.totalM or 0, sh.baseM))
-    sh.seed = ((sh.seed * 137 + sh.seam * 7919 + 4219) % 89999) + 1000
-    sh.ops = {}
-    sh.takenNods = {}
-    sh.takenSpecs = {}
-    sh.breached = {}
-    sh.canAdvance = false
-    if Store.state.stats then
-        Store.state.stats.deepestFloor = max(Store.state.stats.deepestFloor or 1, sh.seam + 1)
-        Store.state.stats.deepestM = max(Store.state.stats.deepestM or 0, sh.totalM)
-    end
-    Achievements.CheckDepth(sh.totalM)
-    checkMilestones(sh)
-    MinePreload.Invalidate()
-    Store.Flush()
-
-    Audio.Play("crumble", 0.90)
-    Audio.Play("reveal", 0.85)
-    S.panTargetX, S.panTargetY = 0, 0
-    S.panX, S.panY = 0, 0
-    S.camFocusZ, S.camTargetZ = 0, 0
-    S.lastSamplePanX, S.lastSamplePanY, S.lastCamSampleT = 0, 0, -9
-    S.savedReachZ = -9.0
-    S.depthZone = 1
-    setZoomIdx(1, true)
-    if S.pickaxe then S.pickaxe:Reset() end
-    if advanceBtnWrap then advanceBtnWrap:SetVisible(false) end
-    buildFloor(sh.seam + 1)
-    if S.overlay then
-        S.overlay:TriggerBanner("掘", string.format("掘入第%d段", sh.seam + 1), string.format("累计 %.1f米", sh.totalM), nil, false)
-    end
-    return true
 end
 
 function M.Build()
@@ -1303,41 +1285,21 @@ function M.Build()
         paddingHorizontal = 4,
         fontSize = 13,
         disabled = true,
-        onClick = finishToWorkshop,
-    }
-
-    advanceBtn = Kit.Btn {
-        id = "mineAdvanceBtn",
-        text = "破层下掘",
-        variant = "gold",
-        width = 124,
-        height = 38,
-        paddingHorizontal = 6,
-        fontSize = 13,
         onClick = function()
-            advanceSeam()
+            finishToWorkshop(false)
         end,
-    }
-    advanceBtnWrap = UI.Panel {
-        position = "absolute",
-        left = 0,
-        right = 0,
-        bottom = 78,
-        alignItems = "center",
-        visible = false,
-        pointerEvents = "box-none",
-        children = { advanceBtn },
     }
 
     local canvas = Kit.Canvas {
         onDraw = function(vg, _, _, w, h)
             if not S then return end
             local zf = S.camZoomFrac or 0
-            local depthFrac = min(1.0, max(0.0, (S.camFocusZ or 0) / 2.2))
+            local frameZ = S.camFocusZ or (S.windowZ or 0)
+            local depthFrac = min(1.0, max(0.0, (frameZ - (S.windowZ or 0)) / 2.2))
 
             -- 1. 右上角自然岩壁聚光灯微弱斜照光柱
             if S.rig and S.rig.spotCornerPos and nvgLinearGradient then
-                local sx, sy = Kit.WorldToCanvas(S.rig.spotCornerPos, w, h)
+                local sx, sy = Kit.WorldToCanvas(S.rig.spotCornerPos + Vector3(0, 0, frameZ), w, h)
                 if sx and sy and sx > -40 and sx < w + 80 and sy > -40 and sy < h * 0.72 then
                     local panFade = max(0.0, 1.0 - max(abs(S.panX or 0), abs(S.panY or 0)) * 0.35)
                     local bA = floor(52 * panFade)
@@ -1384,7 +1346,7 @@ function M.Build()
 
             -- 3. 放大手绘黄铜煤油灯（锚定左上斜撑下挂钩）
             if S.rig and S.rig.lanternHookPos then
-                local hx, hy = Kit.WorldToCanvas(S.rig.lanternHookPos, w, h)
+                local hx, hy = Kit.WorldToCanvas(S.rig.lanternHookPos + Vector3(0, 0, frameZ), w, h)
                 if hx and hy and hx > -90 and hx < w + 90 and hy > -90 and hy < h + 90 then
                     local hImg, iw, ih = Draw.GetImage(vg, LANTERN_ART.path)
                     local lh = min(w, h) * 0.265 * (1.0 + zf * 0.44)
@@ -1453,12 +1415,12 @@ function M.Build()
                 Draw.Text(vg, bx, 106, string.format("体力 %d/%d", floor(S.stamina), floor(S.maxStamina)), 11.5, C.text2, "l", "m", "sans", "bold")
                 Draw.Text(vg, bx + bw, 106, string.format("今日+%.1f米", dayGain), 10.5, C.gold, "r", "m", "sans", "bold")
             else
-                Draw.Text(vg, w * 0.5, 106, string.format("体力 %d/%d · 第%d段", floor(S.stamina), floor(S.maxStamina), (S.seam or 0) + 1), 11, C.text2, "c", "m", "sans", "bold")
+                Draw.Text(vg, w * 0.5, 106, string.format("体力 %d/%d · %s", floor(S.stamina), floor(S.maxStamina), (S.stratum and S.stratum.name) or "浅表岩壁"), 11, C.text2, "c", "m", "sans", "bold")
             end
 
-            if S.hintMain and S.hintMain ~= "" and not (S.canAdvance and not S.hintWarn) then
+            if S.hintMain and S.hintMain ~= "" then
                 local hw = min(w - 64, max(136, Draw.MeasureWidth(vg, S.hintMain, 12, "serif", "normal") + 32))
-                local hy = S.canAdvance and (h - 134) or (h - 100)
+                local hy = h - 100
                 Draw.NineSlice(vg, "Textures/UI/card_jade_item.png", w * 0.5 - hw * 0.5, hy - 15, hw, 30, HINT_SLICE, 0.94)
                 Draw.TextFit(vg, w * 0.5, hy, S.hintMain, hw - 20, 12, S.hintWarn and C.warn or C.paper, "c", "m", "serif", "normal", 0.5)
             end
@@ -1613,6 +1575,10 @@ function M.Build()
             end
 
             if hitW then
+                if ((S.t or 0) - (S.lastStrikeAt or -9)) < STRIKE_MIN_INTERVAL then
+                    S.pendingStrike = { sx = x, sy = y, w = w, h = h }
+                    return
+                end
                 strikeAt(hitW.worldPos, hitW.worldNormal)
             end
         end,
@@ -1642,6 +1608,7 @@ function M.Build()
     }
     revealVis = false
 
+    mineCanvas = canvas
     page = UI.Panel {
         id = "minePage",
         width = "100%",
@@ -1652,7 +1619,6 @@ function M.Build()
             canvas,
             topbar,
             zoomOutWrap,
-            advanceBtnWrap,
             UI.Panel {
                 position = "absolute",
                 left = 16,
@@ -1708,14 +1674,15 @@ function M.Enter(data)
         districtId = districtId,
         district = MineData.GetDistrict(districtId),
         floorRoot = nil,
+        job = nil,
         carveSeed = 1,
-        floor = (sh.seam or 0) + 1,
-        seam = sh.seam or 0,
-        baseDepthM = sh.baseM or 0,
+        floor = 1,
+        windowCells = sh.windowCells or 0,
+        windowZ = sh.windowZ or 0,
+        deepestReachZ = sh.deepestReachZ or (sh.windowZ or 0),
         totalDepthM = enterDepthM,
         enterDepthM = enterDepthM,
         dayStartM = sh.dayStartM or enterDepthM,
-        canAdvance = sh.canAdvance == true,
         stratum = MineData.GetStratum(sh.totalM or 0, districtId),
         lampCfg = lampCfg,
         stability = 100,
@@ -1729,7 +1696,10 @@ function M.Enter(data)
         silverOreEarned = 0,
         goldOreG = 0,
         silverOreG = 0,
-        maxDepthM = 0,
+        lastStrikeAt = -9,
+        pendingStrike = nil,
+        summaryOpened = false,
+        tripStats = { strikes = 0, stoneCnt = 0, goldG = 0, silverG = 0, estValue = 0, thumbs = {} },
         depthZone = 1,
         zoomIdx = 1,
         camMode = "overview",
@@ -1743,9 +1713,9 @@ function M.Enter(data)
         panTargetY = 0,
         dragMoved = false,
         dragLastP = nil,
-        savedReachZ = -9.0,
-        camFocusZ = 0,
-        camTargetZ = 0,
+        savedReachZ = sh.windowZ or 0,
+        camFocusZ = sh.windowZ or 0,
+        camTargetZ = sh.windowZ or 0,
         lastSamplePanX = 0,
         lastSamplePanY = 0,
         lastCamSampleT = -9,
@@ -1760,8 +1730,8 @@ function M.Enter(data)
         hitstop = 0,
         zoomKick = 0,
         t = 0,
-        lampTarget = Vector3(0, 0, -0.5),
-        lampNow = Vector3(0, 0.3, -0.5),
+        lampTarget = Vector3(0, 0, (sh.windowZ or 0) - 0.5),
+        lampNow = Vector3(0, 0.3, (sh.windowZ or 0) - 0.5),
         hintMain = "",
         hintWarn = false,
         overlay = MineFx.NewOverlay(),
@@ -1787,31 +1757,38 @@ function M.Enter(data)
         Gfx.zone.fogStart = 18
         Gfx.zone.fogEnd = 38
     end
+    buildFloor(1)
+    local initFocusZ = max(S.windowZ or 0, (S.deepestReachZ or 0) - 0.55)
+    setZoomIdx(1, true)
+    applyDepthWithDeadband(initFocusZ, true)
+    S.camFocusZ = S.camTargetZ
+    local fZ = S.camFocusZ or 0
+    if S.rig and S.rig.frameRoot then
+        S.rig.frameRoot.position = Vector3(0, 0, fZ)
+    end
     if Gfx.cameraNode and Gfx.camera then
-        Gfx.cameraNode.position = Vector3(0, 0.02, ZOOM_LEVELS[1].z)
-        Gfx.cameraNode:LookAt(Vector3(0, -0.06, 0))
+        Gfx.cameraNode.position = Vector3(0, 0.02, ZOOM_LEVELS[1].z + fZ)
+        Gfx.cameraNode:LookAt(Vector3(0, -0.06, fZ))
         Gfx.camera.fov = 48.0
     end
-    setZoomIdx(1, true)
-    if advanceBtnWrap then advanceBtnWrap:SetVisible(false) end
     if Gfx.keyNode then
-        Gfx.keyNode.position = Vector3(3.8, 5.2, -6.5)
-        Gfx.keyNode:LookAt(Vector3(0, -0.3, 0))
+        Gfx.keyNode.position = Vector3(3.8, 5.2, -6.5 + fZ)
+        Gfx.keyNode:LookAt(Vector3(0, -0.3, fZ))
     end
     if Gfx.keyLight then
         Gfx.keyLight.color = Color(1.0, 0.95, 0.86)
         Gfx.keyLight.brightness = lampCfg.keyI * 2.15
     end
     if Gfx.rimNode and Gfx.rimLight then
-        Gfx.rimNode.position = Vector3(-4.0, -3.5, -4.2)
-        Gfx.rimNode:LookAt(Vector3(0, 0, 0))
+        Gfx.rimNode.position = Vector3(-4.0, -3.5, -4.2 + fZ)
+        Gfx.rimNode:LookAt(Vector3(0, 0, fZ))
         Gfx.rimLight.brightness = lampCfg.rimI * 1.15
         Gfx.rimLight.color = Color(0.68, 0.82, 1.0)
     end
 
     if S.headNode then
-        S.headNode.position = Vector3(2.4, 3.0, -5.8)
-        S.headNode:LookAt(Vector3(-0.2, -0.2, 0.2))
+        S.headNode.position = Vector3(2.4, 3.0, -5.8 + fZ)
+        S.headNode:LookAt(Vector3(-0.2, -0.2, 0.2 + fZ))
     end
     if S.headLight then
         S.headLight.color = Color(1.0, 0.95, 0.88)
@@ -1820,9 +1797,8 @@ function M.Enter(data)
         S.headLight.fov = lampCfg.fov + 14
     end
 
-    buildFloor((sh.seam or 0) + 1)
-    if #(sh.ops or {}) > 0 or (sh.seam or 0) > 0 then
-        Kit.ShowToast(string.format("续挖第%d段 · 已掘%.1f米", (sh.seam or 0) + 1, sh.totalM or 0))
+    if #(sh.ops or {}) > 0 or (sh.totalM or 0) > 0.2 then
+        Kit.ShowToast(string.format("续挖深洞 · 已掘%.1f米", sh.totalM or 0))
     end
     syncRevealVisible()
     Audio.Loop("cave", 0.25)
@@ -1832,13 +1808,16 @@ end
 
 function M.Update(dt)
     if not S then return end
-    if Backpack.IsOpen() then
+    if Backpack.IsOpen() or MineSummaryModal.IsOpen() then
         if S.overlay then S.overlay:Update(dt) end
         return
     end
     if S.reveal and S.reveal:IsActive() then
         S.reveal:Update(dt)
         syncRevealVisible()
+    end
+    if S.field and #(S.field.dirtyList or {}) > 0 then
+        S.field:RebuildDirty(4)
     end
     if S.hitstop > 0 then
         S.hitstop = max(0, S.hitstop - dt)
@@ -1849,6 +1828,15 @@ function M.Update(dt)
     end
 
     S.t = S.t + dt
+    if S.pendingStrike and (S.t - (S.lastStrikeAt or -9)) >= STRIKE_MIN_INTERVAL and not S.collapsing and not (S.reveal and S.reveal:IsActive()) and not S.overlay:IsTransitioning() then
+        local ps = S.pendingStrike
+        S.pendingStrike = nil
+        local ray = Kit.ScreenToRay(ps.sx, ps.sy, ps.w, ps.h)
+        local hitW = (ray and S.field) and S.field:Raycast(ray, 28) or nil
+        if hitW then
+            strikeAt(hitW.worldPos, hitW.worldNormal)
+        end
+    end
     if S.pickaxe then
         S.pickaxe:Update(dt)
     end
@@ -1863,7 +1851,7 @@ function M.Update(dt)
         S.collapseTimer = S.collapseTimer - dt
         if S.collapseTimer <= 0 then
             S.collapsing = false
-            finishToWorkshop()
+            finishToWorkshop(true)
             return
         end
     end
@@ -1872,43 +1860,56 @@ function M.Update(dt)
         S.lantern.brightness = 5.2 + sin(S.t * 10) * 0.22 + (math.random() - 0.5) * 0.22
     end
 
+    local camZRate = 2.2
+    local baseFocus = S.camFocusZ or (S.windowZ or 0)
+    S.camFocusZ = baseFocus + ((S.camTargetZ or baseFocus) - baseFocus) * (1 - math.exp(-dt * camZRate))
+    local frameZ = S.camFocusZ or (S.windowZ or 0)
+
     if S.motes then
         if math.random() < dt * 3.0 then
-            S.motes:Emit(Vector3((math.random() - 0.5) * 3.2, (math.random() - 0.5) * 4.2, -1.8 - math.random() * 2.5), 1, { speed = 0.06, up = 0.03, life = 3.8 })
+            S.motes:Emit(Vector3((math.random() - 0.5) * 3.2, (math.random() - 0.5) * 4.2, frameZ - 1.8 - math.random() * 2.5), 1, { speed = 0.06, up = 0.03, life = 3.8 })
         end
         S.motes:Update(dt)
     end
 
-    local camZRate = 2.2
-    S.camFocusZ = (S.camFocusZ or 0) + ((S.camTargetZ or 0) - (S.camFocusZ or 0)) * (1 - math.exp(-dt * camZRate))
     S.zoomKick = 0
     local cfgZ = ZOOM_LEVELS[S.zoomIdx or 1] or ZOOM_LEVELS[1]
     local zoomAlpha = 1 - math.exp(-dt * 4.8)
     S.camZBase = (S.camZBase or ZOOM_LEVELS[1].z) + (cfgZ.z - (S.camZBase or ZOOM_LEVELS[1].z)) * zoomAlpha
     S.camPanScale = (S.camPanScale or 0) + (cfgZ.panScale - (S.camPanScale or 0)) * zoomAlpha
-    S.camDepthMul = (S.camDepthMul or cfgZ.depthMul) + (cfgZ.depthMul - (S.camDepthMul or cfgZ.depthMul)) * zoomAlpha
+    S.camDepthMul = 1.0
     local zf = max(0, min(1, ((S.camZBase or -10.8) - (-10.8)) / 5.0))
     S.camZoomFrac = zf
     local panAlpha = 1 - math.exp(-dt * 7.5)
     S.panX = (S.panX or 0) + ((S.panTargetX or 0) - (S.panX or 0)) * panAlpha
     S.panY = (S.panY or 0) + ((S.panTargetY or 0) - (S.panY or 0)) * panAlpha
-    local depthFrac = min(1.0, max(0.0, (S.camFocusZ or 0) / 2.2))
+    local depthFrac = min(1.0, max(0.0, (frameZ - (S.windowZ or 0)) / 2.2))
     if Gfx.zone and S.lampCfg then
         local depthDim = 1.0 - depthFrac * 0.14
         local amb = 0.30 * S.lampCfg.ambientMul * depthDim
         Gfx.zone.ambientColor = Color(amb * 0.96, amb * 1.00, amb * 1.08)
     end
-    local dMul = S.camDepthMul or cfgZ.depthMul
-    local zCam = (S.camZBase or ZOOM_LEVELS[1].z) + (S.camFocusZ or 0) * dMul
+    local zCam = (S.camZBase or ZOOM_LEVELS[1].z) + frameZ
     local px = S.panX or 0
     local py = S.panY or 0
+    if S.rig and S.rig.frameRoot then
+        S.rig.frameRoot.position = Vector3(0, 0, frameZ)
+    end
+    if Gfx.keyNode then
+        Gfx.keyNode.position = Vector3(3.8, 5.2, -6.5 + frameZ)
+        Gfx.keyNode:LookAt(Vector3(0, -0.3, frameZ))
+    end
+    if Gfx.rimNode then
+        Gfx.rimNode.position = Vector3(-4.0, -3.5, -4.2 + frameZ)
+        Gfx.rimNode:LookAt(Vector3(0, 0, frameZ))
+    end
     if S.headNode then
         local hx = 2.4 + (px * 0.45 - 0.6) * zf
         local hy = 3.0 + (py * 0.45 - 0.4) * zf
-        local hz = -5.8 + (zCam + 0.65 - (-5.8)) * zf
+        local hz = (-5.8 + frameZ) + (zCam + 0.65 - (-5.8 + frameZ)) * zf
         S.headNode.position = Vector3(hx, hy, hz)
         S.lampNow = S.lampNow:Lerp(S.lampTarget, 1 - math.exp(-dt * 2.2))
-        local lk = Vector3(-0.2, -0.2, 0.2):Lerp(S.lampNow, 0.35 + 0.65 * zf)
+        local lk = Vector3(-0.2, -0.2, 0.2 + frameZ):Lerp(S.lampNow, 0.35 + 0.65 * zf)
         S.headNode:LookAt(lk)
     end
     if S.headLight and S.lampCfg then
@@ -1922,7 +1923,7 @@ function M.Update(dt)
     else
         Gfx.cameraNode.position = Vector3(px, py + 0.02, zCam)
     end
-    Gfx.cameraNode:LookAt(Vector3(px * 0.96, py * 0.96 - 0.06, (S.camFocusZ or 0) * dMul * 0.45))
+    Gfx.cameraNode:LookAt(Vector3(px * 0.96, py * 0.96 - 0.06, frameZ))
     if math.random() < dt * 0.10 then Audio.Play("drip", 0.35) end
     if S.debris then S.debris:Update(dt) end
     if S.dust then S.dust:Update(dt) end
@@ -1996,10 +1997,6 @@ function M.DebugDive(free)
     descendNextFloor(free)
 end
 
-function M.DebugAdvanceSeam()
-    return advanceSeam()
-end
-
 function M.DebugSetPickaxeFrac(u)
     if S and S.pickaxe then
         S.pickaxe:SetFrac(u)
@@ -2055,10 +2052,14 @@ function M.DebugSetZoom(idx, px, py, focusZ)
         applyDepthWithDeadband(tz, true)
         S.camFocusZ = S.camTargetZ
     end
+    local frameZ = S.camFocusZ or (S.windowZ or 0)
+    if S.rig and S.rig.frameRoot then
+        S.rig.frameRoot.position = Vector3(0, 0, frameZ)
+    end
     if Gfx.cameraNode then
-        local zCam = (S.camZBase or cfg.z) + (S.camFocusZ or 0) * (S.camDepthMul or cfg.depthMul)
+        local zCam = (S.camZBase or cfg.z) + frameZ
         Gfx.cameraNode.position = Vector3(S.panX or 0, (S.panY or 0) + 0.02, zCam)
-        Gfx.cameraNode:LookAt(Vector3((S.panX or 0) * 0.96, (S.panY or 0) * 0.96 - 0.06, (S.camFocusZ or 0) * (S.camDepthMul or cfg.depthMul) * 0.45))
+        Gfx.cameraNode:LookAt(Vector3((S.panX or 0) * 0.96, (S.panY or 0) * 0.96 - 0.06, frameZ))
     end
 end
 
@@ -2070,10 +2071,13 @@ end
 function M.DebugSyncCameraPos()
     if not S or not Gfx.cameraNode then return end
     local cfg = ZOOM_LEVELS[S.zoomIdx or 1] or ZOOM_LEVELS[1]
-    local dMul = S.camDepthMul or cfg.depthMul
-    local zCam = (S.camZBase or cfg.z) + (S.camFocusZ or 0) * dMul
+    local frameZ = S.camFocusZ or (S.windowZ or 0)
+    if S.rig and S.rig.frameRoot then
+        S.rig.frameRoot.position = Vector3(0, 0, frameZ)
+    end
+    local zCam = (S.camZBase or cfg.z) + frameZ
     Gfx.cameraNode.position = Vector3(S.panX or 0, (S.panY or 0) + 0.02, zCam)
-    Gfx.cameraNode:LookAt(Vector3((S.panX or 0) * 0.96, (S.panY or 0) * 0.96 - 0.06, (S.camFocusZ or 0) * dMul * 0.45))
+    Gfx.cameraNode:LookAt(Vector3((S.panX or 0) * 0.96, (S.panY or 0) * 0.96 - 0.06, frameZ))
 end
 
 function M._GetQa()
@@ -2081,7 +2085,10 @@ function M._GetQa()
         S = S,
         topbar = topbar,
         doneBtn = doneBtn,
+        advanceBtn = nil,
         revealVisible = revealVis,
+        openSummary = finishToWorkshop,
+        canvas = mineCanvas,
     }
 end
 

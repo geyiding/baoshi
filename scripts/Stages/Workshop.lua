@@ -181,11 +181,12 @@ local function openSemiWarehouse()
         local zw = JadeData.ZhongWord(sl.rough.zhong or 0.6, sl.rough.stone)
         local joinedFit = (#fitNames > 2) and table.concat(shortFit, "/") or table.concat(fitNames, "/")
         local subStr = (#fitNames > 0)
-            and string.format("可做:%s · 估%s元", joinedFit, Kit.FmtMoney(sl.bestVal or 0))
+            and ("可做:" .. joinedFit)
             or "料薄/跨裂 · 点击回收"
         items[#items + 1] = {
             key = sl.id,
             label = string.format("%s · %s", sName, zw),
+            meta = VaultCatalog.SlabMetaLine(sl),
             sub = subStr,
             icon = Pack.SlabSprite(sl.rough),
             active = true,
@@ -200,7 +201,8 @@ local function openSemiWarehouse()
         items[#items + 1] = {
             key = lg.id,
             label = string.format("%s · %s", sp and sp.name or "宝石", cut and cut.name or "切工"),
-            sub = string.format("%.2fct · 抛光%d%%", tonumber(lg.carat) or 1.0, floor((lg.polish or 0.96) * 100 + 0.5)),
+            meta = VaultCatalog.LooseGemMetaLine(lg),
+            sub = "待镶嵌 · 可配金银戒托",
             piece = {
                 kind = "gem",
                 loose = true,

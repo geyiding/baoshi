@@ -705,11 +705,19 @@ local function drawInspectView(vg, w, h, sess)
         if S.lastTorchRead and (S.torching or (S.lastTorchTimer or 0) > 0) then
             local tr = S.lastTorchRead
             local ay = tagY + tagH + 6
-            local cCol = tr.hasCrack and { 168, 38, 38, 255 }
-                or (tr.blocked and { 152, 104, 34, 255 } or { 38, 108, 68, 255 })
-            Draw.PaperCard(vg, tagX, ay, 192, 44, 8)
-            Draw.TextFit(vg, tagX + 10, ay + 14, string.format("压灯 · %s · %s", tr.water, tr.tone), 174, 10.5, { 40, 26, 18, 255 }, "l", "m", "serif", "normal")
-            Draw.TextFit(vg, tagX + 10, ay + 31, tr.crack or "透光顺畅", 174, 10.5, cCol, "l", "m", "serif", "normal")
+            local TONE_COLS = {
+                bad  = { 168, 38, 38, 255 },
+                warn = { 156, 98, 24, 255 },
+                mid  = { 116, 86, 38, 255 },
+                good = { 32, 114, 68, 255 },
+                top  = { 176, 114, 14, 255 },
+            }
+            local cCol = TONE_COLS[tr.verdictTone]
+                or (tr.hasCrack and { 168, 38, 38, 255 }
+                or (tr.blocked and { 152, 104, 34, 255 } or { 38, 108, 68, 255 }))
+            Draw.PaperCard(vg, tagX, ay, 212, 44, 8)
+            Draw.TextFit(vg, tagX + 10, ay + 14, string.format("压灯 · %s · %s", tr.water, tr.tone), 194, 10.5, { 40, 26, 18, 255 }, "l", "m", "serif", "normal")
+            Draw.TextFit(vg, tagX + 10, ay + 31, tr.crack or "透光顺畅", 194, 10.5, cCol, "l", "m", "serif", "normal")
         end
     end
 

@@ -514,6 +514,11 @@ function M.JudgeJade(rec)
     end
     local prodKey = rec.product or "buckle"
     local prod = JadeData.PRODUCTS[prodKey] or JadeData.PRODUCTS.buckle
+    local prodMult = prod.mult
+    if prodKey == "cabochon" and not isCracked and z >= 0.62 and cot < 0.16 and dirt < 0.14 then
+        local hiT = min(1.0, (z - 0.62) / 0.30)
+        prodMult = prodMult * (1.0 + hiT * 0.85)
+    end
     local cleanPriceBase = isSnow and 1.0 or (1.0 - min(0.10, cot) * 1.4)
     local qualMul = (0.35 + cleanPriceBase * 0.65) * (0.6 + work * 0.4) / 0.885
 
@@ -552,7 +557,7 @@ function M.JudgeJade(rec)
 
     local metalAdd = rec.metal and ((Species.METALS[rec.metal] and Species.METALS[rec.metal].price or 2200) + 350) or 0
     local relicMul = max(1.0, tonumber(rec.relicMul) or 1.0)
-    local value = max(80, Config.RoundPrice(zBase * cMul * prod.mult * qualMul * flawMul * phMul * relicMul + metalAdd))
+    local value = max(80, Config.RoundPrice(zBase * cMul * prodMult * qualMul * flawMul * phMul * relicMul + metalAdd))
     local cleanW
     if majorC >= 1 and cCnt >= 2 then
         cleanW = "多裂穿心"

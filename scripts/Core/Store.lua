@@ -136,6 +136,8 @@ local function freshState()
         curios = {},
         sellers = {},
         sellersDay = 0,
+        buybackRefreshDay = 0,
+        buybackRefreshEpoch = 0,
         lab = { tools = { loupe = 1, uv = 0, spec = 0 }, sentToday = 0, sentDay = 0, caughtToday = 0, caughtDay = 0, liabilities = {} },
         stats = { mined = 0, cut = 0, jadeCut = 0, carved = 0, paved = 0, forged = 0, sold = 0, unique = 0, deepestFloor = 1, deepestM = 0, geodes = 0, fakesCaught = 0, fakesSold = 0 },
     }
@@ -146,15 +148,25 @@ local function round1(v)
     return math.floor((tonumber(v) or 0) * 10 + 0.5) / 10
 end
 
-local function sanitizeIntSet(arr, maxLen)
+local function round3(v)
+    return math.floor((tonumber(v) or 0) * 1000 + 0.5) / 1000
+end
+
+local function sanitizeKeySet(arr, maxLen)
     local out, seen = {}, {}
     if type(arr) ~= "table" then return out end
-    local cap = maxLen or 64
+    local cap = maxLen or 96
     for _, v in ipairs(arr) do
-        local n = math.floor(tonumber(v) or 0)
-        if n > 0 and not seen[n] then
-            seen[n] = true
-            out[#out + 1] = n
+        local key = nil
+        if type(v) == "string" then
+            if v ~= "" and #v <= 40 then key = v end
+        elseif type(v) == "number" then
+            local n = math.floor(v)
+            if n > 0 then key = tostring(n) end
+        end
+        if key and not seen[key] then
+            seen[key] = true
+            out[#out + 1] = key
             if #out >= cap then break end
         end
     end
@@ -165,48 +177,67 @@ local function sanitizeMineShaft(raw, dayNow)
     if type(raw) ~= "table" then return nil end
     local seed = math.max(0, math.floor(tonumber(raw.seed) or 0))
     if seed <= 0 then return nil end
-    local seam = math.max(0, math.floor(tonumber(raw.seam) or 0))
-    local isV2 = (tonumber(raw.shaftVer) or 1) >= 2
-    local baseM, slabM
-    if isV2 then
-        baseM = round1(math.max(seam * 1.0, tonumber(raw.baseM) or (seam * 1.0)))
-        slabM = round1(math.max(0, math.min(1.0, tonumber(raw.slabM) or 0)))
-    else
-        baseM = round1(seam * 1.0)
-        slabM = round1(math.max(0, math.min(1.0, (tonumber(raw.slabM) or 0) * 0.1)))
-    end
-    local totalM = round1(baseM + slabM)
+    local ver = math.floor(tonumber(raw.shaftVer) or 1)
     local dayRef = math.max(1, math.floor(tonumber(raw.dayRef) or (dayNow or 1)))
-    local dayStartM = round1(math.max(0, math.min(totalM, isV2 and (tonumber(raw.dayStartM) or totalM) or totalM)))
-    local ops = {}
-    if type(raw.ops) == "table" then
-        for _, op in ipairs(raw.ops) do
-            if type(op) == "table" and #op >= 4 then
-                local cleanOp = {}
-                for j = 1, math.min(10, #op) do
-                    cleanOp[j] = math.floor(tonumber(op[j]) or 0)
+    if ver >= 3 then
+        local wCells = math.max(0, math.floor(tonumber(raw.windowCells) or 0))
+        local windowZ = round3(wCells * 0.23)
+        local totalM = round1(math.max(0, tonumber(raw.totalM) or 0))
+        local deepestReachZ = round3(math.max(windowZ, tonumber(raw.deepestReachZ) or windowZ))
+        local dayStartM = round1(math.max(0, math.min(totalM, tonumber(raw.dayStartM) or totalM)))
+        local ops = {}
+        if type(raw.ops) == "table" then
+            for _, op in ipairs(raw.ops) do
+                if type(op) == "table" and #op >= 4 then
+                    local cleanOp = {}
+                    for j = 1, math.min(10, #op) do
+                        cleanOp[j] = math.floor(tonumber(op[j]) or 0)
+                    end
+                    ops[#ops + 1] = cleanOp
+                    if #ops >= 320 then break end
                 end
-                ops[#ops + 1] = cleanOp
-                if #ops >= 480 then break end
             end
         end
+        return {
+            shaftVer = 3,
+            seed = seed,
+            windowCells = wCells,
+            windowZ = windowZ,
+            deepestReachZ = deepestReachZ,
+            totalM = totalM,
+            dayRef = dayRef,
+            dayStartM = dayStartM,
+            milestoneIdx = math.max(0, math.floor(tonumber(raw.milestoneIdx) or 0)),
+            totalStrikes = math.max(0, math.floor(tonumber(raw.totalStrikes) or 0)),
+            ops = ops,
+            takenNods = sanitizeKeySet(raw.takenNods, 96),
+            takenSpecs = sanitizeKeySet(raw.takenSpecs, 128),
+            breached = sanitizeKeySet(raw.breached, 48),
+        }
     end
+    -- 旧版 v1/v2 分层矿井迁移为 v3 连续深洞，保留历史总深度
+    local seam = math.max(0, math.floor(tonumber(raw.seam) or 0))
+    local baseM = (ver >= 2) and round1(math.max(seam * 1.0, tonumber(raw.baseM) or (seam * 1.0))) or round1(seam * 1.0)
+    local slabM = (ver >= 2) and round1(math.max(0, math.min(1.0, tonumber(raw.slabM) or 0))) or round1(math.max(0, math.min(1.0, (tonumber(raw.slabM) or 0) * 0.1)))
+    local totalM = round1(math.max(0, baseM + slabM))
+    local worldZ = totalM / 0.30
+    local wCells = math.max(0, math.floor(worldZ / 1.84) * 8)
+    local windowZ = round3(wCells * 0.23)
     return {
-        shaftVer = 2,
-        seam = seam,
+        shaftVer = 3,
         seed = seed,
-        baseM = baseM,
-        slabM = slabM,
+        windowCells = wCells,
+        windowZ = windowZ,
+        deepestReachZ = round3(math.max(windowZ, worldZ)),
         totalM = totalM,
         dayRef = dayRef,
-        dayStartM = dayStartM,
+        dayStartM = round1(math.max(0, math.min(totalM, (ver >= 2) and (tonumber(raw.dayStartM) or totalM) or totalM))),
         milestoneIdx = math.max(0, math.floor(tonumber(raw.milestoneIdx) or 0)),
         totalStrikes = math.max(0, math.floor(tonumber(raw.totalStrikes) or 0)),
-        canAdvance = raw.canAdvance == true,
-        ops = ops,
-        takenNods = sanitizeIntSet(raw.takenNods, 32),
-        takenSpecs = sanitizeIntSet(raw.takenSpecs, 64),
-        breached = sanitizeIntSet(raw.breached, 16),
+        ops = {},
+        takenNods = {},
+        takenSpecs = {},
+        breached = {},
     }
 end
 
@@ -687,6 +718,8 @@ local function normalizeState(d)
     end
     st.sellers = type(d.sellers) == "table" and d.sellers or {}
     st.sellersDay = math.max(0, math.floor(tonumber(d.sellersDay) or 0))
+    st.buybackRefreshDay = math.max(0, math.floor(tonumber(d.buybackRefreshDay) or 0))
+    st.buybackRefreshEpoch = math.max(0, math.floor(tonumber(d.buybackRefreshEpoch) or 0))
     if type(d.lab) == "table" then
         local lt = type(d.lab.tools) == "table" and d.lab.tools or {}
         st.lab = {
@@ -811,6 +844,8 @@ local function normalizeState(d)
         end
         st.sellers = {}
         st.sellersDay = 0
+        st.buybackRefreshDay = 0
+        st.buybackRefreshEpoch = 0
         st.buyers = {}
         st.buyersDay = 0
         st.parlorQueue = {}
@@ -989,6 +1024,8 @@ local function packCloudData()
         curios = st.curios,
         sellers = st.sellers,
         sellersDay = st.sellersDay,
+        buybackRefreshDay = st.buybackRefreshDay,
+        buybackRefreshEpoch = st.buybackRefreshEpoch,
         lab = st.lab,
         buyers = st.buyers,
         buyersDay = st.buyersDay,
@@ -1171,6 +1208,8 @@ function M.FetchCloud(cb)
                             curios = cProg and cProg.curios,
                             sellers = cProg and cProg.sellers,
                             sellersDay = cProg and cProg.sellersDay,
+                            buybackRefreshDay = cProg and cProg.buybackRefreshDay,
+                            buybackRefreshEpoch = cProg and cProg.buybackRefreshEpoch,
                             lab = cProg and cProg.lab,
                             buyers = cProg and cProg.buyers,
                             buyersDay = cProg and cProg.buyersDay,
@@ -1330,17 +1369,16 @@ function M.EnsureMineShaft(_)
     if not sh then
         local seed = ((os.time() * 97 + math.random(1, 999) + hashDistrict(dId)) % 89999) + 1000
         sh = {
-            shaftVer = 2,
-            seam = 0,
+            shaftVer = 3,
             seed = seed,
-            baseM = 0,
-            slabM = 0,
+            windowCells = 0,
+            windowZ = 0,
+            deepestReachZ = 0,
             totalM = 0,
             dayRef = curDay,
             dayStartM = 0,
             milestoneIdx = 0,
             totalStrikes = 0,
-            canAdvance = false,
             ops = {},
             takenNods = {},
             takenSpecs = {},

@@ -285,6 +285,133 @@ function Field:MarkAllDirty()
     end
 end
 
+--- 沿 +Z 滑动窗口步进（shiftCells 需为 CHUNK 整数倍），保留已有坑洞并无缝填充深层岩石
+function Field:ShiftZ(shiftCells, fillFn)
+    shiftCells = floor(tonumber(shiftCells) or 0)
+    if shiftCells <= 0 or shiftCells >= self.nz - 2 then return false end
+    local nx, ny, nz = self.nx, self.ny, self.nz
+    local ncx, ncy, ncz = self.ncx, self.ncy, self.ncz
+    local shiftChunks = floor(shiftCells / CHUNK)
+
+    local d, m, wet, dmg = self.d, self.m, self.wet, self.dmg
+    local cell = self.cell
+    local newOz = self.oz + shiftCells * cell
+    local keepEnd = nz - 2 - shiftCells
+    for k = 0, keepEnd do
+        if k == 0 then
+            for j = 0, ny - 1 do
+                for i = 0, nx - 1 do
+                    local id = 1 + i + nx * (j + ny * k)
+                    d[id] = -1.0
+                    m[id] = 0
+                    wet[id] = 0.0
+                    if dmg then dmg[id] = 0 end
+                end
+            end
+        elseif k == 1 then
+            local zk = newOz + cell
+            for j = 0, ny - 1 do
+                local yj = self.oy + j * cell
+                for i = 0, nx - 1 do
+                    local xi = self.ox + i * cell
+                    local id = 1 + i + nx * (j + ny * k)
+                    d[id] = -0.55 - 0.35 * Field.VNoise(xi * 1.1, yj * 1.1, zk * 1.1, 73)
+                    m[id] = 0
+                    wet[id] = 0.0
+                    if dmg then dmg[id] = 0 end
+                end
+            end
+        else
+            local srcK = k + shiftCells
+            for j = 0, ny - 1 do
+                for i = 0, nx - 1 do
+                    local dstId = 1 + i + nx * (j + ny * k)
+                    local srcId = 1 + i + nx * (j + ny * srcK)
+                    d[dstId] = d[srcId]
+                    m[dstId] = m[srcId]
+                    wet[dstId] = wet[srcId]
+                    if dmg then dmg[dstId] = dmg[srcId] end
+                end
+            end
+        end
+    end
+
+    self.oz = newOz
+
+    for k = nz - 1 - shiftCells, nz - 1 do
+        self:FillSlice(k, fillFn)
+        if dmg then
+            for j = 0, ny - 1 do
+                for i = 0, nx - 1 do
+                    dmg[1 + i + nx * (j + ny * k)] = 0
+                end
+            end
+        end
+    end
+
+    if self.chunks and next(self.chunks) and shiftChunks > 0 and shiftChunks < ncz then
+        local oldDirty = self.dirtySet or {}
+        self.dirtySet = {}
+        self.dirtyList = {}
+
+        for cy = 0, ncy - 1 do
+            for cx = 0, ncx - 1 do
+                local recycled = {}
+                for r = 0, shiftChunks - 1 do
+                    local cid = 1 + cx + ncx * (cy + ncy * r)
+                    recycled[r + 1] = self.chunks[cid]
+                end
+                for cz = shiftChunks, ncz - 1 do
+                    local oldCid = 1 + cx + ncx * (cy + ncy * cz)
+                    local newCz = cz - shiftChunks
+                    local newCid = 1 + cx + ncx * (cy + ncy * newCz)
+                    local ch = self.chunks[oldCid]
+                    self.chunks[newCid] = ch
+                    if ch then
+                        ch.cz = newCz
+                        if oldDirty[oldCid] then
+                            self.dirtySet[newCid] = true
+                            self.dirtyList[#self.dirtyList + 1] = newCid
+                        end
+                    end
+                end
+                for r = 0, shiftChunks - 1 do
+                    local newCz = ncz - shiftChunks + r
+                    local newCid = 1 + cx + ncx * (cy + ncy * newCz)
+                    local ch = recycled[r + 1]
+                    self.chunks[newCid] = ch
+                    if ch then
+                        ch.cz = newCz
+                        if ch.cg then
+                            ch.cg:Clear()
+                            ch.cg:Commit()
+                        end
+                    end
+                end
+            end
+        end
+
+        local function markCz(cz)
+            if cz < 0 or cz >= ncz then return end
+            for cy = 0, ncy - 1 do
+                for cx = 0, ncx - 1 do
+                    local cid = 1 + cx + ncx * (cy + ncy * cz)
+                    if not self.dirtySet[cid] then
+                        self.dirtySet[cid] = true
+                        self.dirtyList[#self.dirtyList + 1] = cid
+                    end
+                end
+            end
+        end
+        markCz(0)
+        markCz(max(0, ncz - shiftChunks - 1))
+        for r = ncz - shiftChunks, ncz - 1 do markCz(r) end
+    else
+        self:MarkAllDirty()
+    end
+    return true
+end
+
 function Field:markBoxDirty(i0, i1, j0, j1, k0, k1)
     local cx0 = max(0, floor((i0 - 3) / CHUNK))
     local cx1 = min(self.ncx - 1, floor((i1 + 1) / CHUNK))

@@ -22,7 +22,7 @@ local modalCard = nil
 local headerTitleLbl, closeBtn
 local appraiseBody, revealBody
 local nameLbl, familyLbl, colorLbl, physLbl, inspectNoteLbl
-local backBtn, selfBtn
+local backBtn, refreshBuyersBtn, selfBtn
 local buyerCards = {}
 local revTitleLbl, revMoodBadgeLbl, revMoodLineLbl, revDealLbl, revTruthLbl, revSummaryLbl, revOkBtn
 
@@ -243,7 +243,7 @@ local function refreshUI()
     colorLbl:SetStyle({ fontColor = (info.hasWin or not isRoughMode) and C.jade or C.gold })
     physLbl:SetText(info.physHint)
     if inspectNoteLbl then
-        inspectNoteLbl:SetText(isRoughMode and "打灯估价完成，售出当场切开揭晓" or "两位买家已出价，均低于委托但即时变现")
+        inspectNoteLbl:SetText(isRoughMode and "打灯估价完成，售出当场切开揭晓" or "两位买家已出价，当场现金结算")
     end
 
     for i = 1, 2 do
@@ -260,6 +260,12 @@ local function refreshUI()
 
     if backBtn then
         backBtn:SetText(state.asset and "返回列表" or "返回仓库")
+    end
+    if refreshBuyersBtn then
+        local canFree = RoughTrade.CanFreeRefreshBuyback()
+        refreshBuyersBtn:SetText(canFree and "免费换客" or "今日已换")
+        refreshBuyersBtn:SetVisualState(canFree and "primary" or "secondary", canFree and C.paper or C.text2, canFree and 1.0 or 0.72)
+        refreshBuyersBtn:SetDisabled(not canFree)
     end
     if isRoughMode then
         local openTxt = "自己开石"
@@ -301,6 +307,18 @@ local function onSelfOpenClick()
     local cb = state.onSelfOpen
     closeModal()
     if cb then cb(target) end
+end
+
+local function onRefreshBuyersClick()
+    if state.mode == "reveal" then return end
+    if not RoughTrade.UseFreeRefreshBuyback() then
+        Kit.ShowToast("今日免费换客已用完，明日自动换新")
+        return
+    end
+    Audio.Play("click", 0.72)
+    Kit.ShowToast("已换来两位新买家")
+    refreshUI()
+    if state.onChanged then pcall(state.onChanged) end
 end
 
 function M.EnsureBuilt()
@@ -518,8 +536,19 @@ function M.EnsureBuilt()
         flexGrow = 1,
         flexBasis = 0,
         height = 40,
-        fontSize = 13,
+        paddingHorizontal = 4,
+        fontSize = 12,
         onClick = closeModal,
+    }
+    refreshBuyersBtn = Kit.Btn {
+        text = "免费换客",
+        variant = "primary",
+        flexGrow = 1,
+        flexBasis = 0,
+        height = 40,
+        paddingHorizontal = 4,
+        fontSize = 12,
+        onClick = onRefreshBuyersClick,
     }
     selfBtn = Kit.Btn {
         text = "自己开石",
@@ -527,7 +556,8 @@ function M.EnsureBuilt()
         flexGrow = 1,
         flexBasis = 0,
         height = 40,
-        fontSize = 13,
+        paddingHorizontal = 4,
+        fontSize = 12,
         onClick = onSelfOpenClick,
     }
     local bottomRow = UI.Panel {
@@ -537,8 +567,8 @@ function M.EnsureBuilt()
         flexShrink = 0,
         alignSelf = "center",
         flexDirection = "row",
-        gap = 12,
-        children = { backBtn, selfBtn },
+        gap = 8,
+        children = { backBtn, refreshBuyersBtn, selfBtn },
     }
 
     appraiseBody = UI.Panel {
@@ -780,6 +810,7 @@ function M._GetQa()
         revTitleLbl = revTitleLbl,
         revMoodLbl = revMoodBadgeLbl,
         clickSell = function(idx) onSellClick(idx or 1) end,
+        clickRefreshBuyers = onRefreshBuyersClick,
         clickSelfOpen = onSelfOpenClick,
         clickClose = closeModal,
     }

@@ -26,15 +26,19 @@ local floor, max, min, sqrt = math.floor, math.max, math.min, math.sqrt
 ---@type table|nil
 local S = nil
 ---@type table|nil
-local page, topbar, goBtn, clearBtn, saveBtn, beadBtn, beadMask
+local page, topbar, goBtn, clearBtn, saveBtn, beadBtn
 ---@type table<integer, table>
 local prodSlotBtns = {}
 
-local MAX_ITEMS = 16
+local MAX_ITEMS = 24
 local MAX_RECOMMEND_ITEMS = 10
 
 local function isCarvePlan()
-    return S ~= nil and S.items[1] ~= nil and S.items[1].kind == "carving"
+    if not S then return false end
+    for _, it in ipairs(S.items or {}) do
+        if it.kind == "carving" then return true end
+    end
+    return false
 end
 
 local function shortVal(v)
@@ -92,9 +96,10 @@ end
 local function refreshProdLabels()
     if not S or not S.bests then return end
     local order = S.prodOrder or { "bangle", "buckle", "cabochon", "carving" }
-    local counts = {}
+    local counts, sumVals = {}, {}
     for _, it in ipairs(S.items or {}) do
         counts[it.kind] = (counts[it.kind] or 0) + 1
+        sumVals[it.kind] = (sumVals[it.kind] or 0) + (it.eval and it.eval.value or 0)
     end
     local bestKind, bestV = nil, 0
     for _, k in ipairs(order) do
@@ -110,7 +115,8 @@ local function refreshProdLabels()
         local v = (b and b.e and not b.e.outOfBounds and not b.e.crackBlocked) and (b.e.value or 0) or 0
         local vis = (not S.lockProduct) or (k == S.preferKind)
         local cnt = counts[k] or 0
-        S.prodPrices[idx] = { visible = vis, v = v, isBest = (k == bestKind), cnt = cnt }
+        local avgV = (cnt > 0) and floor((sumVals[k] or 0) / cnt + 0.5) or 0
+        S.prodPrices[idx] = { visible = vis, v = v, avgV = avgV, isBest = (k == bestKind), cnt = cnt }
         if btn and info then
             btn:SetVisible(vis)
             btn:SetDisabled(v <= 0)
@@ -130,17 +136,36 @@ local function refreshProdLabels()
             end
         end
     end
+
+    if beadBtn then
+        local beadB = S.bests and S.bests.bead
+        local beadV = (beadB and beadB.e and not beadB.e.outOfBounds and not beadB.e.crackBlocked) and (beadB.e.value or 0) or 0
+        local beadCnt = counts.bead or 0
+        beadBtn:SetVisible(not S.scrapMode and not S.lockProduct)
+        beadBtn:SetDisabled(beadV <= 0)
+        if beadV <= 0 then
+            local cBlk = beadB and beadB.e and beadB.e.crackBlocked and not beadB.e.outOfBounds
+            beadBtn:SetText("车珠·" .. (cBlk and "裂" or "薄"))
+            beadBtn:SetActive(false, "jade")
+        else
+            beadBtn:SetText(beadCnt > 0 and string.format("+车珠×%d", beadCnt) or "+车珠")
+            local active = S.items[S.sel]
+            beadBtn:SetActive((active and active.kind == "bead") == true, "gold")
+        end
+    end
 end
 
 local function updateActionState()
     if not S then return end
     local allOk = refreshConflicts()
-    local totalVal, totalCount, carveCount, shapeCount = 0, 0, 0, 0
+    local totalVal, totalCount, carveCount, shapeCount, beadCount = 0, 0, 0, 0, 0
     for _, it in ipairs(S.items or {}) do
         totalCount = totalCount + 1
         totalVal = totalVal + (it.eval and it.eval.value or 0)
         if it.kind == "carving" then
             carveCount = carveCount + 1
+        elseif it.kind == "bead" then
+            beadCount = beadCount + 1
         else
             shapeCount = shapeCount + 1
         end
@@ -148,11 +173,10 @@ local function updateActionState()
     S.totalVal = totalVal
     S.totalCount = totalCount
 
-    refreshProdLabels()
-
     local bestPossible = bestSingleValue()
     local scrapMode = (bestPossible <= 0) and (not allOk or totalCount == 0)
     S.scrapMode = scrapMode
+    refreshProdLabels()
     if saveBtn then
         saveBtn:SetVisible(not scrapMode)
     end
@@ -167,10 +191,16 @@ local function updateActionState()
             goBtn:SetText("回收碎料")
         else
             goBtn:SetDisabled(not allOk or totalCount == 0)
-            if carveCount > 0 then
+            if carveCount > 0 and beadCount > 0 then
+                goBtn:SetText(string.format("雕刻+%d珠", beadCount))
+            elseif carveCount > 0 then
                 goBtn:SetText(string.format("去雕刻(%d)", carveCount))
+            elseif shapeCount > 0 and beadCount > 0 then
+                goBtn:SetText(string.format("成型(%d)+%d珠", shapeCount, beadCount))
             elseif shapeCount > 0 then
                 goBtn:SetText(string.format("去成型(%d)", shapeCount))
+            elseif beadCount > 0 then
+                goBtn:SetText(string.format("去车珠(%d)", beadCount))
             else
                 goBtn:SetText("去成型(0)")
             end
@@ -227,30 +257,52 @@ local function addOrPlaceProduct(kind)
             Kit.ShowToast("雕件单片只出一件")
             return
         end
-        local prevN = #S.items
+        local prevNonBead = 0
+        local keptBeads = {}
+        for _, it in ipairs(S.items or {}) do
+            if it.kind == "bead" then
+                keptBeads[#keptBeads + 1] = it
+            else
+                prevNonBead = prevNonBead + 1
+            end
+        end
         local entry = makePlannedEntry("carving", S.rough, S.fieldB, S.cut, S.bests, {})
         if not entry then
             Kit.ShowToast("此片暂不适合雕刻", true)
             return
         end
         S.items = { entry }
+        for _, bk in ipairs(keptBeads) do
+            if Pick.CanCoexist(entry, bk, S.cut.n) then
+                S.items[#S.items + 1] = bk
+            end
+        end
         S.sel = 1
         S.delBadge = nil
         Audio.Play("pop", 0.7)
         updateActionState()
-        if prevN > 0 then
+        if prevNonBead > 0 then
             Kit.ShowToast("改为专雕 1 件")
         end
         return
     end
 
-    if isCarvePlan() then
-        local entry = makePlannedEntry(kind, S.rough, S.fieldB, S.cut, S.bests, {})
+    if kind ~= "bead" and isCarvePlan() then
+        local keptBeads = {}
+        for _, it in ipairs(S.items or {}) do
+            if it.kind == "bead" then
+                keptBeads[#keptBeads + 1] = it
+            end
+        end
+        local entry = makePlannedEntry(kind, S.rough, S.fieldB, S.cut, S.bests, keptBeads)
         if not entry then
             Kit.ShowToast("切面暂放不下" .. info.name, true)
             return
         end
         S.items = { entry }
+        for _, bk in ipairs(keptBeads) do
+            S.items[#S.items + 1] = bk
+        end
         S.sel = 1
         S.delBadge = nil
         Audio.Play("pop", 0.7)
@@ -328,6 +380,13 @@ local function recommendLayout()
         if #S.items == 0 then
             local c = makePlannedEntry("carving", S.rough, S.fieldB, S.cut, S.bests, {})
             if c then S.items[1] = c end
+        end
+        if #S.items == 0 then
+            while #S.items < MAX_RECOMMEND_ITEMS do
+                local bk = makePlannedEntry("bead", S.rough, S.fieldB, S.cut, S.bests, S.items)
+                if not bk then break end
+                S.items[#S.items + 1] = bk
+            end
         end
         S.sel = #S.items
     end
@@ -419,39 +478,10 @@ function M.Build()
         row[#row + 1] = b
     end
 
-    local function carveSlabIntoBeads(shapeId)
-        if not S or S.committed or not S.rough then return end
-        local r = S.rough
-        local b = S.bests or {}
-        local canLarge = b.bangle and b.bangle.e and not b.bangle.e.outOfBounds
-        local canMid = (b.buckle and b.buckle.e and not b.buckle.e.outOfBounds)
-            or (b.plaque and b.plaque.e and not b.plaque.e.outOfBounds)
-        local qty = canLarge and 12 or (canMid and 9 or 6)
-        local gAvg = tonumber(r.colorAmt) or 0.45
-        if S.items and S.items[1] and S.items[1].eval and S.items[1].eval.green then
-            gAvg = S.items[1].eval.green
-        end
-        local spec, cnt = BeadData.MakeJadeBeadsFromSlab(r, gAvg, shapeId, qty)
-        Store.AddBeads(spec, cnt)
-        S.committed = true
-        if S.slabId then
-            if S.halfKey == "A" then
-                Store.MarkJadeSlabHalves(S.slabId, nil, true)
-            else
-                Store.MarkJadeSlabHalves(S.slabId, true, nil)
-            end
-        end
-        Store.Flush()
-        if beadMask then beadMask:SetVisible(false) end
-        Audio.Play("sparkle", 0.85)
-        Kit.ShowToast(string.format("车制 %s ×%d颗，已入珠匣", spec.name or "玉珠", cnt))
-        App.Goto(S.returnStage or "workshop", S.returnTab and { tab = S.returnTab } or {})
-    end
-
     clearBtn = Kit.Btn {
         text = "清空",
         variant = "secondary",
-        width = 62,
+        width = 58,
         height = 46,
         paddingHorizontal = 2,
         fontSize = 12,
@@ -459,23 +489,19 @@ function M.Build()
     }
 
     beadBtn = Kit.Btn {
-        text = "车珠",
+        text = "+车珠",
         variant = "jade",
-        width = 64,
+        width = 76,
         height = 46,
         paddingHorizontal = 2,
         fontSize = 12,
-        onClick = function()
-            if not S or S.committed then return end
-            Audio.Play("click", 0.55)
-            if beadMask then beadMask:SetVisible(true) end
-        end,
+        onClick = function() addOrPlaceProduct("bead") end,
     }
 
     saveBtn = Kit.Btn {
         text = "暂存",
         variant = "secondary",
-        width = 62,
+        width = 58,
         height = 46,
         paddingHorizontal = 2,
         fontSize = 12,
@@ -507,17 +533,21 @@ function M.Build()
                 Kit.ShowToast("取料出界、跨裂或重叠，请拖动或点×调整", true)
                 return
             end
-            local carveQueue, shapeItems = {}, {}
+            local carveQueue, shapeItems, beadItems = {}, {}, {}
             for _, it in ipairs(S.items or {}) do
-                local entry = { kind = it.kind, M = it.M, eval = it.eval }
-                if it.kind == "carving" then
-                    carveQueue[#carveQueue + 1] = entry
+                if it.kind == "bead" then
+                    beadItems[#beadItems + 1] = it
                 else
-                    shapeItems[#shapeItems + 1] = entry
+                    local entry = { kind = it.kind, M = it.M, eval = it.eval }
+                    if it.kind == "carving" then
+                        carveQueue[#carveQueue + 1] = entry
+                    else
+                        shapeItems[#shapeItems + 1] = entry
+                    end
                 end
             end
-            if #carveQueue == 0 and #shapeItems == 0 then
-                Kit.ShowToast("点下方形制添件后再成型", true)
+            if #carveQueue == 0 and #shapeItems == 0 and #beadItems == 0 then
+                Kit.ShowToast("点下方形制或+车珠添件后再成型", true)
                 return
             end
             S.committed = true
@@ -528,6 +558,22 @@ function M.Build()
                     Store.MarkJadeSlabHalves(S.slabId, true, nil)
                 end
                 Store.Flush()
+            end
+            if #beadItems > 0 then
+                for _, bi in ipairs(beadItems) do
+                    local spec = BeadData.MakeSingleJadeBead(S.rough, bi.eval, "round")
+                    Store.AddBeads(spec, 1)
+                end
+                Store.Flush()
+            end
+            if #carveQueue == 0 and #shapeItems == 0 then
+                Audio.Play("sparkle", 0.85)
+                Kit.ShowToast(string.format("车制 %d 颗玉珠已入珠匣，余料已弃", #beadItems))
+                App.Goto(S.returnStage or "workshop", S.returnTab and { tab = S.returnTab } or {})
+                return
+            end
+            if #beadItems > 0 then
+                Kit.ShowToast(string.format("附车 %d 颗玉珠已入珠匣", #beadItems))
             end
             if #carveQueue > 0 then
                 local c1 = carveQueue[1]
@@ -580,7 +626,7 @@ function M.Build()
                     local sc = mm / Pick.JADE_UNIT_MM
                     local base = Vector3(it.f.x - n3.x * 0.008, it.f.y - n3.y * 0.008, it.f.z - n3.z * 0.008)
 
-                    local ringCol = isSel and C.gold or { 196, 152, 88 }
+                    local ringCol = isSel and C.gold or (it.kind == "bead" and { 118, 224, 168 } or { 196, 152, 88 })
                     if isItemBlocked(it) then
                         ringCol = C.danger
                     elseif it.eval and it.eval.cracked then
@@ -698,7 +744,16 @@ function M.Build()
                 local slotW = (totalW - slotGap * (#visSlots - 1)) / #visSlots
                 for vi, pp in ipairs(visSlots) do
                     local cx = 14 + (vi - 1) * (slotW + slotGap) + slotW * 0.5
-                    local txt = (pp.v or 0) > 0 and (shortVal(pp.v) .. "元") or "不可取"
+                    local txt
+                    if (pp.v or 0) <= 0 then
+                        txt = "不可取"
+                    elseif (pp.cnt or 0) > 1 then
+                        txt = string.format("均%s元", shortVal(pp.avgV or pp.v))
+                    elseif (pp.cnt or 0) == 1 then
+                        txt = shortVal(pp.avgV or pp.v) .. "元"
+                    else
+                        txt = "单约" .. shortVal(pp.v) .. "元"
+                    end
                     local col = (pp.v or 0) <= 0 and C.text2 or ((pp.isBest or (pp.cnt or 0) > 0) and C.gold or C.paper2)
                     Draw.TextFit(vg, cx, h - 130, txt, slotW - 4, 10.5, col, "c", "m", "serif", "bold")
                 end
@@ -774,42 +829,6 @@ function M.Build()
         end,
     }
 
-    beadMask = UI.Panel {
-        id = "jadePlanBeadMask",
-        position = "absolute",
-        left = 0,
-        top = 0,
-        width = "100%",
-        height = "100%",
-        zIndex = 60,
-        visible = false,
-        backgroundColor = { 8, 10, 9, 196 },
-        justifyContent = "center",
-        alignItems = "center",
-        padding = 24,
-        children = {
-            Kit.SkinPanel {
-                skin = "modal",
-                width = 308,
-                padding = 18,
-                gap = 10,
-                children = {
-                    UI.Label { text = "车珠选型", fontSize = 16.5, fontFamily = "serif", fontWeight = "bold", fontColor = C.gold, alignSelf = "center" },
-                    UI.Label { text = "整块切料车为同料散珠，供自由手串", fontSize = 11.5, fontColor = C.text2, alignSelf = "center" },
-                    UI.Panel {
-                        width = "100%", flexDirection = "row", gap = 8,
-                        children = {
-                            Kit.Btn { text = "圆珠", variant = "gold", flexGrow = 1, height = 42, fontSize = 13, onClick = function() carveSlabIntoBeads("round") end },
-                            Kit.Btn { text = "桶珠", variant = "jade", flexGrow = 1, height = 42, fontSize = 13, onClick = function() carveSlabIntoBeads("barrel") end },
-                            Kit.Btn { text = "算盘珠", variant = "secondary", flexGrow = 1, height = 42, fontSize = 12.5, onClick = function() carveSlabIntoBeads("abacus") end },
-                        },
-                    },
-                    Kit.Btn { text = "取消", variant = "secondary", width = "100%", height = 38, onClick = function() if beadMask then beadMask:SetVisible(false) end end },
-                },
-            },
-        },
-    }
-
     page = UI.Panel {
         id = "jadePlanPage",
         width = "100%",
@@ -831,7 +850,6 @@ function M.Build()
                     UI.Panel { width = "100%", flexDirection = "row", gap = 6, children = { clearBtn, beadBtn, saveBtn, goBtn } },
                 },
             },
-            beadMask,
         },
     }
     M.page = page
@@ -905,6 +923,9 @@ function M.Enter(data)
     elseif not bests.carving and not (lockProduct and preferKind ~= "carving") then
         bests.carving = Pick.BestPlacement(rough, field, activeCut, "carving")
     end
+    if not bests.bead and not lockProduct then
+        bests.bead = Pick.BestPlacement(rough, field, activeCut, "bead")
+    end
 
     local w, h = App.w or 390, App.h or 844
     local aspect = max(0.42, w / max(1, h))
@@ -942,6 +963,12 @@ function M.Enter(data)
             if k ~= "carving" and b and b.e and b.e.value > bestV and not b.e.outOfBounds and not b.e.crackBlocked then
                 bestV = b.e.value
                 defKind = k
+            end
+        end
+        if not defKind then
+            local bb = bests.bead
+            if bb and bb.e and (bb.e.value or 0) > 0 and not bb.e.outOfBounds and not bb.e.crackBlocked then
+                defKind = "bead"
             end
         end
     end
@@ -994,7 +1021,6 @@ function M.Update(dt)
 end
 
 function M.Exit()
-    if beadMask then beadMask:SetVisible(false) end
     if S then
         if S.fieldB then S.fieldB:Destroy() end
         if S.root then S.root:Remove() end
@@ -1010,7 +1036,6 @@ function M._GetQa()
         clearBtn = clearBtn,
         saveBtn = saveBtn,
         beadBtn = beadBtn,
-        beadMask = beadMask,
         prodSlotBtns = prodSlotBtns,
         addOrPlaceProduct = addOrPlaceProduct,
         clearOrRecommend = clearOrRecommend,

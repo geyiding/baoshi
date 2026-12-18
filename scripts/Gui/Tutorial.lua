@@ -16,6 +16,7 @@ local Warehouse = require("Gui/Warehouse")
 local OwnedPicker = require("Gui/OwnedPicker")
 local PieceDetailModal = require("Gui/PieceDetailModal")
 local Backpack = require("Gui/Backpack")
+local MineSummaryModal = require("Gui/MineSummaryModal")
 
 local M = {}
 local C = Theme.C
@@ -135,7 +136,7 @@ local function resolveStep(w, h, absX, absY)
     if qaMuted or not st or st.tutorialDone == true then return nil end
     if doneMask and isWidgetShown(doneMask) then return nil end
     if isCelebrateBusy() or isAchievementModalOpen() then return nil end
-    if Modals.IsAnyOpen() or DevConsole.IsOpen() or OwnedPicker.IsOpen() or PieceDetailModal.IsOpen() or Backpack.IsOpen() then
+    if Modals.IsAnyOpen() or DevConsole.IsOpen() or OwnedPicker.IsOpen() or PieceDetailModal.IsOpen() or Backpack.IsOpen() or MineSummaryModal.IsOpen() then
         return nil
     end
 

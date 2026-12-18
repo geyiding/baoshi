@@ -9,6 +9,7 @@ local MultiData = require("Data/MultiData")
 local BeadData = require("Data/BeadData")
 local MineData = require("Data/MineData")
 local CertData = require("Data/CertData")
+local Cuts = require("Data/Cuts")
 local Judge = require("Core/Judge")
 local Draw = require("Gui/Draw")
 local PieceIcon2D = require("Gui/PieceIcon2D")
@@ -29,35 +30,160 @@ local function fmtPrice(n)
     return Config.FmtMoney(n or 0, "元")
 end
 
+function M.PieceLocationTag(p)
+    if type(p) ~= "table" then return "库存" end
+    if Store.IsInCabinet(p) then
+        return string.format("展柜#%d", floor(tonumber(p.slot) or 1))
+    end
+    return "库存"
+end
+
+function M.PieceMetaLine(p, opts)
+    if type(p) ~= "table" then return "" end
+    opts = opts or {}
+    local parts = {}
+    if not opts.hideLoc then
+        parts[#parts + 1] = M.PieceLocationTag(p)
+    end
+    local g = Judge.GRADES[p.grade or 2] or Judge.GRADES[2]
+    parts[#parts + 1] = g.name
+    parts[#parts + 1] = "估" .. fmtPrice(p.price or 0)
+    if not opts.hideCert then
+        if type(p.cert) == "table" then
+            if p.cert.authentic == false then
+                parts[#parts + 1] = "处理货"
+            elseif p.cert.tier == "origin" then
+                parts[#parts + 1] = "大证"
+            else
+                parts[#parts + 1] = "已证"
+            end
+        else
+            parts[#parts + 1] = "未证"
+        end
+    end
+    if p.bought then
+        parts[#parts + 1] = "购入"
+    elseif p.cracked then
+        parts[#parts + 1] = "有裂"
+    end
+    return table.concat(parts, " · ")
+end
+
+function M.PieceSpecLine(p)
+    if type(p) ~= "table" then return "" end
+    if p.kind == "jade" then
+        local st = p.stone or "jade"
+        local cw = JadeData.ColorWord(p.hue or "green", p.green or 0.5, st)
+        local cot = tonumber(p.cotton) or 0
+        local cleanW = p.cracked and "带裂"
+            or ((tonumber(p.dirt) or 0) >= 0.16 and "带脏"
+            or (cot < 0.06 and "无棉" or (cot < 0.16 and "少棉" or "带棉")))
+        local parts = { cw, cleanW }
+        if p.metal then
+            local md = Species.METALS[p.metal]
+            parts[#parts + 1] = md and ("镶" .. md.name) or "镶托"
+        end
+        return table.concat(parts, " · ")
+    elseif p.kind == "gem" then
+        local sp = Species.SPECIES[p.species or "ruby"]
+        local ct = Cuts.CUTS[p.cut or "round"]
+        local md = p.metal and Species.METALS[p.metal] or nil
+        local parts = {}
+        if tonumber(p.carat) then
+            parts[#parts + 1] = string.format("%.2fct", tonumber(p.carat))
+        end
+        parts[#parts + 1] = (ct and ct.name or "切工") .. "切"
+        if md then
+            parts[#parts + 1] = md.name
+        elseif sp then
+            parts[#parts + 1] = sp.name
+        end
+        return table.concat(parts, " · ")
+    elseif p.kind == "metal" then
+        local md = MetalData.IngotDef(p.metal or "gold")
+        return string.format("%s · %s", md.purity or "足金", p.patternName or "古法金艺")
+    elseif p.kind == "bracelet" then
+        local n = (type(p.beads) == "table") and #p.beads or 0
+        return n > 0 and string.format("%d颗散珠串制", n) or "手作手串"
+    end
+    return ""
+end
+
+function M.SlabMetaLine(sl)
+    if type(sl) ~= "table" or not sl.rough then return "" end
+    local r = sl.rough
+    Pack.InitRoughShape(r)
+    local parts = {}
+    if not sl.usedA and not sl.usedB then
+        parts[#parts + 1] = "剩双面"
+    elseif not sl.usedA then
+        parts[#parts + 1] = "剩A面"
+    elseif not sl.usedB then
+        parts[#parts + 1] = "剩B面"
+    else
+        parts[#parts + 1] = "单片余料"
+    end
+    parts[#parts + 1] = (sl.bestVal or 0) > 0 and ("估" .. fmtPrice(sl.bestVal)) or "薄/裂料"
+    if r.cracks and #r.cracks > 0 then
+        parts[#parts + 1] = string.format("%d道裂", #r.cracks)
+    else
+        parts[#parts + 1] = "无显裂"
+    end
+    return table.concat(parts, " · ")
+end
+
+function M.LooseGemMetaLine(lg)
+    if type(lg) ~= "table" or not lg.rough then return "" end
+    return string.format("裸石 %.2fct · 估%s · 抛光%d%%",
+        tonumber(lg.carat) or 1.0,
+        fmtPrice(lg.val or 0),
+        floor((tonumber(lg.polish) or 0.96) * 100 + 0.5))
+end
+
+function M.RoughMetaLine(r)
+    if type(r) ~= "table" then return "" end
+    Pack.InitRoughShape(r)
+    local cat = Pack.CategoryOf(r)
+    local parts = {}
+    if cat == "crystal" then
+        parts[#parts + 1] = string.format("晶料 %.2fct", tonumber(r.roughCt) or 0)
+    elseif cat == "ore" then
+        parts[#parts + 1] = "原矿 " .. MetalData.FormatWeight(MetalData.OreWeightG(r))
+    else
+        local orig = (r.kind == "jade" and r.originId) and JadeData.ORIGINS and JadeData.ORIGINS[r.originId] or nil
+        if orig and orig.name then parts[#parts + 1] = orig.name end
+        parts[#parts + 1] = string.format("%s · %d格", JadeData.FormLabel(r.form), floor(Pack.CellCount(r.shapeId)))
+    end
+    local estV = tonumber(r.ask) or tonumber(r.costPaid) or 0
+    if estV > 0 then
+        parts[#parts + 1] = "估" .. fmtPrice(estV)
+    end
+    return table.concat(parts, " · ")
+end
+
 local function buildPiecesItems(opts)
     local out = {}
     local pickSlot = opts and opts.pickSlot ~= nil
-    local list = pickSlot and Store.VaultPieces() or (Store.state and Store.state.pieces or {})
-    -- 库存待上架件优先排列，展柜中藏品排后并标「在展」
+    -- 展柜与库存严格分离：库存页面仅展示未上架的 VaultPieces
+    local list = Store.VaultPieces()
     local ordered = {}
     for _, p in ipairs(list) do
         if type(p) == "table" and not (pickSlot and not Store.CanDisplayInCabinet(p)) then
             ordered[#ordered + 1] = p
         end
     end
-    if not pickSlot then
-        table.sort(ordered, function(a, b)
-            local va = Store.IsInVault(a) and 0 or 1
-            local vb = Store.IsInVault(b) and 0 or 1
-            if va ~= vb then return va < vb end
-            return (tonumber(a.price) or 0) > (tonumber(b.price) or 0)
-        end)
-    end
+    table.sort(ordered, function(a, b)
+        return (tonumber(a.price) or 0) > (tonumber(b.price) or 0)
+    end)
     for _, p in ipairs(ordered) do
         local g = Judge.GRADES[p.grade or 2] or Judge.GRADES[2]
-        local inCab = Store.IsInCabinet(p)
-        local badge = inCab and "在展" or (p.unique and "孤" or g.seal)
-        local statusTxt = inCab and ("展柜第" .. tostring(p.slot or 1) .. "位") or "库存未上架"
+        local badge = p.unique and "孤" or g.seal
         out[#out + 1] = {
             cat = "pieces",
             kind = "piece",
             title = p.name or "藏品",
-            sub = string.format("%s · %s · 估%s", g.name, statusTxt, fmtPrice(p.price)),
+            meta = M.PieceMetaLine(p, { hideLoc = true }),
+            sub = M.PieceSpecLine(p),
             badge = badge,
             piece = p,
             certAuth = CertData.IsAuthentic(p) and "gold" or (type(p.cert) == "table" and p.cert.authentic == false and "red" or nil),
@@ -80,6 +206,7 @@ local function buildRoughItems()
                 cat = "rough",
                 kind = "rough",
                 title = Pack.DisplayLabel(r),
+                meta = M.RoughMetaLine(r),
                 sub = Pack.ClueLine(r),
                 badge = badge,
                 rough = r,
@@ -104,7 +231,8 @@ local function buildSemiItems()
                 cat = "semi",
                 kind = "slab",
                 title = string.format("%s%s切料", zw, sName),
-                sub = (sl.bestVal or 0) > 0 and string.format("未规划取件 · 估%s", fmtPrice(sl.bestVal)) or "边角薄料 · 可点开调整",
+                meta = M.SlabMetaLine(sl),
+                sub = (sl.bestVal or 0) > 0 and "可按形制规划取件" or "边角薄料 · 可点开调整",
                 badge = "片",
                 slab = sl,
                 sprite = Pack.SlabSprite(sl.rough),
@@ -121,7 +249,8 @@ local function buildSemiItems()
                 cat = "semi",
                 kind = "loose_gem",
                 title = string.format("%s裸石 · %.2fct", spName, tonumber(lg.carat) or 0),
-                sub = string.format("待镶嵌 · 估%s", fmtPrice(lg.val)),
+                meta = M.LooseGemMetaLine(lg),
+                sub = "待镶嵌成品 · 可选金银戒托",
                 badge = "裸",
                 looseGem = lg,
                 act1Label = "去镶嵌",
@@ -129,22 +258,24 @@ local function buildSemiItems()
         end
     end
     for _, p in ipairs((Store.state and Store.state.pieces) or {}) do
-        if Store.CanCarvePiece(p) then
+        if Store.IsInVault(p) and Store.CanCarvePiece(p) then
             out[#out + 1] = {
                 cat = "semi",
                 kind = "piece_carve",
                 title = p.name or "素面无事牌",
-                sub = string.format("待精雕 · 估%s", fmtPrice(p.price)),
+                meta = M.PieceMetaLine(p, { hideLoc = true }),
+                sub = "待精雕成品 · " .. M.PieceSpecLine(p),
                 badge = "雕",
                 piece = p,
                 act1Label = "去雕刻",
             }
-        elseif Store.CanMountPiece(p) then
+        elseif Store.IsInVault(p) and Store.CanMountPiece(p) then
             out[#out + 1] = {
                 cat = "semi",
                 kind = "piece_mount",
                 title = p.name or "玉石蛋面",
-                sub = string.format("待镶戒托 · 估%s", fmtPrice(p.price)),
+                meta = M.PieceMetaLine(p, { hideLoc = true }),
+                sub = "待镶戒托 · " .. M.PieceSpecLine(p),
                 badge = "镶",
                 piece = p,
                 act1Label = "镶戒托",

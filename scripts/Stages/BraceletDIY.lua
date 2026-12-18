@@ -4,6 +4,8 @@ local Theme = require("Gui/Theme")
 local Draw = require("Gui/Draw")
 local Kit = require("Gui/Kit")
 local Store = require("Core/Store")
+local Judge = require("Core/Judge")
+local VaultCatalog = require("Core/VaultCatalog")
 local Config = require("Config")
 local Economy = require("Core/Economy")
 local BeadData = require("Data/BeadData")
@@ -329,12 +331,14 @@ local function buildPickerItems()
         local _, cu = countUsedInSeq()
         for _, p in ipairs(Store.BraceletCharmCandidates()) do
             if not cu[p.id] then
+                local g = Judge.GRADES[p.grade or 2] or Judge.GRADES[2]
                 list[#list + 1] = {
                     isCharm = true,
                     pieceId = p.id,
                     piece = p,
                     label = p.name or "挂件",
-                    sub = string.format("%s元", Kit.FmtMoney(p.price or 0)),
+                    meta = VaultCatalog.PieceMetaLine(p),
+                    sub = string.format("%s · %s · %s元", VaultCatalog.PieceLocationTag(p), g.name, Kit.FmtMoney(p.price or 0)),
                     avail = 1,
                 }
             end

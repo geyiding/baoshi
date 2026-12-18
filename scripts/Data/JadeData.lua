@@ -123,10 +123,11 @@ M.RINDS = {
 M.PRODUCTS = {
     bangle = { name = "手镯", mm = 33.7, note = "最吃料 · 最值钱", mult = 1.00 },
     buckle = { name = "平安扣", mm = 20.0, note = "寓意好 · 好出手", mult = 0.26 },
-    cabochon = { name = "蛋面", mm = 9.0, note = "只取最好的一小块", mult = 0.18 },
+    cabochon = { name = "蛋面", mm = 11.0, note = "取心戒面 · 高冰溢价", mult = 0.085 },
     plaque = { name = "无事牌", mm = 22.0, note = "端方温润 · 显地显纹", mult = 0.42 },
     seal = { name = "方章", mm = 18.0, note = "文人印石 · 镇纸藏珍", mult = 0.65 },
     carving = { name = "雕件", mm = 24.0, note = "因色取巧 · 俏色为王", mult = 0.46 },
+    bead = { name = "车珠", mm = 6.2, note = "边角取珠 · 串珠散料", mult = 0.032 },
 }
 
 -- 各石种按种水/地子分档的对数价格基准曲线（以手镯基准档=1.0、常规干净好工为锚点）
@@ -969,7 +970,7 @@ end
 
 function M.TorchReading(rough, lp)
     if not rough or not lp then
-        return { water = "光散水短", tone = "底色难辨", crack = "透光顺畅", hasCrack = false, isMajorCrack = false, blocked = false, inWindow = false }
+        return { water = "光散水短", tone = "底色难辨", crack = "点按石面打灯", hasCrack = false, isMajorCrack = false, verdictTone = "mid", blocked = false, inWindow = false, cotton = 0, dirt = 0, moss = 0 }
     end
     local inWin = false
     if type(rough.preWindows) == "table" then
@@ -1003,11 +1004,15 @@ function M.TorchReading(rough, lp)
             return {
                 water = "皮厚难透",
                 tone = "吃光难辨",
-                crack = "难辨深裂",
+                crack = "压灯不透 · 风险未知",
                 hasCrack = false,
                 isMajorCrack = false,
+                verdictTone = "warn",
                 blocked = true,
                 inWindow = false,
+                cotton = 0,
+                dirt = 0,
+                moss = 0,
             }
         end
     end
@@ -1021,10 +1026,11 @@ function M.TorchReading(rough, lp)
     local stone = rough.stone or "jade"
     local water
     if stone == "jade" then
-        if zObs >= 0.78 then water = "全透起荧"
-        elseif zObs >= 0.60 then water = "三分水"
-        elseif zObs >= 0.42 then water = "二分水"
-        elseif zObs >= 0.24 then water = "一分水"
+        if zObs >= 0.80 then water = "全透起荧"
+        elseif zObs >= 0.65 then water = "四分冰透"
+        elseif zObs >= 0.50 then water = "三分水"
+        elseif zObs >= 0.34 then water = "二分水"
+        elseif zObs >= 0.20 then water = "一分水"
         else water = "光散水短" end
     else
         if zObs >= 0.72 then water = "通透凝润"
@@ -1033,23 +1039,37 @@ function M.TorchReading(rough, lp)
         else water = "质密难透" end
     end
 
-    local gr, cot = 0.0, 0.0
+    local gr, cot, dirt, moss = 0.0, 0.0, 0.0, 0.0
     if rough.J then
         local sx, sy, sz = lp.x or 0, lp.y or 0, lp.z or 0
+        local dx2, dy2, dz2 = sx, sy, sz
         if not inWin then
             local len = sqrt(sx * sx + sy * sy + sz * sz)
             if len > 0.2 then
                 local sc = (len - 0.095) / len
                 sx, sy, sz = sx * sc, sy * sc, sz * sc
+                local sc2 = max(0.05, len - 0.145) / len
+                dx2, dy2, dz2 = (lp.x or 0) * sc2, (lp.y or 0) * sc2, (lp.z or 0) * sc2
             end
         end
-        gr, cot = JadeField.JadeAt(sx, sy, sz, rough.J)
+        gr, cot, dirt, moss = JadeField.JadeAt(sx, sy, sz, rough.J)
+        if not inWin then
+            local gr2, cot2, dirt2, moss2 = JadeField.JadeAt(dx2, dy2, dz2, rough.J)
+            gr = (gr + (gr2 or gr)) * 0.5
+            cot = max(cot or 0, cot2 or 0)
+            dirt = max(dirt or 0, dirt2 or 0)
+            moss = max(moss or 0, moss2 or 0)
+        end
     end
     local noiseG = (((h >> 16) & 0xFFFF) / 32767.5) - 1.0
     local grObs = inWin and gr or max(0.0, min(1.0, gr + noiseG * 0.06))
+    local hue = rough.hue or "green"
     local tone
-    if stone == "jade" then
-        local hue = rough.hue or "green"
+    if (dirt or 0) >= 0.20 or (moss or 0) >= 0.26 then
+        tone = "底见暗杂"
+    elseif (cot or 0) >= 0.24 then
+        tone = "白棉偏厚"
+    elseif stone == "jade" then
         if hue == "green" then
             if grObs > 0.56 then tone = "浓绿聚光"
             elseif grObs > 0.24 then tone = "泛青绿气"
@@ -1062,7 +1082,7 @@ function M.TorchReading(rough, lp)
         elseif hue == "black" then
             tone = grObs > 0.35 and "透墨翠绿" or "黑底吃光"
         else
-            tone = zObs >= 0.55 and "白冰清透" or "白雾偏干"
+            tone = zObs >= 0.50 and "白冰清透" or "白底干涩"
         end
     else
         if grObs > 0.46 then tone = "色气聚浓"
@@ -1070,15 +1090,71 @@ function M.TorchReading(rough, lp)
         else tone = "底灰偏暗" end
     end
 
-    local near, cr, ci = M.AnyCrackNear(rough, lp.x or 0, lp.y or 0, lp.z or 0, inWin and 0.26 or 0.22, true)
+    local near, cr, ci = M.AnyCrackNear(rough, lp.x or 0, lp.y or 0, lp.z or 0, inWin and 0.34 or 0.30, true)
     local isMaj = near and cr and cr.kind == "major" or false
-    local crack = near and ((cr and cr.kind == "minor") and "隐见细裂影" or "断光大裂影") or "透光顺畅"
+    local crack, verdictTone
+    if isMaj then
+        crack, verdictTone = "断光大裂 · 风险极高", "bad"
+    elseif near then
+        crack, verdictTone = "隐见细裂 · 注意避裂", "warn"
+    elseif (dirt or 0) >= 0.20 or (moss or 0) >= 0.26 then
+        crack, verdictTone = "暗斑杂重 · 表现偏差", "bad"
+    elseif (cot or 0) >= 0.24 then
+        crack, verdictTone = "棉重发糊 · 表现偏弱", "warn"
+    elseif stone == "jade" then
+        local hasColor = (grObs >= 0.46 and hue ~= "none")
+        if zObs < 0.26 then
+            if grObs >= 0.45 and hue ~= "none" then
+                crack, verdictTone = "种嫩带色 · 表现一般", "warn"
+            else
+                crack, verdictTone = "种粗水短 · 表现偏差", "bad"
+            end
+        elseif zObs < 0.48 then
+            if grObs >= 0.48 and hue ~= "none" and (cot or 0) < 0.14 then
+                crack, verdictTone = "水短带色 · 表现尚可", "mid"
+            else
+                crack, verdictTone = "水头偏短 · 表现一般", "warn"
+            end
+        elseif zObs < 0.65 then
+            crack, verdictTone = hasColor and "种水带色 · 表现不错" or "水头尚足 · 表现中上", "good"
+        elseif zObs < 0.80 then
+            if grObs >= 0.48 and hue ~= "none" then
+                crack, verdictTone = "冰透聚色 · 表现极佳", "top"
+            else
+                crack, verdictTone = "冰透净润 · 表现优良", "good"
+            end
+        else
+            if grObs >= 0.48 and hue ~= "none" then
+                crack, verdictTone = "起荧满色 · 顶级表现", "top"
+            else
+                crack, verdictTone = "高冰起荧 · 表现极佳", "top"
+            end
+        end
+    else
+        if zObs < 0.26 then
+            crack, verdictTone = "质密干涩 · 表现偏差", "bad"
+        elseif zObs < 0.48 then
+            if grObs >= 0.36 then
+                crack, verdictTone = "微透带色 · 表现尚可", "mid"
+            else
+                crack, verdictTone = "微透平平 · 表现一般", "warn"
+            end
+        elseif zObs < 0.72 then
+            crack, verdictTone = (grObs >= 0.42) and "温润聚色 · 表现不错" or "水头尚足 · 表现中上", "good"
+        else
+            crack, verdictTone = (grObs >= 0.45) and "凝润满色 · 顶级表现" or "通透凝润 · 表现优良", "good"
+        end
+    end
     return {
         water = water,
         tone = tone,
         crack = crack,
         hasCrack = near == true,
         isMajorCrack = isMaj,
+        verdictTone = verdictTone,
+        cotton = cot,
+        dirt = dirt,
+        moss = moss,
         crackIndex = near and ci or nil,
         blocked = false,
         inWindow = inWin,

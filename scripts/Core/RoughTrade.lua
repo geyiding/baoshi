@@ -314,12 +314,49 @@ function M.ShortClue(r)
     return info and info.colorHint or ""
 end
 
+local function buybackEpoch()
+    local st = Store and Store.state
+    local day = (st and tonumber(st.day)) or 1
+    if st and tonumber(st.buybackRefreshDay) == day then
+        return math.max(0, math.floor(tonumber(st.buybackRefreshEpoch) or 0))
+    end
+    return 0
+end
+
+function M.CanFreeRefreshBuyback()
+    local st = Store and Store.state
+    if not st then return true end
+    local day = math.max(1, math.floor(tonumber(st.day) or 1))
+    if math.floor(tonumber(st.buybackRefreshDay) or 0) ~= day then
+        return true
+    end
+    return (math.floor(tonumber(st.buybackRefreshEpoch) or 0) < 1)
+end
+
+function M.UseFreeRefreshBuyback()
+    local st = Store and Store.state
+    if not st then return false end
+    local day = math.max(1, math.floor(tonumber(st.day) or 1))
+    if math.floor(tonumber(st.buybackRefreshDay) or 0) ~= day then
+        st.buybackRefreshDay = day
+        st.buybackRefreshEpoch = 1
+        Store.MarkDirty()
+        return true
+    end
+    local ep = math.floor(tonumber(st.buybackRefreshEpoch) or 0)
+    if ep >= 1 then return false end
+    st.buybackRefreshEpoch = ep + 1
+    Store.MarkDirty()
+    return true
+end
+
 function M.BuildBuyerOffers(r)
     if not r then return {} end
     local info = M.InspectInfo(r)
     local extVal = info.extVal
     local day = (Store.state and Store.state.day) or 1
-    local rng = makeRng(hashSeed(r, day * 37 + 11))
+    local ep = buybackEpoch()
+    local rng = makeRng(hashSeed(r, day * 37 + ep * 101 + 11))
 
     local idx1 = floor(rng() * #BUYER_POOL) + 1
     local idx2 = ((idx1 + floor(rng() * (#BUYER_POOL - 1))) % #BUYER_POOL) + 1
@@ -630,7 +667,7 @@ function M.AssetBaseValue(asset)
             label = def.name,
             family = string.format("贵金属 · %s", def.purity or "足金足银"),
             colorHint = string.format("料行市价：%s元/锭", fmtCoins(shopP)),
-            physHint = "出1锭变现 · 按行内回收价结算",
+            physHint = "出1锭 · 按行内回收价结算",
             baseVal = max(40, floor(shopP)),
             shopCap = max(30, floor(shopP * 0.68)),
             hasFlaw = false,
@@ -731,12 +768,13 @@ function M.BuildAssetOffers(asset)
     if not info then return {} end
 
     local day = (Store.state and Store.state.day) or 1
+    local ep = buybackEpoch()
     local uid = assetUidKey(asset)
     local h = 17
     for i = 1, #uid do
         h = (h * 131 + string.byte(uid, i)) % 2147483647
     end
-    local rng = makeRng((h + day * 7919) % 2147483647)
+    local rng = makeRng((h + day * 7919 + ep * 104729) % 2147483647)
 
     local picked = {}
     local usedIdx = {}
@@ -895,7 +933,7 @@ function M.ExecuteAssetSale(asset, buyerIdx)
         badge = "现款落袋"
         moodTag = "爽快成交"
         moodLine = "银货两讫，以后有货尽管拿来。"
-        summary = string.format("现结 %s元 · 低于委托但即时变现", fmtCoins(sold))
+        summary = string.format("现结 %s元 · 货款即时到账", fmtCoins(sold))
     end
 
     return true, {

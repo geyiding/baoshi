@@ -291,7 +291,7 @@ M.ORE_STACK_MAX_G = 1000
 
 function M.OreWeightG(ore)
     if ore and tonumber(ore.weightG) then
-        return max(10, floor(tonumber(ore.weightG) + 0.5))
+        return max(5, floor(tonumber(ore.weightG) + 0.5))
     end
     local isBig = (ore and (ore.shapeId == "s2x2" or (tonumber(ore.mass) or 1) >= 3))
     return isBig and 3000 or 1000
@@ -311,18 +311,18 @@ end
 
 function M.RefineFee(ore)
     ore = ore or {}
-    local kg = max(0.05, M.OreWeightG(ore) / 1000.0)
+    local kg = max(0.01, M.OreWeightG(ore) / 1000.0)
     local base = (ore.oreType == "silver") and 15 or 350
-    local minFee = (ore.oreType == "silver") and 2 or 20
+    local minFee = (ore.oreType == "silver") and 2 or 5
     return max(minFee, floor(base * kg + 0.5))
 end
 
 function M.OreSellPrice(ore)
     ore = ore or {}
     local v = findOreVein(ore.oreType, ore.veinId, ore.depthTier)
-    local kg = max(0.05, M.OreWeightG(ore) / 1000.0)
+    local kg = max(0.01, M.OreWeightG(ore) / 1000.0)
     local base = v.sell1 or ((ore.oreType == "silver") and 35 or 2800)
-    local minSell = (ore.oreType == "silver") and 5 or 100
+    local minSell = (ore.oreType == "silver") and 2 or 20
     return max(minSell, floor(base * kg + 0.5))
 end
 
@@ -340,9 +340,9 @@ end
 
 function M.RefineYieldPts(ore)
     ore = ore or {}
-    local kg = max(0.05, M.OreWeightG(ore) / 1000.0)
+    local kg = max(0.01, M.OreWeightG(ore) / 1000.0)
     local p = max(0.12, min(0.99, tonumber(ore.purity) or 0.50))
-    return max(5, floor(kg * p * 125 + 0.5))
+    return max(1, floor(kg * p * 125 + 0.5))
 end
 
 function M.MakeOreChunk(seed, oreType, depthTier, opts)

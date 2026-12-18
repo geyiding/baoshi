@@ -13,7 +13,7 @@ local floor, max, min, ceil, sqrt = math.floor, math.max, math.min, math.ceil, m
 local PER_PAGE = 6
 
 local overlay = nil
-local titleLbl, countLbl, pageLbl, detailTitleLbl, detailSubLbl
+local titleLbl, countLbl, pageLbl, detailTitleLbl, detailMetaLbl, detailSubLbl
 local prevBtn, nextBtn, footerBtn, confirmBtn
 
 local state = {
@@ -58,9 +58,26 @@ local function refreshUI()
     local sel = (state.selIdx >= 1 and items[state.selIdx]) or nil
     if sel then
         detailTitleLbl:SetText(sel.label or "")
+        if detailMetaLbl then
+            local mTxt = (type(sel.meta) == "string" and sel.meta ~= "") and sel.meta or nil
+            if mTxt then
+                detailMetaLbl:SetText(mTxt)
+                detailMetaLbl:SetVisible(true)
+                detailMetaLbl:SetStyle({ height = 18 })
+            else
+                detailMetaLbl:SetText("")
+                detailMetaLbl:SetVisible(false)
+                detailMetaLbl:SetStyle({ height = 0 })
+            end
+        end
         detailSubLbl:SetText(sel.sub or "")
     else
         detailTitleLbl:SetText(state.emptyText or "暂无可用")
+        if detailMetaLbl then
+            detailMetaLbl:SetText("")
+            detailMetaLbl:SetVisible(false)
+            detailMetaLbl:SetStyle({ height = 0 })
+        end
         detailSubLbl:SetText(state.footerAction and "可点左下前往补齐" or "")
     end
 
@@ -215,10 +232,21 @@ function M.EnsureBuilt()
         whiteSpace = "nowrap",
         flexShrink = 1,
     }
+    detailMetaLbl = UI.Label {
+        text = "",
+        width = "100%",
+        height = 18,
+        fontSize = 11,
+        fontFamily = "sans",
+        fontWeight = "normal",
+        fontColor = C.jade,
+        whiteSpace = "nowrap",
+        flexShrink = 1,
+    }
     detailSubLbl = UI.Label {
         text = "",
         width = "100%",
-        height = 20,
+        height = 19,
         fontSize = 11,
         fontFamily = "sans",
         fontWeight = "normal",
@@ -267,17 +295,17 @@ function M.EnsureBuilt()
         left = 106,
         right = 12,
         top = 290,
-        height = 90,
+        height = 104,
         justifyContent = "space-between",
         pointerEvents = "box-none",
         children = {
             UI.Panel {
                 width = "100%",
-                height = 46,
+                height = 62,
                 overflow = "hidden",
                 justifyContent = "center",
-                gap = 2,
-                children = { detailTitleLbl, detailSubLbl },
+                gap = 0,
+                children = { detailTitleLbl, detailMetaLbl, detailSubLbl },
             },
             UI.Panel {
                 width = "100%",
@@ -292,7 +320,7 @@ function M.EnsureBuilt()
 
     local mainBody = UI.Panel {
         width = "100%",
-        height = 388,
+        height = 404,
         flexShrink = 0,
         position = "relative",
         pointerEvents = "auto",
@@ -301,7 +329,7 @@ function M.EnsureBuilt()
                 onDraw = function(vg, _, _, w, h)
                     local gridH = 272
                     local dockY = 282
-                    local dockH = 106
+                    local dockH = 122
                     state.dockRect = { x = 0, y = dockY, w = w, h = dockH }
 
                     Draw.NineSlice(vg, "Textures/UI/panel_jade_modal.png", 0, 0, w, gridH, { dstX = 20, dstY = 20, srcX = 46, srcY = 46 }, 0.99)

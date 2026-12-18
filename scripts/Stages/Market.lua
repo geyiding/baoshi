@@ -8,6 +8,7 @@ local PieceDetailModal = require("Gui/PieceDetailModal")
 local OwnedPicker = require("Gui/OwnedPicker")
 local CelebrateOverlay = require("Gui/CelebrateOverlay")
 local CertData = require("Data/CertData")
+local VaultCatalog = require("Core/VaultCatalog")
 local Pack = require("Core/Pack")
 local Store = require("Core/Store")
 local Economy = require("Core/Economy")
@@ -108,14 +109,15 @@ local function openPiecePicker(candidates, onPick, ordForPayout)
         local sub
         if ordForPayout then
             local est = Economy.EstimateOrderPayout(ordForPayout, p)
-            sub = string.format("估%s · 得%s%s", Kit.FmtMoney(p.price or 0), Kit.FmtMoney(est.payout), est.isLoss and "(亏)" or "")
+            local spec = VaultCatalog.PieceSpecLine(p)
+            sub = (spec ~= "" and (spec .. " · ") or "") .. string.format("交单得%s%s", Kit.FmtMoney(est.payout), est.isLoss and "(亏)" or "")
         else
-            local g = Judge.GRADES[p.grade or 2] or Judge.GRADES[2]
-            sub = string.format("%s · %s", g.name, Kit.FmtMoney(p.price or 0, "元"))
+            sub = VaultCatalog.PieceSpecLine(p)
         end
         items[#items + 1] = {
             key = p.id,
             label = p.name or "藏品",
+            meta = VaultCatalog.PieceMetaLine(p),
             sub = sub,
             piece = p,
             badge = type(p.cert) == "table" and (p.cert.authentic == false and "处理" or "带证") or nil,

@@ -471,6 +471,35 @@ function M.MakeJadeBeadsFromSlab(rough, greenAvg, shapeId, count)
     return spec, max(4, floor(tonumber(count) or 8))
 end
 
+-- 将单颗取料车珠图形转化为 1 颗对应水色估价的玉石散珠
+function M.MakeSingleJadeBead(rough, eval, shapeId)
+    rough = rough or {}
+    shapeId = (shapeId == "barrel" or shapeId == "abacus") and shapeId or "round"
+    local shp = M.ShapeDef(shapeId)
+    local stone = rough.stone or "jade"
+    local z = tonumber(rough.zhong) or 0.45
+    local g = tonumber(eval and eval.green) or tonumber(rough.colorAmt) or 0.45
+    local cot = tonumber(eval and eval.cotton) or (rough.J and rough.J.cotton) or 0.12
+    local unitVal = max(80, Config.RoundPrice(tonumber(eval and eval.value) or 160))
+    local sName = JadeData.StoneName(stone)
+    local zWord = JadeData.ZhongWord(z, stone)
+    return {
+        matType = "jade",
+        shape = shapeId,
+        mm = shp.mm,
+        stone = stone,
+        hue = rough.hue or "green",
+        zhong = z,
+        green = g,
+        cotton = cot,
+        phenom = rough.phenom,
+        relicMul = rough.relicMul,
+        J = rough.J,
+        unitVal = unitVal,
+        name = sName .. zWord .. shp.name,
+    }
+end
+
 -- 将剥皮宝石原晶直接磨制为切面珠/圆珠
 function M.MakeGemBeadsFromRough(rough, roughCt, shapeId)
     rough = rough or {}

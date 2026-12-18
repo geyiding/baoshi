@@ -59,6 +59,20 @@ function M.LocalPts(kind)
                 end
             end
         end
+    elseif kind == "bead" then
+        for i = 0, 11 do
+            local a = i / 12.0 * PI * 2.0
+            P[#P + 1] = V(cos(a) * 0.94, 0.0, sin(a) * 0.94)
+        end
+        for _, r in ipairs({ 0.45, 0.85 }) do
+            for i = 0, 7 do
+                local a = i / 8.0 * PI * 2.0
+                for _, dy in ipairs({ -0.10, 0.10 }) do
+                    P[#P + 1] = V(cos(a) * r, dy, sin(a) * r)
+                end
+            end
+        end
+        P[#P + 1] = V(0, 0, 0)
     else
         for i = 0, 15 do
             local a = (i / 16.0) * PI * 2.0
@@ -118,6 +132,9 @@ function M.Outline(kind)
             end
         end
         loops[1] = L
+    elseif kind == "bead" then
+        loops[1] = circ(1.0)
+        loops[2] = circ(0.22)
     else
         loops[1] = circ(1.0, 0.75)
     end
@@ -125,7 +142,7 @@ function M.Outline(kind)
     return loops
 end
 
-M.HALF_T = { bangle = 0.18, buckle = 0.16, cabochon = 0.0, plaque = 0.16, seal = 0.36, carving = 0.18 }
+M.HALF_T = { bangle = 0.18, buckle = 0.16, cabochon = 0.0, plaque = 0.16, seal = 0.36, carving = 0.18, bead = 0.14 }
 
 function M.FaceBasis(n)
     local t1 = abs(n.x) > 0.8 and V(0, 1, 0) or V(1, 0, 0)
@@ -525,6 +542,7 @@ function M.BestPlacements(rough, fieldB, cut)
     for _, k in ipairs(list) do
         out[k] = M.BestPlacement(rough, fieldB, cut, k)
     end
+    out.bead = M.BestPlacement(rough, fieldB, cut, "bead")
     return out
 end
 
@@ -574,6 +592,8 @@ function M.Footprint(kind)
         return { rOut = 0.96 * s, rIn = 0.0 }
     elseif kind == "carving" then
         return { rOut = 1.12 * s, rIn = 0.0 }
+    elseif kind == "bead" then
+        return { rOut = 1.0 * s, rIn = 0.0 }
     else
         return { rOut = 0.94 * s, rIn = 0.0 }
     end
@@ -628,19 +648,30 @@ function M.FindFreeSpot(rough, fieldB, cut, kind, existingItems)
         for _, it in ipairs(existingItems or {}) do
             if it.kind == "bangle" then
                 testPos(V(it.f.x, it.f.y, it.f.z))
+                if kind == "bead" then
+                    for _, off in ipairs({ { 0.28, 0 }, { -0.28, 0 }, { 0, 0.28 }, { 0, -0.28 } }) do
+                        local f2 = Poly.Add3(
+                            V(it.f.x, it.f.y, it.f.z),
+                            Poly.Add3(Poly.Scale3(u, off[1]), Poly.Scale3(v, off[2]))
+                        )
+                        testPos(f2)
+                    end
+                end
             end
         end
     end
 
     local R = fieldB.R0 or 0.9
-    for i = -5, 5 do
-        local uf = i / 5.0
-        for j = -5, 5 do
-            local vf = j / 5.0
+    local gridN = (kind == "bead") and 7 or 5
+    local stepSpan = (kind == "bead") and 0.92 or 0.85
+    for i = -gridN, gridN do
+        local uf = i / gridN
+        for j = -gridN, gridN do
+            local vf = j / gridN
             if (uf * uf + vf * vf) <= 1.15 then
                 local f = Poly.Add3(
-                    Poly.Add3(c0, Poly.Scale3(u, uf * R * 0.85)),
-                    Poly.Scale3(v, vf * R * 0.85)
+                    Poly.Add3(c0, Poly.Scale3(u, uf * R * stepSpan)),
+                    Poly.Scale3(v, vf * R * stepSpan)
                 )
                 testPos(f)
             end

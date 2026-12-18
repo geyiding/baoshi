@@ -35,7 +35,7 @@ local page, topbar, inspectPanel, shelfBar, shelfLbl, modeBar, cabTabBtn, vaultT
 ---@type table|nil
 local vaultBar, vaultPagerBar, vaultPageLbl, vaultPrevBtn, vaultNextBtn, vaultAllBtn, vaultCraftBtn
 ---@type table|nil
-local vaultDock, vaultTitleLbl, vaultSubLbl, vaultAct1Btn, vaultAct2Btn
+local vaultDock, vaultTitleLbl, vaultMetaLbl, vaultSubLbl, vaultAct1Btn, vaultAct2Btn
 local vaultCatBtns = {}
 ---@type table|nil
 local chrBar, chrPageLbl, chrPrevBtn, chrNextBtn
@@ -128,12 +128,29 @@ local function refreshVaultDock()
     local sel = selectedVaultEntry()
     if not sel then
         if vaultTitleLbl then vaultTitleLbl:SetText("当前分类暂空") end
+        if vaultMetaLbl then
+            vaultMetaLbl:SetText("")
+            vaultMetaLbl:SetVisible(false)
+            vaultMetaLbl:SetStyle({ height = 0 })
+        end
         if vaultSubLbl then vaultSubLbl:SetText("下矿、开石或前往坊市获取后均汇集于此") end
         if vaultAct1Btn then vaultAct1Btn:SetVisible(false) end
         if vaultAct2Btn then vaultAct2Btn:SetVisible(false) end
         return
     end
     if vaultTitleLbl then vaultTitleLbl:SetText(sel.title or "藏品") end
+    if vaultMetaLbl then
+        local mTxt = (type(sel.meta) == "string" and sel.meta ~= "") and sel.meta or nil
+        if mTxt then
+            vaultMetaLbl:SetText(mTxt)
+            vaultMetaLbl:SetVisible(true)
+            vaultMetaLbl:SetStyle({ height = 18 })
+        else
+            vaultMetaLbl:SetText("")
+            vaultMetaLbl:SetVisible(false)
+            vaultMetaLbl:SetStyle({ height = 0 })
+        end
+    end
     if vaultSubLbl then vaultSubLbl:SetText(sel.sub or "") end
     local a1 = sel.act1Label
     local a2 = sel.act2Label
@@ -467,7 +484,7 @@ function M.Build()
         children = catChildren,
     }
     vaultPagerBar = UI.Panel {
-        position = "absolute", left = 16, right = 16, bottom = 110, height = 30,
+        position = "absolute", left = 16, right = 16, bottom = 126, height = 30,
         flexDirection = "row", justifyContent = "space-between", alignItems = "center",
         visible = false, pointerEvents = "box-none",
         children = { vaultPrevBtn, vaultPageLbl, vaultNextBtn },
@@ -582,6 +599,9 @@ function M.Build()
     vaultTitleLbl = UI.Label {
         text = "全部资产", fontSize = 14, height = 21, fontFamily = "serif", fontWeight = "normal", fontColor = C.gold, whiteSpace = "nowrap",
     }
+    vaultMetaLbl = UI.Label {
+        text = "", fontSize = 11, height = 18, fontColor = C.jade, whiteSpace = "nowrap",
+    }
     vaultSubLbl = UI.Label {
         text = "", fontSize = 11.5, height = 19, fontColor = C.paper, whiteSpace = "nowrap",
     }
@@ -595,15 +615,15 @@ function M.Build()
     }
     vaultDock = Kit.SkinPanel {
         skin = "card",
-        position = "absolute", left = 12, right = 12, bottom = 12, height = 92, padding = 9,
+        position = "absolute", left = 12, right = 12, bottom = 12, height = 110, padding = 9,
         flexDirection = "row", alignItems = "center", gap = 10,
         visible = false, pointerEvents = "auto",
         children = {
             vaultThumbCanvas,
             UI.Panel {
-                flexGrow = 1, flexShrink = 1, height = 74, justifyContent = "space-between",
+                flexGrow = 1, flexShrink = 1, height = 92, justifyContent = "space-between",
                 children = {
-                    UI.Panel { width = "100%", gap = 1, children = { vaultTitleLbl, vaultSubLbl } },
+                    UI.Panel { width = "100%", gap = 0, children = { vaultTitleLbl, vaultMetaLbl, vaultSubLbl } },
                     UI.Panel { width = "100%", height = 34, flexDirection = "row", gap = 6, children = { vaultAct1Btn, vaultAct2Btn } },
                 },
             },
@@ -980,11 +1000,11 @@ function M.Build()
                 local curCat = S.pickTargetSlot and "pieces" or (S.vaultCat or "pieces")
                 local hdrTxt = S.pickTargetSlot
                     and string.format("选件上架至第%d展位 · 共%d件", S.pickTargetSlot, #items)
-                    or string.format("宝库总仓 · 当前分类 %d 项", #items)
+                    or string.format("库存 · 当前分类 %d 项", #items)
                 Draw.Text(vg, w * 0.5, 138, hdrTxt, 11.5, C.text2, "c", "m", "serif", "normal", 0.3)
 
                 local topY = 152
-                local botPad = 150
+                local botPad = 166
                 local availH = max(220, h - topY - botPad)
                 local availW = min(w - 24, 384)
                 local cellW = floor(availW / 3)

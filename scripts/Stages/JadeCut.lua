@@ -1436,12 +1436,20 @@ function M.Build()
             end
             if not S.sliced and S.lastTorchRead and (S.torching or (S.lastTorchTimer or 0) > 0) then
                 local tr = S.lastTorchRead
-                local cCol = tr.hasCrack and { 168, 38, 38, 255 }
-                    or (tr.blocked and { 152, 104, 34, 255 } or { 38, 108, 68, 255 })
+                local TONE_COLS = {
+                    bad  = { 168, 38, 38, 255 },
+                    warn = { 156, 98, 24, 255 },
+                    mid  = { 116, 86, 38, 255 },
+                    good = { 32, 114, 68, 255 },
+                    top  = { 176, 114, 14, 255 },
+                }
+                local cCol = TONE_COLS[tr.verdictTone]
+                    or (tr.hasCrack and { 168, 38, 38, 255 }
+                    or (tr.blocked and { 152, 104, 34, 255 } or { 38, 108, 68, 255 }))
                 local tx, ty = 12, 156
-                Draw.PaperCard(vg, tx, ty, 192, 44, 8)
-                Draw.TextFit(vg, tx + 10, ty + 14, string.format("打灯 · %s · %s", tr.water, tr.tone), 174, 10.5, { 40, 26, 18, 255 }, "l", "m", "serif", "bold")
-                Draw.TextFit(vg, tx + 10, ty + 31, tr.crack or "透光顺畅", 174, 10.5, cCol, "l", "m", "serif", "bold")
+                Draw.PaperCard(vg, tx, ty, 212, 44, 8)
+                Draw.TextFit(vg, tx + 10, ty + 14, string.format("打灯 · %s · %s", tr.water, tr.tone), 194, 10.5, { 40, 26, 18, 255 }, "l", "m", "serif", "bold")
+                Draw.TextFit(vg, tx + 10, ty + 31, tr.crack or "透光顺畅", 194, 10.5, cCol, "l", "m", "serif", "bold")
             end
 
             if S.topBanner and (S.topBanner.timer or 0) > 0 then
