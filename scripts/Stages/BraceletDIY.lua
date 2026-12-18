@@ -145,7 +145,7 @@ local function rebuildBracelet3D()
         if n == 0 then
             statusPillLbl:SetText("空绳待串 · 点「+添珠」开串")
         else
-            statusPillLbl:SetText(string.format("%s · %d颗 · %dmm · 估%s金",
+            statusPillLbl:SetText(string.format("%s · %d颗 · %dmm · 估%s元",
                 modeTxt, n, lay.totalMM or 0, Kit.FmtMoney(jd.value or 0)))
         end
     end
@@ -334,7 +334,7 @@ local function buildPickerItems()
                     pieceId = p.id,
                     piece = p,
                     label = p.name or "挂件",
-                    sub = string.format("%s金", Kit.FmtMoney(p.price or 0)),
+                    sub = string.format("%s元", Kit.FmtMoney(p.price or 0)),
                     avail = 1,
                 }
             end
@@ -354,7 +354,7 @@ local function buildPickerItems()
                     isBead = true,
                     bead = b,
                     label = BeadData.ItemDisplayName(b),
-                    sub = string.format("余%d · %s金", rem, Kit.FmtMoney(b.unitVal or 100)),
+                    sub = string.format("余%d · %s元", rem, Kit.FmtMoney(b.unitVal or 100)),
                     avail = rem,
                     rgb = BeadData.BeadColorRgb(b),
                     icon = BeadData.BeadIcon(b),
@@ -832,7 +832,7 @@ function M.Build()
                 Draw.ImageBox(vg, def.icon, rx + 26, ry + rh * 0.5, 34, 34, 0, 1.0, (cid == "red_silk") and nil or tc)
                 Draw.Text(vg, rx + 52, ry + rh * 0.34, def.name, 13, isSel and C.gold or C.paper, "l", "m", "serif", "bold")
                 Draw.Text(vg, rx + 52, ry + rh * 0.68, string.format("%s · +%d估价", def.style or "", def.bonus or 0), 10.5, C.text2, "l", "m", "sans", "normal")
-                local rTxt = def.free and "免费常用" or (own > 0 and string.format("持有 %d条", own) or string.format("急购%d金", def.price))
+                local rTxt = def.free and "免费常用" or (own > 0 and string.format("持有 %d条", own) or string.format("急购%d元", def.price))
                 local rCol = def.free and C.jade or (own > 0 and C.gold or C.warn)
                 Draw.Text(vg, rx + rw - 12, ry + rh * 0.5, rTxt, 11.5, rCol, "r", "m", "sans", "bold")
             end
@@ -845,7 +845,7 @@ function M.Build()
                     local def = BeadData.CordDef(cid)
                     if not def.free and Store.CordCount(cid) <= 0 then
                         if not Economy.SpendMoney(def.price, "购入" .. def.name) then
-                            Kit.ShowToast("金币不足", true)
+                            Kit.ShowToast("资金不足", true)
                             return
                         end
                         Store.AddCord(cid, 1)

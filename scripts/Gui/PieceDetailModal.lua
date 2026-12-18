@@ -452,7 +452,7 @@ function M.EnsureBuilt()
         whiteSpace = "nowrap",
     }
     confirmFeeLbl = UI.Label {
-        text = "鉴证费：0 金",
+        text = "鉴证费：0 元",
         fontSize = 14,
         fontFamily = "serif",
         fontWeight = "bold",
@@ -461,7 +461,7 @@ function M.EnsureBuilt()
         whiteSpace = "nowrap",
     }
     confirmBalLbl = UI.Label {
-        text = "余额：0 → 0 金",
+        text = "余额：0 → 0 元",
         fontSize = 11.5,
         fontColor = C.text2,
         alignSelf = "center",
@@ -573,7 +573,7 @@ function M.OpenCertConfirm(piece, tier, onConfirm)
     confirmItemLbl:SetText(string.format("%s · %s", piece.name or "藏品", tierName))
     confirmFeeLbl:SetText("鉴证费：" .. Kit.FmtMoney(fee, true))
     confirmFeeLbl:SetStyle({ fontColor = after >= 0 and C.gold or C.warn })
-    confirmBalLbl:SetText(after >= 0 and string.format("余额：%s → %s 金", Kit.FmtMoney(bal), Kit.FmtMoney(after)) or ("余额不足（现有 " .. Kit.FmtMoney(bal, true) .. "）"))
+    confirmBalLbl:SetText(after >= 0 and string.format("余额：%s → %s 元", Kit.FmtMoney(bal), Kit.FmtMoney(after)) or ("余额不足（现有 " .. Kit.FmtMoney(bal, true) .. "）"))
     confirmBalLbl:SetStyle({ fontColor = after >= 0 and C.text2 or C.warn })
     confirmOkBtn:SetDisabled(after < 0)
     confirmCb = onConfirm

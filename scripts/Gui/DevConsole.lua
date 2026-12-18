@@ -116,7 +116,7 @@ function M.Build()
         flexWrap = "wrap",
         gap = 8,
         children = {
-            actionBtn("+5万金", function() Economy.AddMoney(50000, "调试加金") end, "+5万金"),
+            actionBtn("+5万元", function() Economy.AddMoney(50000, "调试加金") end, "+5万元"),
             actionBtn("+50声望", function() Economy.AddFame(50, "调试加声望") end, "+50声望"),
             actionBtn("工坊满级", function()
                 for k, u in pairs(Config.UPGRADES) do Store.state.upgrades[k] = u.max end

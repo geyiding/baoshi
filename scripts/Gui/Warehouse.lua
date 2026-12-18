@@ -6,6 +6,7 @@ local Kit = require("Gui/Kit")
 local Store = require("Core/Store")
 local Pack = require("Core/Pack")
 local Species = require("Data/Species")
+local RoughAppraiseModal = require("Gui/RoughAppraiseModal")
 local Audio = require("Core/Audio")
 
 local M = {}
@@ -15,12 +16,22 @@ local floor, max, min, ceil, sqrt = math.floor, math.max, math.min, math.ceil, m
 
 local overlay = nil
 local titleLbl, capLbl, detailLbl, clueLbl, pageLbl
-local prevBtn, nextBtn, dropBtn, openBtn, pubBtn
+local prevBtn, nextBtn, dropBtn, openBtn, pubBtn, tabRow
+local tabBtns = {}
+
+local TABS = {
+    { key = "all",  label = "全部" },
+    { key = "jade", label = "玉石" },
+    { key = "gem",  label = "彩宝" },
+    { key = "ore",  label = "原矿" },
+}
 
 local state = {
     open = false,
     page = 1,
     selIdx = 1,
+    tab = "all",
+    sellMode = false,
     bgDown = nil,
     gridRect = nil,
     filterKind = nil,
@@ -31,22 +42,32 @@ local state = {
     onChanged = nil,
 }
 
+local function matchEntry(it)
+    if type(it) ~= "table" then return false end
+    local cat = Pack.CategoryOf(it)
+    if state.filterKind then
+        if state.filterKind == "gem" then
+            return (cat == "gem" or cat == "crystal")
+        end
+        return (it.kind == state.filterKind and not it.preStripped)
+    end
+    local tb = state.tab or "all"
+    if tb == "jade" then
+        return cat == "jade"
+    elseif tb == "gem" then
+        return (cat == "gem" or cat == "crystal")
+    elseif tb == "ore" then
+        return (cat == "ore" or cat == "curio")
+    end
+    return true
+end
+
 local function visibleEntries()
     local raw = Store.state.warehouse or {}
     local out = {}
     for i, it in ipairs(raw) do
-        if type(it) == "table" then
-            local keep = false
-            if not state.filterKind then
-                keep = true
-            elseif state.filterKind == "gem" then
-                keep = (it.kind ~= "jade" and it.kind ~= "ore")
-            else
-                keep = (it.kind == state.filterKind and not it.preStripped)
-            end
-            if keep then
-                out[#out + 1] = { realIdx = i, item = it }
-            end
+        if matchEntry(it) then
+            out[#out + 1] = { realIdx = i, item = it }
         end
     end
     return out
@@ -63,17 +84,28 @@ end
 
 local function itemLabel(it)
     if not it then return "仓库空空" end
-    if it.preStripped then
-        local sp = Species.SPECIES[it.species or "ruby"]
-        local name = (sp and sp.name) or "宝石"
-        return string.format("%s原晶 · %.2fct", name, tonumber(it.roughCt) or 0)
-    end
     Pack.InitRoughShape(it)
+    local cat = Pack.CategoryOf(it)
+    if cat == "crystal" then
+        return string.format("%s · %.2fct", Pack.DisplayLabel(it), tonumber(it.roughCt) or 0)
+    elseif cat == "ore" then
+        return string.format("%s · %s", Pack.DisplayLabel(it), Pack.FormatWeight(Pack.OreWeightG(it)))
+    end
     return string.format("%s · %d格", Pack.DisplayLabel(it), floor(Pack.CellCount(it.shapeId)))
 end
 
 local function refreshUI()
     if not overlay then return end
+    if tabRow then
+        tabRow:SetVisible(state.filterKind == nil)
+    end
+    for _, tb in ipairs(TABS) do
+        local btn = tabBtns[tb.key]
+        if btn then
+            btn:SetActive((state.tab or "all") == tb.key, "gold", false)
+        end
+    end
+
     local entries = visibleEntries()
     local n = #entries
     local cap = Store.WarehouseCap()
@@ -87,6 +119,9 @@ local function refreshUI()
 
     titleLbl:SetText(state.titleText or "原石仓库")
     if state.filterKind then
+        capLbl:SetText(string.format("%d 块", floor(n)))
+        capLbl:SetStyle({ fontColor = C.jade })
+    elseif (state.tab or "all") ~= "all" then
         capLbl:SetText(string.format("%d 块", floor(n)))
         capLbl:SetStyle({ fontColor = C.jade })
     else
@@ -103,25 +138,32 @@ local function refreshUI()
     if clueLbl then
         if not sel then
             clueLbl:SetText("")
-        elseif sel.preStripped then
-            clueLbl:SetText("已剥皮原晶 · 可直切")
-            clueLbl:SetStyle({ fontColor = C.text2 })
         else
             clueLbl:SetText(Pack.ClueLine(sel))
-            clueLbl:SetStyle({ fontColor = (sel.kind == "ore") and C.gold or C.text2 })
+            clueLbl:SetStyle({ fontColor = (sel.appraised and C.jade) or ((sel.kind == "ore") and C.gold or C.text2) })
         end
     end
-    local showPub = sel ~= nil and sel.kind == "jade" and not sel.preStripped and state.onPublicCut ~= nil
-    dropBtn:SetDisabled(sel == nil)
-    openBtn:SetDisabled(sel == nil)
+
+    local isSellOnly = (state.sellMode == true)
+    local isCurio = (sel ~= nil and sel.kind == "curio")
+    local showPub = (not isSellOnly) and sel ~= nil and sel.kind == "jade" and not sel.preStripped and state.onPublicCut ~= nil
+    if dropBtn then
+        dropBtn:SetVisible(not isSellOnly)
+        dropBtn:SetText("玉市卖")
+        dropBtn:SetDisabled(sel == nil or isCurio)
+    end
+    openBtn:SetDisabled(sel == nil or (not isSellOnly and isCurio))
     if pubBtn then pubBtn:SetVisible(showPub) end
-    if showPub then
-        dropBtn:SetStyle({ flexGrow = 0.65 })
-        openBtn:SetStyle({ flexGrow = 0.85 })
+    if isSellOnly then
+        openBtn:SetStyle({ flexGrow = 1.4 })
+        openBtn:SetText("相石卖料")
+    elseif showPub then
+        dropBtn:SetStyle({ flexGrow = 0.78 })
+        openBtn:SetStyle({ flexGrow = 0.80 })
         openBtn:SetText("私切")
     else
-        dropBtn:SetStyle({ flexGrow = 0.75 })
-        openBtn:SetStyle({ flexGrow = 1.25 })
+        dropBtn:SetStyle({ flexGrow = 0.80 })
+        openBtn:SetStyle({ flexGrow = 1.20 })
         openBtn:SetText(state.primaryLabel or ((sel and sel.kind == "ore") and "去提纯" or ((sel and sel.preStripped) and "设计切工" or "开石加工")))
     end
 end
@@ -163,16 +205,18 @@ local function strokeSeg(vg, x1, y1, x2, y2, col, width)
     nvgStroke(vg)
 end
 
-local function dropSelected()
-    local entries = visibleEntries()
-    local selEntry = entries[state.selIdx]
-    if not selEntry then return end
-    table.remove(Store.state.warehouse, selEntry.realIdx)
+local function removeRoughByItem(target)
+    local wh = Store.state and Store.state.warehouse
+    if type(wh) ~= "table" or not target then return end
+    for i = #wh, 1, -1 do
+        local it = wh[i]
+        if it == target or (target.id and it and it.id == target.id) then
+            table.remove(wh, i)
+            break
+        end
+    end
     Store.DepositHaulToWarehouse()
     Store.MarkDirty()
-    Audio.Play("drop", 0.7)
-    refreshUI()
-    notifyChanged()
 end
 
 local function takeSelected(cb)
@@ -188,8 +232,54 @@ local function takeSelected(cb)
     if cb then cb(item) end
 end
 
+local function openAppraiseModal()
+    local entries = visibleEntries()
+    local selEntry = entries[state.selIdx]
+    if not selEntry or not selEntry.item then return end
+    local item = selEntry.item
+    if item.kind == "curio" then
+        Kit.ShowToast("奇物仅作镇店，不可出售", true)
+        return
+    end
+    Audio.Play("click", 0.65)
+    RoughAppraiseModal.Open({
+        rough = item,
+        onSelfOpen = function(r)
+            removeRoughByItem(r)
+            closeModal()
+            notifyChanged()
+            if state.onOpenStone then state.onOpenStone(r) end
+        end,
+        onSold = function()
+            refreshUI()
+            notifyChanged()
+        end,
+        onChanged = function()
+            refreshUI()
+            notifyChanged()
+        end,
+    })
+end
+
+local function goMarketSell()
+    closeModal()
+    require("App").Goto("market_hub", { view = "district_jade" })
+end
+
 local function openSelected()
+    if state.sellMode then
+        openAppraiseModal()
+        return
+    end
     takeSelected(state.onOpenStone)
+end
+
+local function onSecondaryAction()
+    if state.sellMode then
+        openAppraiseModal()
+        return
+    end
+    goMarketSell()
 end
 
 local function pubSelected()
@@ -225,6 +315,36 @@ function M.EnsureBuilt()
         onClick = closeModal,
     }
 
+    tabBtns = {}
+    local tabChildren = {}
+    for _, tb in ipairs(TABS) do
+        local b = Kit.Btn {
+            text = tb.label,
+            variant = "secondary",
+            flexGrow = 1,
+            flexBasis = 0,
+            height = 32,
+            fontSize = 12,
+            paddingHorizontal = 4,
+            onClick = function()
+                state.tab = tb.key
+                state.page = 1
+                state.selIdx = 1
+                Audio.Play("click", 0.55)
+                refreshUI()
+            end,
+        }
+        tabBtns[tb.key] = b
+        tabChildren[#tabChildren + 1] = b
+    end
+    tabRow = UI.Panel {
+        width = "100%",
+        height = 34,
+        flexShrink = 0,
+        flexDirection = "row",
+        gap = 6,
+        children = tabChildren,
+    }
     local headerBar = Kit.SkinPanel {
         skin = "card",
         width = "100%",
@@ -296,13 +416,14 @@ function M.EnsureBuilt()
         whiteSpace = "nowrap",
     }
     dropBtn = Kit.Btn {
-        text = "丢弃",
+        text = "玉市卖",
         variant = "secondary",
-        flexGrow = 0.75,
+        flexGrow = 0.80,
         flexBasis = 0,
         height = 36,
-        fontSize = 12.5,
-        onClick = dropSelected,
+        fontSize = 12,
+        paddingHorizontal = 2,
+        onClick = onSecondaryAction,
     }
     openBtn = Kit.Btn {
         text = "开石加工",
@@ -369,7 +490,7 @@ function M.EnsureBuilt()
 
     local mainBody = UI.Panel {
         width = "100%",
-        height = 468,
+        height = 420,
         flexShrink = 0,
         position = "relative",
         pointerEvents = "auto",
@@ -382,13 +503,12 @@ function M.EnsureBuilt()
                     local gridBoxH = h - dockH - gapY
                     local dockY = gridBoxH + gapY
 
-                    Draw.NineSlice(vg, "Textures/UI/panel_jade_modal.png", 0, 0, w, gridBoxH, { dstX = 20, dstY = 20, srcX = 46, srcY = 46 }, 0.99)
-                    local availH = gridBoxH - 54
-                    local cs = min(floor((w - 28) / 3), floor((availH - 12) / 3))
-                    cs = max(62, min(104, cs))
+                    local availH = gridBoxH - 46
+                    local cs = min(floor((w - 20) / 3), floor((availH - 8) / 3))
+                    cs = max(62, min(100, cs))
                     local gw, gh = cs * 3, cs * 3
                     local x0 = floor((w - gw) * 0.5)
-                    local y0 = floor((availH - gh) * 0.5) + 12
+                    local y0 = floor((availH - gh) * 0.5) + 4
                     state.gridRect = { x0 = x0, y0 = y0, cs = cs }
 
                     Draw.RoundRect(vg, x0, y0, gw, gh, 4, nvgRGBA(13, 19, 17, 238))
@@ -407,11 +527,41 @@ function M.EnsureBuilt()
                             nvgRect(vg, cx, cy, cs, cs)
                             nvgFillColor(vg, isSel and nvgRGBA(42, 48, 36, 232) or nvgRGBA(24, 34, 30, 224))
                             nvgFill(vg)
+                            local glow = Pack.RoughGlowRgb(it)
+                            if glow and nvgRadialGradient then
+                                local gr = floor(min(255, glow[1] * 255))
+                                local gg = floor(min(255, glow[2] * 255))
+                                local gb = floor(min(255, glow[3] * 255))
+                                local gp = nvgRadialGradient(vg, cx + cs * 0.5, cy + cs * 0.5, 2, cs * 0.42, nvgRGBA(gr, gg, gb, 92), nvgRGBA(gr, gg, gb, 0))
+                                nvgBeginPath(vg)
+                                nvgCircle(vg, cx + cs * 0.5, cy + cs * 0.5, cs * 0.42)
+                                nvgFillPaint(vg, gp)
+                                nvgFill(vg)
+                            end
                             if it.preStripped then
                                 drawPreStrippedCrystal(vg, cx + cs * 0.5, cy + cs * 0.5, cs * 0.86, it)
                             else
                                 Pack.InitRoughShape(it)
                                 Draw.ImageBox(vg, it.sprite, cx + cs * 0.5, cy + cs * 0.5, cs - 12, cs - 12, 0, 1.0, nil, 1.02)
+                            end
+                            -- 左上角纯图大类菱形角标（严格 0 文字）
+                            local cc = Pack.CATEGORY_COLOR[Pack.CategoryOf(it)] or Pack.CATEGORY_COLOR.gem
+                            local mx, my, mr = cx + 9.5, cy + 9.5, 4.2
+                            nvgBeginPath(vg)
+                            nvgMoveTo(vg, mx, my - mr)
+                            nvgLineTo(vg, mx + mr, my)
+                            nvgLineTo(vg, mx, my + mr)
+                            nvgLineTo(vg, mx - mr, my)
+                            nvgClosePath(vg)
+                            nvgFillColor(vg, nvgRGBA(cc[1], cc[2], cc[3], cc[4] or 240))
+                            nvgFill(vg)
+                            -- 右上角状态圆点（金点=已透检，绿点=已开窗）
+                            local hasWin = (it.form == "window" or it.form == "bright" or (type(it.preWindows) == "table" and #it.preWindows > 0))
+                            if it.appraised or hasWin then
+                                nvgBeginPath(vg)
+                                nvgCircle(vg, cx + cs - 9.5, cy + 9.5, 3.2)
+                                nvgFillColor(vg, it.appraised and nvgRGBA(244, 204, 108, 245) or nvgRGBA(92, 224, 148, 235))
+                                nvgFill(vg)
                             end
                         end
                     end
@@ -486,7 +636,7 @@ function M.EnsureBuilt()
         top = 0,
         width = "100%",
         height = "100%",
-        backgroundColor = { 6, 9, 8, 226 },
+        backgroundColor = { 8, 10, 9, 122 },
         justifyContent = "center",
         alignItems = "center",
         visible = false,
@@ -494,12 +644,14 @@ function M.EnsureBuilt()
         pointerEvents = "auto",
         children = {
             backdrop,
-            UI.Panel {
+            Kit.SkinPanel {
+                skin = "modal",
                 width = "94%",
-                maxWidth = 410,
-                gap = 8,
+                maxWidth = 414,
+                padding = 12,
+                gap = 6,
                 pointerEvents = "auto",
-                children = { headerBar, mainBody },
+                children = { headerBar, tabRow, mainBody },
             },
         },
     }
@@ -512,6 +664,8 @@ function M.Open(opts)
     state.open = true
     state.page = 1
     state.selIdx = 1
+    state.tab = opts.tab or "all"
+    state.sellMode = opts.sellMode == true
     state.filterKind = opts.filterKind
     state.titleText = opts.titleText
     state.primaryLabel = opts.primaryLabel
@@ -524,6 +678,28 @@ end
 
 function M.Close()
     closeModal()
+end
+
+function M._GetQa()
+    return {
+        getState = function() return state end,
+        setTab = function(t)
+            state.tab = t or "all"
+            state.page = 1
+            state.selIdx = 1
+            refreshUI()
+        end,
+        selectIdx = function(idx)
+            state.selIdx = idx or 1
+            refreshUI()
+        end,
+        visibleCount = function()
+            return #visibleEntries()
+        end,
+        clickAppraiseSell = openAppraiseModal,
+        clickOpen = openSelected,
+        tabBtns = tabBtns,
+    }
 end
 
 return M

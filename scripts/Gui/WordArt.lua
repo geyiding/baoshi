@@ -35,7 +35,7 @@ local PATHS = {
     jianmianxu    = "Textures/WordArt/wa_jianmianxu.png",
     weijianse     = "Textures/WordArt/wa_weijianse.png",
     chengsedan    = "Textures/WordArt/wa_chengsedan.png",
-    -- 通用涨价 & 金币单位
+    -- 通用涨价 & 资金单位
     shuitouzu     = "Textures/WordArt/wa_shuitouzu.png",
     piaohua       = "Textures/WordArt/wa_piaohua.png",
     kaichuangzhang = "Textures/WordArt/wa_kaichuangzhang.png",

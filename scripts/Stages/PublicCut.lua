@@ -825,7 +825,7 @@ function M.EnsureModal(callbacks)
                 end
             end
 
-            local raiseHint = string.format("硬抬目标 %s 金 · 失败则撤单", Kit.FmtMoney(offer.raisedPrice))
+            local raiseHint = string.format("硬抬目标 %s 元 · 失败则撤单", Kit.FmtMoney(offer.raisedPrice))
             Draw.TextFit(vg, w * 0.5, 340, raiseHint, w - 32, 11, C.text2, "c", "m", "sans", "normal")
         end,
     }

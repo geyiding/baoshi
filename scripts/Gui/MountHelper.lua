@@ -76,7 +76,7 @@ local function refreshUI()
     local setFee = 350
     local totalCost = mountPrice + setFee
     if mountCostLbl then
-        mountCostLbl:SetText(string.format("空托 %s + 镶工 %d = %s金", Kit.FmtMoney(mountPrice), setFee, Kit.FmtMoney(totalCost)))
+        mountCostLbl:SetText(string.format("空托 %s + 镶工 %d = %s元", Kit.FmtMoney(mountPrice), setFee, Kit.FmtMoney(totalCost)))
     end
 
     local money = floor(Store.state.money or 0)
@@ -86,18 +86,20 @@ local function refreshUI()
         local diff = melt - totalCost
         canConfirm = (ownIngots >= 1) and (diff >= 0 or money >= -diff)
         if mountDiffLbl then
+            mountDiffLbl:SetStyle({ fontColor = canConfirm and C.jade or C.warn })
             if ownIngots < 1 then
-                mountDiffLbl:SetText("暂无可用金锭，可切金币购托")
+                mountDiffLbl:SetText("暂无可用金锭，可切资金购托")
             elseif diff >= 0 then
-                mountDiffLbl:SetText(string.format("耗1%s锭 · 余料返 +%s金", md.short, Kit.FmtMoney(diff)))
+                mountDiffLbl:SetText(string.format("耗1%s锭 · 余料返 +%s元", md.short, Kit.FmtMoney(diff)))
             else
-                mountDiffLbl:SetText(string.format("耗1%s锭 · 补差 -%s金", md.short, Kit.FmtMoney(-diff)))
+                mountDiffLbl:SetText(string.format("耗1%s锭 · 补差 -%s元", md.short, Kit.FmtMoney(-diff)))
             end
         end
     else
         canConfirm = (money >= totalCost)
         if mountDiffLbl then
-            mountDiffLbl:SetText(canConfirm and string.format("余额 %s 金", Kit.FmtMoney(money)) or string.format("余额不足（需 %s 金）", Kit.FmtMoney(totalCost)))
+            mountDiffLbl:SetStyle({ fontColor = canConfirm and C.jade or C.warn })
+            mountDiffLbl:SetText(canConfirm and string.format("余额 %s 元", Kit.FmtMoney(money)) or string.format("余额不足（需 %s 元）", Kit.FmtMoney(totalCost)))
         end
     end
 
@@ -113,8 +115,8 @@ local function openMetalPicker()
         local mDef = Species.METALS[md.key] or Species.METALS.gold
         if (not S.useIngot) or cnt > 0 then
             local subTxt = S.useIngot
-                and string.format("现有 %d 锭 · 折 %s金", cnt, Kit.FmtMoney((MetalData.IngotDef(md.key) and MetalData.IngotDef(md.key).sellPrice) or 0))
-                or string.format("空托+镶工 %s金", Kit.FmtMoney(floor(mDef.price or 2200) + 350))
+                and string.format("现有 %d 锭 · 折 %s元", cnt, Kit.FmtMoney((MetalData.IngotDef(md.key) and MetalData.IngotDef(md.key).sellPrice) or 0))
+                or string.format("空托+镶工 %s元", Kit.FmtMoney(floor(mDef.price or 2200) + 350))
             items[#items + 1] = {
                 key = md.key,
                 label = (MetalData.IngotDef(md.key) and MetalData.IngotDef(md.key).name) or md.short,
@@ -166,7 +168,7 @@ function M.Confirm()
         local melt = floor((MetalData.IngotDef(m) and MetalData.IngotDef(m).sellPrice) or 0)
         local diff = melt - totalCost
         if diff < 0 and (Store.state.money or 0) < -diff then
-            Kit.ShowToast("金币不足以补差价", true)
+            Kit.ShowToast("资金不足以补差价", true)
             refreshUI()
             return
         end
@@ -178,7 +180,7 @@ function M.Confirm()
         end
     else
         if not Economy.SpendMoney(totalCost, "蛋面空托与镶工：" .. (mDef.name or m)) then
-            Kit.ShowToast("金币不足，无法购买空托", true)
+            Kit.ShowToast("资金不足，无法购买空托", true)
             refreshUI()
             return
         end
@@ -228,10 +230,12 @@ function M.EnsureBuilt()
 
     mountTitleLbl = UI.Label {
         text = "蛋面包镶",
-        fontSize = 18,
+        height = 26,
+        fontSize = 17,
         fontFamily = "serif",
-        fontWeight = "bold",
-        fontColor = { 34, 24, 16, 255 },
+        fontWeight = "normal",
+        fontColor = C.gold,
+        alignSelf = "center",
         whiteSpace = "nowrap",
     }
     metalTrig = OwnedPicker.MakeTrigger({
@@ -242,7 +246,7 @@ function M.EnsureBuilt()
         onClick = openMetalPicker,
     })
     payCashBtn = Kit.Btn {
-        text = "金币购托",
+        text = "资金购托",
         variant = "secondary",
         flexGrow = 1,
         flexBasis = 0,
@@ -270,7 +274,7 @@ function M.EnsureBuilt()
         width = "100%",
         height = 20,
         fontSize = 12.5,
-        fontColor = { 44, 30, 20, 255 },
+        fontColor = C.paper,
         whiteSpace = "nowrap",
     }
     mountDiffLbl = UI.Label {
@@ -278,7 +282,7 @@ function M.EnsureBuilt()
         width = "100%",
         height = 20,
         fontSize = 12,
-        fontColor = { 138, 46, 36, 255 },
+        fontColor = C.jade,
         whiteSpace = "nowrap",
     }
     mountConfirmBtn = Kit.Btn {
@@ -309,7 +313,7 @@ function M.EnsureBuilt()
         top = 0,
         width = "100%",
         height = "100%",
-        backgroundColor = { 8, 6, 5, 190 },
+        backgroundColor = { 8, 10, 9, 122 },
         justifyContent = "center",
         alignItems = "center",
         visible = false,
@@ -317,7 +321,7 @@ function M.EnsureBuilt()
         pointerEvents = "auto",
         children = {
             Kit.SkinPanel {
-                skin = "paper",
+                skin = "modal",
                 width = "90%",
                 maxWidth = 396,
                 padding = 18,

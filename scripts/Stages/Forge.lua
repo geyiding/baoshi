@@ -453,7 +453,7 @@ local function refreshUI()
                 craftCostLbl:SetText(string.format("缺少%s配石", MultiData.SHORT[S.inlay] or "宝石"))
                 craftCostLbl:SetStyle({ fontColor = C.warn })
             elseif missing > 0 then
-                craftCostLbl:SetText(string.format("缺 %d 锭%s · 急购 %s 金", missing, md.name, Kit.FmtMoney(needGold)))
+                craftCostLbl:SetText(string.format("缺 %d 锭%s · 急购 %s 元", missing, md.name, Kit.FmtMoney(needGold)))
                 craftCostLbl:SetStyle({ fontColor = C.warn })
             else
                 local inlayNote = (S.inlay == "none") and "素工" or ((MultiData.SHORT[S.inlay] or "") .. "×1")
@@ -462,7 +462,7 @@ local function refreshUI()
             end
         end
         if mold and not Store.HasMold(mold.id) then
-            craftBtn:SetText(string.format("购%s(%s金)", mold.short, Kit.FmtMoney(mold.price)))
+            craftBtn:SetText(string.format("购%s(%s元)", mold.short, Kit.FmtMoney(mold.price)))
             craftBtn:SetVisualState("gold", { 24, 28, 24, 255 }, 1.0)
             craftBtn:SetDisabled((Store.state.money or 0) < mold.price)
             if hintLbl then
@@ -492,7 +492,7 @@ local function refreshUI()
                 hintLbl:SetText(string.format("%s · 缺 %d 锭", pd.name, missing))
             end
         else
-            craftBtn:SetText(string.format("急购(%s金)", Kit.FmtMoney(needGold)))
+            craftBtn:SetText(string.format("急购(%s元)", Kit.FmtMoney(needGold)))
             craftBtn:SetVisualState("gold", { 24, 28, 24, 255 }, 1.0)
             craftBtn:SetDisabled(false)
             if hintLbl then
@@ -580,7 +580,7 @@ local function refreshUI()
             if S.moldSub == "pour" then
                 hintLbl:SetText(string.format("按住注满金液(%d%%) · 90~100%%满模", floor(clamp(S.fillProg or 0, 0, 1) * 100 + 0.5)))
             elseif S.moldSub == "quench" then
-                hintLbl:SetText("急冷定型 · 金液凝成毛坯")
+                hintLbl:SetText("急冷定型 · 元液凝成毛坯")
             elseif S.moldSub == "crack" then
                 hintLbl:SetText("已凝固定型 · 点击脱模取件")
             else
@@ -594,7 +594,7 @@ local function refreshUI()
         end
     elseif S.phase == "showcase" then
         if hintLbl then
-            hintLbl:SetText("百炼成金 · 镜面宝光乍现")
+            hintLbl:SetText("百炼成元 · 镜面宝光乍现")
         end
     end
 end
@@ -1081,7 +1081,7 @@ local function beginCraftOrUnlockMold()
         local mold = MetalData.MoldForProduct(S.product)
         if not Store.HasMold(mold.id) then
             if not Economy.SpendMoney(mold.price, "购入" .. mold.name) then
-                Kit.ShowToast("金币不足", true)
+                Kit.ShowToast("资金不足", true)
                 return
             end
             Store.UnlockMold(mold.id)
@@ -1229,7 +1229,7 @@ function M.Build()
 
     -- 1. 合金熔配区（1纯金锭 + 1精银锭 → 2玫瑰金锭；原矿提纯前往坊市精炼金铺）
     local alloyBadge = Kit.Btn {
-        text = "3金+1银→4玫",
+        text = "3元+1银→4玫",
         variant = "secondary",
         flexGrow = 1.15,
         flexBasis = 0,
@@ -1287,7 +1287,7 @@ function M.Build()
         if not S or S.phase ~= "prep" then return end
         local curMold = MetalData.MoldForProduct(S.product)
         local mUnlocked = Store.HasMold(curMold.id)
-        local moldSub = curMold.name .. (mUnlocked and " · 已解锁" or (" · 需" .. Kit.FmtMoney(curMold.price) .. "金解锁"))
+        local moldSub = curMold.name .. (mUnlocked and " · 已解锁" or (" · 需" .. Kit.FmtMoney(curMold.price) .. "元解锁"))
         OwnedPicker.Open({
             title = "选择做法",
             items = {

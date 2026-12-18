@@ -1,4 +1,4 @@
--- 珠宝坊市中心（可扩展配置表驱动架构）：原石公盘 / 金银料行 / 毛料早市 / 配石辅料
+-- 珠宝坊市中心（可扩展配置表驱动架构）：原石公盘 / 公开解石 / 原石收购 / 金银料行 / 配石辅料
 local UI = require("urhox-libs/UI")
 local Theme = require("Gui/Theme")
 local Draw = require("Gui/Draw")
@@ -10,6 +10,7 @@ local CertData = require("Data/CertData")
 local Store = require("Core/Store")
 local Economy = require("Core/Economy")
 local Config = require("Config")
+local Species = require("Data/Species")
 local JadeData = require("Data/JadeData")
 local MetalData = require("Data/MetalData")
 local MultiData = require("Data/MultiData")
@@ -55,7 +56,7 @@ local STALLS = {
                 if type(r) == "table" and r.kind == "jade" and not r.preStripped then cnt = cnt + 1 end
             end
             if cnt == 0 then
-                Kit.ShowToast("暂无玉石毛料，可下矿或去早市购料", true)
+                Kit.ShowToast("暂无玉石毛料，可下矿或去公盘购料", true)
                 return
             end
             Warehouse.Open({
@@ -102,11 +103,47 @@ local STALLS = {
         view = "metal_shop",
     },
     {
-        id = "rough_market",
-        title = "毛料早市",
-        sub = "每日三料 · 择优入手",
-        icon = "Textures/Rough/boulder_2x2.png",
-        view = "rough_market",
+        id = "rough_sell",
+        title = "原石收购",
+        sub = "相石估价 · 行家买断",
+        icon = "Textures/Rough/stall_gem_matrix.png",
+        badge = function()
+            local cnt = 0
+            for _, r in ipairs(Store.state.warehouse or {}) do
+                if type(r) == "table" and r.kind ~= "curio" then cnt = cnt + 1 end
+            end
+            return cnt > 0 and (tostring(cnt) .. "待售") or nil
+        end,
+        onOpen = function()
+            Store.DepositHaulToWarehouse()
+            local cnt = 0
+            for _, r in ipairs(Store.state.warehouse or {}) do
+                if type(r) == "table" and r.kind ~= "curio" then cnt = cnt + 1 end
+            end
+            if cnt == 0 then
+                Kit.ShowToast("仓库暂无可售原石，可下矿采石", true)
+                return
+            end
+            Warehouse.Open({
+                sellMode = true,
+                titleText = "原石收购 · 选料出手",
+                onOpenStone = function(r)
+                    if not r then return end
+                    if r.kind == "ore" then
+                        Store.AddRawOreChunk(r)
+                        Store.MarkDirty()
+                        App.Goto("refinery", {})
+                    elseif r.preStripped then
+                        App.Goto("plan", { rough = r })
+                    elseif r.kind == "jade" then
+                        App.Goto("jadecut", { rough = r, publicMode = false })
+                    else
+                        App.Goto("strip", { rough = r })
+                    end
+                end,
+                onChanged = refreshAll,
+            })
+        end,
     },
     {
         id = "melee_shop",
@@ -213,9 +250,9 @@ local MAP_SCENES = {
                 pu = 0.24, pv = 0.44, tu = 0.26, tv = 0.54,
             },
             {
-                id = "rough_market",
-                label = "毛料早市",
-                stallId = "rough_market",
+                id = "rough_sell",
+                label = "原石收购",
+                stallId = "rough_sell",
                 u = 0.56, v = 0.57, uw = 0.36, vh = 0.20,
                 pu = 0.73, pv = 0.545, tu = 0.73, tv = 0.61,
             },
@@ -265,7 +302,6 @@ local VALID_VIEWS = {
     district_jade = true,
     district_craft = true,
     metal_shop = true,
-    rough_market = true,
     melee_shop = true,
     mold_shop = true,
     cert_agency = true,
@@ -275,7 +311,6 @@ local PARENT_VIEW = {
     district_jade = "hub",
     district_craft = "hub",
     cert_agency = "hub",
-    rough_market = "district_jade",
     metal_shop = "district_craft",
     melee_shop = "district_craft",
     mold_shop = "district_craft",
@@ -286,14 +321,12 @@ local TOP_BACK_TEXT = {
     district_jade = "回总图",
     district_craft = "回总图",
     cert_agency = "回总图",
-    rough_market = "回玉市",
     metal_shop = "回匠街",
     melee_shop = "回匠街",
     mold_shop = "回匠街",
 }
 
 local SUB_BACK_TEXT = {
-    rough_market = "返回玉市",
     metal_shop = "返回匠街",
     melee_shop = "返回匠街",
     mold_shop = "返回匠街",
@@ -301,7 +334,6 @@ local SUB_BACK_TEXT = {
 }
 
 local SUB_BG = {
-    rough_market = "Textures/Scenes/market_jade_yard_bg.png",
     metal_shop = "Textures/Scenes/market_craft_lane_bg.png",
     melee_shop = "Textures/Scenes/market_craft_lane_bg.png",
     mold_shop = "Textures/Scenes/market_craft_lane_bg.png",
@@ -311,15 +343,11 @@ local SUB_BG = {
 ---@type table|nil
 local S = nil
 ---@type table|nil
-local page, topbar, subContainer, backHubBtn, backHubInnerBtn, oreRowPanel
-local certNavRow, certPageLbl, certPrevBtn, certNextBtn, certEmptyLbl
+local page, topbar, subContainer, backHubBtn, backHubInnerBtn
+local shopTitleLbl, shopCountLbl, shopMetaLbl
 local meleeTabRow, meleeTabMeleeBtn, meleeTabAccBtn, meleeTabBeadBtn
-local beadNavRow, beadPageLbl, beadPrevBtn, beadNextBtn
-local metalRows, oreSellBtns = {}, {}
-local roughRows = {}
-local meleeRows = {}
-local moldRows = {}
-local certRows = {}
+local shopPrevBtn, shopPageLbl, shopNextBtn
+local shopDetailTitleLbl, shopDetailSubLbl, shopAct1Btn, shopAct2Btn
 
 local function certList()
     local out = {}
@@ -329,9 +357,319 @@ local function certList()
     return out
 end
 
+local function drawBeadVisual(vg, def, cx, cy, rad)
+    if not def then return end
+    if def.id == "spacer_lotus_gold" or def.id == "guru_gold" or def.id == "turquoise" then
+        Draw.ImageBox(vg, def.icon, cx, cy, rad * 2.2, rad * 2.2, 0, 1.0)
+        return
+    end
+    local rgb = def.rgb or { 0.9, 0.9, 0.9 }
+    local r0 = floor(min(255, rgb[1] * 255))
+    local g0 = floor(min(255, rgb[2] * 255))
+    local b0 = floor(min(255, rgb[3] * 255))
+    if def.shape == "barrel" then
+        Draw.RoundRect(vg, cx - rad * 0.95, cy - rad * 0.68, rad * 1.9, rad * 1.36, 6, nvgRGBA(r0, g0, b0, 255), nvgRGBA(255, 244, 210, 110), 1.0)
+    else
+        local p = nvgRadialGradient and nvgRadialGradient(vg, cx - rad * 0.25, cy - rad * 0.25, 2, rad * 1.15, nvgRGBA(min(255, r0 + 75), min(255, g0 + 75), min(255, b0 + 75), 255), nvgRGBA(floor(r0 * 0.52), floor(g0 * 0.52), floor(b0 * 0.52), 255)) or nil
+        nvgBeginPath(vg)
+        nvgCircle(vg, cx, cy, rad)
+        if p then nvgFillPaint(vg, p) else nvgFillColor(vg, nvgRGBA(r0, g0, b0, 255)) end
+        nvgFill(vg)
+    end
+    nvgBeginPath(vg)
+    nvgCircle(vg, cx - rad * 0.26, cy - rad * 0.3, max(2.2, rad * 0.22))
+    nvgFillColor(vg, nvgRGBA(255, 255, 255, 195))
+    nvgFill(vg)
+end
+
+local function drawShopItemVisual(vg, it, cx, cy, sz)
+    if not it then return end
+    if it.kind == "metal" then
+        local def = MetalData.IngotDef(it.key)
+        local tc = def.tint or { 1, 1, 1 }
+        local tint = (it.key == "gold") and nil or nvgRGBA(floor(tc[1] * 255), floor(tc[2] * 255), floor(tc[3] * 255), 255)
+        Draw.ImageBox(vg, def.icon, cx, cy, sz, sz, 0, 1.0, tint)
+    elseif it.kind == "melee" then
+        local spDef = Species.SPECIES[it.sp]
+        local tc = spDef and spDef.tint and nvgRGBA(
+            floor(min(255, spDef.tint[1] * 255)),
+            floor(min(255, spDef.tint[2] * 255)),
+            floor(min(255, spDef.tint[3] * 255)),
+            255
+        ) or nil
+        Draw.ImageBox(vg, "Textures/Cabinet/cut_round.png", cx, cy, sz * 0.86, sz * 0.86, 0, 1.0, tc)
+    elseif it.kind == "acc" then
+        local def = MultiData.AccessoryDef(it.accId)
+        if def and def.icon then
+            Draw.ImageBox(vg, def.icon, cx, cy, sz * 0.9, sz * 0.9, 0, 1.0)
+        end
+    elseif it.kind == "bead" then
+        drawBeadVisual(vg, BeadData.ORGANICS[it.beadShopId], cx, cy, sz * 0.36)
+    elseif it.kind == "cord" then
+        local cdef = BeadData.CordDef(it.cordShopId)
+        local rgb = cdef.rgb or { 0.8, 0.2, 0.2 }
+        local tc = (it.cordShopId == "red_silk") and nil
+            or nvgRGBA(floor(min(255, rgb[1] * 255)), floor(min(255, rgb[2] * 255)), floor(min(255, rgb[3] * 255)), 255)
+        Draw.ImageBox(vg, cdef.icon, cx, cy, sz * 0.9, sz * 0.9, 0, 1.0, tc)
+    elseif it.kind == "mold" then
+        local mld = MetalData.MoldDef(it.moldId)
+        Draw.ImageBox(vg, mld.icon, cx, cy, sz, sz, 0, 1.0)
+    elseif it.kind == "cert" and it.piece then
+        PieceIcon2D.Draw(vg, it.piece, cx, cy, sz * 0.96, sz * 0.96)
+    end
+end
+
+local function buildShopItems(v)
+    local out = {}
+    local money = floor(Store.state.money or 0)
+    if v == "metal_shop" then
+        for _, mk in ipairs(MetalData.INGOT_ORDER) do
+            local def = MetalData.IngotDef(mk)
+            local own = Store.IngotCount(mk)
+            local price = MetalData.ShopPrice(mk)
+            out[#out + 1] = {
+                kind = "metal",
+                key = mk,
+                title = string.format("%s · 存%d", def.name, own),
+                sub = string.format("%s · %s元/锭", def.purity, Kit.FmtMoney(price)),
+                badge = own > 0 and ("×" .. own) or nil,
+                act1Text = "去炼金铺",
+                act1Variant = "secondary",
+                act1Fn = function() App.Goto("refinery", {}) end,
+                act2Text = Kit.FmtMoney(price, "元"),
+                act2Variant = "gold",
+                act2Disabled = (money < price),
+                act2Fn = function()
+                    if not Economy.SpendMoney(price, "市购" .. def.name) then
+                        Kit.ShowToast("资金不足", true)
+                        return
+                    end
+                    Store.AddIngot(mk, 1)
+                    Store.Flush()
+                    Audio.Play("coin")
+                    Kit.ShowToast("购入 " .. def.name .. " +1")
+                    refreshAll()
+                end,
+            }
+        end
+    elseif v == "melee_shop" then
+        local tab = (S and S.meleeTab) or "melee"
+        if tab == "acc" then
+            for _, accId in ipairs(MultiData.ACCESSORY_ORDER or {}) do
+                local def = MultiData.AccessoryDef(accId)
+                local cnt = (Store.state.accessories and Store.state.accessories[accId]) or 0
+                local cost = (def and def.price) or 3500
+                out[#out + 1] = {
+                    kind = "acc",
+                    accId = accId,
+                    title = string.format("%s · 存%d", def and def.name or accId, cnt),
+                    sub = (def and def.note) or "高定镶饰辅料",
+                    badge = cnt > 0 and ("×" .. cnt) or nil,
+                    act2Text = Kit.FmtMoney(cost, "元"),
+                    act2Variant = "jade",
+                    act2Disabled = (money < cost),
+                    act2Fn = function()
+                        if not Economy.SpendMoney(cost, "购入" .. (def and def.name or "辅料")) then
+                            Kit.ShowToast("资金不足", true)
+                            return
+                        end
+                        Store.AddAccessory(accId, 1)
+                        Store.Flush()
+                        Audio.Play("coin")
+                        Kit.ShowToast("购入 " .. (def and def.name or "辅料"))
+                        refreshAll()
+                    end,
+                }
+            end
+        elseif tab == "beads" then
+            for _, bid in ipairs(BeadData.SHOP_BEADS or {}) do
+                local def = BeadData.ORGANICS[bid]
+                if def then
+                    local cnt = 0
+                    local sk = BeadData.StackKey(def)
+                    for _, ex in ipairs(Store.state.beads or {}) do
+                        if BeadData.StackKey(ex) == sk then cnt = cnt + (ex.qty or 0) end
+                    end
+                    local cost = def.packPrice or 800
+                    local qty = def.packQty or 6
+                    out[#out + 1] = {
+                        kind = "bead",
+                        beadShopId = bid,
+                        title = string.format("%s · 存%d", def.name, cnt),
+                        sub = def.sub or string.format("%d颗/包", qty),
+                        badge = cnt > 0 and ("×" .. cnt) or nil,
+                        act2Text = Kit.FmtMoney(cost, "元"),
+                        act2Variant = "jade",
+                        act2Disabled = (money < cost),
+                        act2Fn = function()
+                            if not Economy.SpendMoney(cost, "购入" .. def.name) then
+                                Kit.ShowToast("资金不足", true)
+                                return
+                            end
+                            Store.AddBeads(BeadData.MakeOrganicBead(bid), qty)
+                            Store.Flush()
+                            Audio.Play("coin")
+                            Kit.ShowToast(string.format("%s +%d颗", def.name, qty))
+                            refreshAll()
+                        end,
+                    }
+                end
+            end
+            for _, cid in ipairs(BeadData.SHOP_CORDS or {}) do
+                local cdef = BeadData.CordDef(cid)
+                local cnt = Store.CordCount(cid)
+                local cost = cdef.price or 180
+                out[#out + 1] = {
+                    kind = "cord",
+                    cordShopId = cid,
+                    title = string.format("%s · 存%d条", cdef.name, cnt),
+                    sub = string.format("%s · 加成+%d元", cdef.style or "手串编绳", cdef.bonus or 0),
+                    badge = cnt > 0 and ("×" .. cnt) or nil,
+                    act2Text = Kit.FmtMoney(cost, "元"),
+                    act2Variant = "jade",
+                    act2Disabled = (money < cost),
+                    act2Fn = function()
+                        if not Economy.SpendMoney(cost, "购入" .. cdef.name) then
+                            Kit.ShowToast("资金不足", true)
+                            return
+                        end
+                        Store.AddCord(cid, 1)
+                        Store.Flush()
+                        Audio.Play("coin")
+                        Kit.ShowToast(string.format("购入 %s +1条", cdef.name))
+                        refreshAll()
+                    end,
+                }
+            end
+        else
+            for _, sp in ipairs(MultiData.ORDER or { "diamond", "ruby", "sapphire", "emerald", "amethyst", "aquamarine" }) do
+                local cnt = MultiData.Count(Store.state, sp)
+                local cost = MultiData.PackCost(sp)
+                out[#out + 1] = {
+                    kind = "melee",
+                    sp = sp,
+                    title = string.format("%s配石 · 存%d", MultiData.SHORT[sp] or sp, cnt),
+                    sub = string.format("%d颗/包", MultiData.PACK),
+                    badge = cnt > 0 and ("×" .. cnt) or nil,
+                    act2Text = Kit.FmtMoney(cost, "元"),
+                    act2Variant = "jade",
+                    act2Disabled = (money < cost),
+                    act2Fn = function()
+                        if not Economy.SpendMoney(cost, "购入配石") then
+                            Kit.ShowToast("资金不足", true)
+                            return
+                        end
+                        MultiData.Add(Store.state, sp, MultiData.PACK)
+                        Store.Flush()
+                        Audio.Play("coin")
+                        Kit.ShowToast(string.format("%s +%d颗", MultiData.SHORT[sp] or "", MultiData.PACK))
+                        refreshAll()
+                    end,
+                }
+            end
+        end
+    elseif v == "mold_shop" then
+        for _, mid in ipairs(MetalData.MOLD_ORDER) do
+            local mld = MetalData.MoldDef(mid)
+            local owned = Store.HasMold(mid)
+            local cost = mld.price or 0
+            out[#out + 1] = {
+                kind = "mold",
+                moldId = mid,
+                title = mld.name,
+                sub = string.format("%s · %s", mld.patternName, owned and "可无限浇铸" or (Kit.FmtMoney(cost) .. "元解锁")),
+                badge = owned and "已购" or nil,
+                act2Text = owned and "已拥有" or Kit.FmtMoney(cost, "元"),
+                act2Variant = "gold",
+                act2Disabled = owned or (money < cost),
+                act2Fn = function()
+                    if Store.HasMold(mid) then return end
+                    if not Economy.SpendMoney(cost, "购入" .. mld.name) then
+                        Kit.ShowToast("资金不足", true)
+                        return
+                    end
+                    Store.UnlockMold(mid)
+                    Store.Flush()
+                    Audio.Play("coin", 0.9)
+                    Kit.ShowToast("购入 " .. mld.name)
+                    refreshAll()
+                end,
+            }
+        end
+    elseif v == "cert_agency" then
+        local function issueTier(target, tier)
+            if not target then return end
+            PieceDetailModal.OpenCertConfirm(target, tier, function()
+                local ok, res, fee = Economy.IssueCertificate(target, tier)
+                if not ok then
+                    Kit.ShowToast(tostring(res), true)
+                    return
+                end
+                Audio.Play("stamp")
+                Audio.Play("sparkle")
+                refreshAll()
+                Kit.ShowToast(res.authentic and ("出证！-" .. Kit.FmtMoney(fee, "元")) or ("检出处理货！-" .. Kit.FmtMoney(fee, "元")), not res.authentic)
+                PieceDetailModal.Open(target, {})
+            end)
+        end
+        for _, p in ipairs(certList()) do
+            local cert = type(p.cert) == "table" and p.cert or nil
+            local stdFee = CertData.Fee(p, "std")
+            local orgFee = CertData.Fee(p, "origin")
+            local canOrg = CertData.CanIssueOrigin(p)
+            local sub, act1T, act1V, act1Dis, act1Fn, act2T, act2V, act2Dis, act2Fn
+            if not cert then
+                sub = canOrg and string.format("常规%s元 · 大证%s元", Kit.FmtMoney(stdFee), Kit.FmtMoney(orgFee))
+                    or ("常规鉴证需 " .. Kit.FmtMoney(stdFee, "元"))
+                act1T, act1V, act1Dis, act1Fn = "常规", "jade", (money < stdFee), function() issueTier(p, "std") end
+                if canOrg then
+                    act2T, act2V, act2Dis, act2Fn = "大证", "gold", (money < orgFee), function() issueTier(p, "origin") end
+                end
+            elseif cert.authentic == false then
+                sub = string.format("非天然 · %s", cert.conclusion or "处理货")
+                act2T, act2V, act2Dis, act2Fn = "看报告", "danger", false, function()
+                    Audio.Play("click")
+                    PieceDetailModal.Open(p, {})
+                end
+            elseif cert.tier == "std" and canOrg then
+                sub = "已出常规证 · 补" .. Kit.FmtMoney(orgFee) .. "元升大证"
+                act1T, act1V, act1Dis, act1Fn = "看证", "secondary", false, function()
+                    Audio.Play("click")
+                    PieceDetailModal.Open(p, {})
+                end
+                act2T, act2V, act2Dis, act2Fn = "升大证", "gold", (money < orgFee), function() issueTier(p, "origin") end
+            else
+                sub = string.format("%s · %s", cert.code or "", cert.badge or "天然")
+                act2T, act2V, act2Dis, act2Fn = "看证书", "gold", false, function()
+                    Audio.Play("click")
+                    PieceDetailModal.Open(p, {})
+                end
+            end
+            out[#out + 1] = {
+                kind = "cert",
+                piece = p,
+                seal = cert and ((cert.authentic == false) and "red" or "gold") or nil,
+                title = p.name or "展柜藏品",
+                sub = sub,
+                act1Text = act1T,
+                act1Variant = act1V,
+                act1Disabled = act1Dis,
+                act1Fn = act1Fn,
+                act2Text = act2T,
+                act2Variant = act2V,
+                act2Disabled = act2Dis,
+                act2Fn = act2Fn,
+            }
+        end
+    end
+    return out
+end
+
 local function switchView(viewName)
     if not S then return end
     S.view = (viewName and VALID_VIEWS[viewName]) and viewName or "hub"
+    S.shopPage = 1
+    S.shopSelIdx = 1
     S.pressedId = nil
     S.tap = nil
     S.hotspots = {}
@@ -373,6 +711,47 @@ local function openNode(nodeId)
     end
 end
 
+local SHOP_TITLES = {
+    metal_shop = "金银料行 · 购金银锭",
+    melee_shop = "配石辅料 · 碎钻绳珠",
+    mold_shop = "金工模具 · 浇铸定型",
+    cert_agency = "鉴证中心 · 权威出证",
+}
+
+local function refreshShopDock()
+    if not S then return end
+    local items = S.shopItems or {}
+    local idx = (#items > 0) and max(1, min(#items, S.shopSelIdx or 1)) or 0
+    S.shopSelIdx = idx
+    local sel = (idx >= 1 and items[idx]) or nil
+
+    if sel then
+        shopDetailTitleLbl:SetText(sel.title or "")
+        shopDetailSubLbl:SetText(sel.sub or "")
+        if sel.act1Text and sel.act1Fn then
+            shopAct1Btn:SetText(sel.act1Text)
+            shopAct1Btn:SetVisualState(sel.act1Variant or "secondary", (sel.act1Variant == "gold") and { 24, 28, 24, 255 } or C.paper, 1.0)
+            shopAct1Btn:SetDisabled(sel.act1Disabled == true)
+            shopAct1Btn:SetVisible(true)
+        else
+            shopAct1Btn:SetVisible(false)
+        end
+        if sel.act2Text and sel.act2Fn then
+            shopAct2Btn:SetText(sel.act2Text)
+            shopAct2Btn:SetVisualState(sel.act2Variant or "gold", (sel.act2Variant == "gold") and { 24, 28, 24, 255 } or C.paper, 1.0)
+            shopAct2Btn:SetDisabled(sel.act2Disabled == true)
+            shopAct2Btn:SetVisible(true)
+        else
+            shopAct2Btn:SetVisible(false)
+        end
+    else
+        shopDetailTitleLbl:SetText(S.view == "cert_agency" and "暂无可送检藏品" or "暂无商品")
+        shopDetailSubLbl:SetText(S.view == "cert_agency" and "制作成品后可来此出证定级" or "")
+        shopAct1Btn:SetVisible(false)
+        shopAct2Btn:SetVisible(false)
+    end
+end
+
 refreshAll = function()
     if not S or not page then return end
     Economy.EnsureDaily()
@@ -387,278 +766,62 @@ refreshAll = function()
         topbar.backBtn:SetText(TOP_BACK_TEXT[v] or "大厅")
     end
 
-    if oreRowPanel then
-        oreRowPanel:SetVisible(v == "metal_shop")
-    end
-    if meleeTabRow then
-        meleeTabRow:SetVisible(v == "melee_shop")
-    end
-    if beadNavRow then
-        beadNavRow:SetVisible(v == "melee_shop" and (S.meleeTab == "beads"))
-    end
     if isMap then
-        -- 俯视路线图画布每帧直读 Store.state，无需刷新卡片节点
-    elseif S.view == "metal_shop" then
-        for i, mk in ipairs(MetalData.INGOT_ORDER) do
-            local row = metalRows[i]
-            local def = MetalData.IngotDef(mk)
-            if row then
-                row.root:SetVisible(true)
-                local own = Store.IngotCount(mk)
-                local price = MetalData.ShopPrice(mk)
-                row.title:SetText(string.format("%s · 存%d", def.name, own))
-                row.sub:SetText(string.format("%s · %s金/锭", def.purity, Kit.FmtMoney(price)))
-                row.btn:SetText(Kit.FmtMoney(price, "金"))
-                row.btn:SetDisabled((Store.state.money or 0) < price)
-                row.key = mk
-            end
-        end
-        if oreSellBtns[1] then
-            local qty = Store.OreCount()
-            oreSellBtns[1]:SetText(qty > 0 and string.format("去精炼金铺(%d)", qty) or "去精炼金铺")
-        end
-        for i = 1, 4 do if roughRows[i] then roughRows[i].root:SetVisible(false) end end
-        for i = 1, 6 do if meleeRows[i] then meleeRows[i].root:SetVisible(false) end end
-        for i = 1, 4 do if moldRows[i] then moldRows[i].root:SetVisible(false) end end
-        for i = 1, 4 do if certRows[i] then certRows[i].root:SetVisible(false) end end
-        if certNavRow then certNavRow:SetVisible(false) end
-        if certEmptyLbl then certEmptyLbl:SetVisible(false) end
-    elseif S.view == "rough_market" then
-        for i = 1, 4 do if metalRows[i] then metalRows[i].root:SetVisible(false) end end
-        for i = 1, 6 do if meleeRows[i] then meleeRows[i].root:SetVisible(false) end end
-        for i = 1, 4 do if moldRows[i] then moldRows[i].root:SetVisible(false) end end
-        for i = 1, 4 do if certRows[i] then certRows[i].root:SetVisible(false) end end
-        if certNavRow then certNavRow:SetVisible(false) end
-        if certEmptyLbl then certEmptyLbl:SetVisible(false) end
-        local mkt = Store.state.market or {}
-        for i = 1, 3 do
-            local row = roughRows[i]
-            local r = mkt[i]
-            if row then
-                row.rough = r
-                if r then
-                    local rind = (JadeData.RINDS[r.rind] or JadeData.RINDS.huangsha).name
-                    local sName = JadeData.StoneName(r.stone)
-                    local clue = r.rescue and "免费试手" or (r.songhua and (r.mang and "色花皮脉" or "带色花") or (r.mang and "见皮脉" or "皮壳紧致"))
-                    local cost = floor(r.ask or 0)
-                    row.title:SetText(r.rescue and "学徒试手料" or string.format("%s · %s", r.originName or sName, JadeData.FormLabel(r.form)))
-                    row.sub:SetText(string.format("%s · %s · %s", rind, clue, cost <= 0 and "免费" or Kit.FmtMoney(cost, "金")))
-                    if r.bought then
-                        row.btn:SetText("已购入")
-                        row.btn:SetDisabled(true)
-                    else
-                        row.btn:SetText("看料")
-                        row.btn:SetDisabled(false)
-                    end
-                    row.root:SetVisible(true)
-                else
-                    row.root:SetVisible(false)
-                end
-            end
-        end
-    elseif S.view == "melee_shop" then
-        for i = 1, 4 do if metalRows[i] then metalRows[i].root:SetVisible(false) end end
-        for i = 1, 3 do if roughRows[i] then roughRows[i].root:SetVisible(false) end end
-        for i = 1, 4 do if moldRows[i] then moldRows[i].root:SetVisible(false) end end
-        for i = 1, 4 do if certRows[i] then certRows[i].root:SetVisible(false) end end
-        if certNavRow then certNavRow:SetVisible(false) end
-        if certEmptyLbl then certEmptyLbl:SetVisible(false) end
-        local tab = S.meleeTab or "melee"
-        if meleeTabMeleeBtn then meleeTabMeleeBtn:SetActive(tab == "melee", "gold", false) end
-        if meleeTabAccBtn then meleeTabAccBtn:SetActive(tab == "acc", "gold", false) end
-        if meleeTabBeadBtn then meleeTabBeadBtn:SetActive(tab == "beads", "gold", false) end
-        if tab == "beads" then
-            local allItems = {}
-            for _, bid in ipairs(BeadData.SHOP_BEADS or {}) do
-                allItems[#allItems + 1] = { bId = bid }
-            end
-            for _, cid in ipairs(BeadData.SHOP_CORDS or {}) do
-                allItems[#allItems + 1] = { cordId = cid }
-            end
-            local totalP = max(1, ceil(#allItems / 6))
-            S.beadPage = max(1, min(totalP, S.beadPage or 1))
-            if beadPageLbl then beadPageLbl:SetText(string.format("%d / %d 页", S.beadPage, totalP)) end
-            if beadPrevBtn then beadPrevBtn:SetDisabled(S.beadPage <= 1) end
-            if beadNextBtn then beadNextBtn:SetDisabled(S.beadPage >= totalP) end
-            local offset = (S.beadPage - 1) * 6
-            for i = 1, 6 do
-                local row = meleeRows[i]
-                local entry = allItems[offset + i]
-                if row then
-                    row.accId = nil
-                    row.sp = nil
-                    row.beadShopId = entry and entry.bId or nil
-                    row.cordShopId = entry and entry.cordId or nil
-                    if entry and entry.bId then
-                        local def = BeadData.ORGANICS[entry.bId]
-                        local cnt = 0
-                        local sk = BeadData.StackKey(def)
-                        for _, ex in ipairs(Store.state.beads or {}) do
-                            if BeadData.StackKey(ex) == sk then cnt = cnt + (ex.qty or 0) end
-                        end
-                        row.title:SetText(string.format("%s · 存%d", def.name, cnt))
-                        row.sub:SetText(def.sub or string.format("%d颗/包", def.packQty or 6))
-                        row.btn:SetText(Kit.FmtMoney(def.packPrice or 800, "金"))
-                        row.btn:SetDisabled((Store.state.money or 0) < (def.packPrice or 800))
-                        row.root:SetVisible(true)
-                    elseif entry and entry.cordId then
-                        local cdef = BeadData.CordDef(entry.cordId)
-                        local cnt = Store.CordCount(entry.cordId)
-                        row.title:SetText(string.format("%s · 存%d条", cdef.name, cnt))
-                        row.sub:SetText(string.format("%s · 加成+%d金", cdef.style or "手串编绳", cdef.bonus or 0))
-                        row.btn:SetText(Kit.FmtMoney(cdef.price or 180, "金"))
-                        row.btn:SetDisabled((Store.state.money or 0) < (cdef.price or 180))
-                        row.root:SetVisible(true)
-                    else
-                        row.root:SetVisible(false)
-                    end
-                end
-            end
-        elseif tab == "acc" then
-            local accList = MultiData.ACCESSORY_ORDER or {}
-            for i = 1, 6 do
-                local row = meleeRows[i]
-                local accId = accList[i]
-                if row then
-                    row.beadShopId = nil
-                    row.cordShopId = nil
-                    if accId then
-                        local def = MultiData.AccessoryDef(accId)
-                        local cnt = (Store.state.accessories and Store.state.accessories[accId]) or 0
-                        local cost = (def and def.price) or 3500
-                        row.accId = accId
-                        row.sp = nil
-                        row.title:SetText(string.format("%s · 存%d", def and def.name or accId, cnt))
-                        row.sub:SetText((def and def.note) or "高定镶饰辅料")
-                        row.btn:SetText(Kit.FmtMoney(cost, "金"))
-                        row.btn:SetDisabled((Store.state.money or 0) < cost)
-                        row.root:SetVisible(true)
-                    else
-                        row.accId = nil
-                        row.sp = nil
-                        row.root:SetVisible(false)
-                    end
-                end
-            end
-        else
-            local meleeList = MultiData.ORDER or { "diamond", "ruby", "sapphire", "emerald", "amethyst", "aquamarine" }
-            for i = 1, 6 do
-                local row = meleeRows[i]
-                local sp = meleeList[i]
-                if row then
-                    row.beadShopId = nil
-                    row.cordShopId = nil
-                    if sp then
-                        local cnt = MultiData.Count(Store.state, sp)
-                        local cost = MultiData.PackCost(sp)
-                        row.accId = nil
-                        row.sp = sp
-                        row.title:SetText(string.format("%s配石 · 存%d", MultiData.SHORT[sp] or sp, cnt))
-                        row.sub:SetText(string.format("%d颗/包", MultiData.PACK))
-                        row.btn:SetText(Kit.FmtMoney(cost, "金"))
-                        row.btn:SetDisabled((Store.state.money or 0) < cost)
-                        row.root:SetVisible(true)
-                    else
-                        row.accId = nil
-                        row.sp = nil
-                        row.root:SetVisible(false)
-                    end
-                end
-            end
-        end
-    elseif S.view == "mold_shop" then
-        for i = 1, 4 do if metalRows[i] then metalRows[i].root:SetVisible(false) end end
-        for i = 1, 3 do if roughRows[i] then roughRows[i].root:SetVisible(false) end end
-        for i = 1, 6 do if meleeRows[i] then meleeRows[i].root:SetVisible(false) end end
-        for i = 1, 4 do if certRows[i] then certRows[i].root:SetVisible(false) end end
-        if certNavRow then certNavRow:SetVisible(false) end
-        if certEmptyLbl then certEmptyLbl:SetVisible(false) end
-        for i, mid in ipairs(MetalData.MOLD_ORDER) do
-            local row = moldRows[i]
-            local mld = MetalData.MoldDef(mid)
-            if row then
-                row.moldId = mid
-                local owned = Store.HasMold(mid)
-                row.title:SetText(mld.name)
-                row.sub:SetText(string.format("%s · %s", mld.patternName, owned and "可无限浇铸" or (Kit.FmtMoney(mld.price or 0) .. "金解锁")))
-                if owned then
-                    row.btn:SetText("已拥有")
-                    row.btn:SetDisabled(true)
-                else
-                    row.btn:SetText(Kit.FmtMoney(mld.price or 0, "金"))
-                    row.btn:SetDisabled((Store.state.money or 0) < (mld.price or 0))
-                end
-                row.root:SetVisible(true)
-            end
-        end
-    elseif S.view == "cert_agency" then
-        for i = 1, 4 do if metalRows[i] then metalRows[i].root:SetVisible(false) end end
-        for i = 1, 3 do if roughRows[i] then roughRows[i].root:SetVisible(false) end end
-        for i = 1, 6 do if meleeRows[i] then meleeRows[i].root:SetVisible(false) end end
-        for i = 1, 4 do if moldRows[i] then moldRows[i].root:SetVisible(false) end end
+        S.shopItems = {}
+        Kit.RefreshChrome()
+        return
+    end
 
-        local list = certList()
-        local totalP = max(1, ceil(#list / 4))
-        S.certPage = max(1, min(totalP, S.certPage or 1))
-        if certEmptyLbl then certEmptyLbl:SetVisible(#list == 0) end
-        if certNavRow then certNavRow:SetVisible(#list > 4) end
-        if certPageLbl then certPageLbl:SetText(string.format("%d / %d 页", S.certPage, totalP)) end
-        if certPrevBtn then certPrevBtn:SetDisabled(S.certPage <= 1) end
-        if certNextBtn then certNextBtn:SetDisabled(S.certPage >= totalP) end
-
-        local startIdx = (S.certPage - 1) * 4
-        local money = floor(Store.state.money or 0)
-        for i = 1, 4 do
-            local row = certRows[i]
-            local p = list[startIdx + i]
-            if row then
-                row.piece = p
-                if p then
-                    local cert = type(p.cert) == "table" and p.cert or nil
-                    local stdFee = CertData.Fee(p, "std")
-                    local orgFee = CertData.Fee(p, "origin")
-                    local canOrg = CertData.CanIssueOrigin(p)
-                    row.title:SetText(p.name or "展柜藏品")
-                    if not cert then
-                        row.sub:SetText(canOrg and string.format("常规%s金 · 大证%s金", Kit.FmtMoney(stdFee), Kit.FmtMoney(orgFee)) or ("常规鉴证需 " .. Kit.FmtMoney(stdFee, true)))
-                        row.btnStd:SetText("常规")
-                        row.btnStd:SetDisabled(money < stdFee)
-                        row.btnStd:SetVisible(true)
-                        row.btnOrg:SetText("大证")
-                        row.btnOrg:SetDisabled(money < orgFee)
-                        row.btnOrg:SetVisible(canOrg)
-                        row.btnView:SetVisible(false)
-                    elseif cert.authentic == false then
-                        row.sub:SetText(string.format("非天然 · %s", cert.conclusion or "处理货"))
-                        row.btnStd:SetVisible(false)
-                        row.btnOrg:SetVisible(false)
-                        row.btnView:SetText("看报告")
-                        row.btnView:SetVisualState("cinnabar", C.paper, 1.0)
-                        row.btnView:SetVisible(true)
-                    elseif cert.tier == "std" and canOrg then
-                        row.sub:SetText("已出常规证 · 补" .. Kit.FmtMoney(orgFee) .. "金升大证")
-                        row.btnStd:SetVisible(false)
-                        row.btnOrg:SetText("升大证")
-                        row.btnOrg:SetDisabled(money < orgFee)
-                        row.btnOrg:SetVisible(true)
-                        row.btnView:SetText("看证")
-                        row.btnView:SetVisualState("ink", { 228, 222, 208, 255 }, 1.0)
-                        row.btnView:SetVisible(true)
-                    else
-                        row.sub:SetText(string.format("%s · %s", cert.code or "", cert.badge or "天然"))
-                        row.btnStd:SetVisible(false)
-                        row.btnOrg:SetVisible(false)
-                        row.btnView:SetText("看证书")
-                        row.btnView:SetVisualState("gold", { 24, 28, 24, 255 }, 1.0)
-                        row.btnView:SetVisible(true)
-                    end
-                    row.root:SetVisible(true)
-                else
-                    row.root:SetVisible(false)
-                end
-            end
+    if meleeTabRow then
+        local showM = (v == "melee_shop")
+        meleeTabRow:SetVisible(showM)
+        meleeTabRow:SetStyle({ height = showM and 30 or 0, marginBottom = showM and 2 or 0 })
+        if showM then
+            local tab = S.meleeTab or "melee"
+            meleeTabMeleeBtn:SetActive(tab == "melee", "gold", false)
+            meleeTabAccBtn:SetActive(tab == "acc", "gold", false)
+            meleeTabBeadBtn:SetActive(tab == "beads", "gold", false)
         end
     end
+
+    local items = buildShopItems(v)
+    S.shopItems = items
+    local n = #items
+    local totalP = max(1, ceil(n / 6))
+    S.shopPage = max(1, min(totalP, S.shopPage or 1))
+    if n == 0 then
+        S.shopSelIdx = 0
+    else
+        S.shopSelIdx = max(1, min(n, S.shopSelIdx or 1))
+        local minOnPage = (S.shopPage - 1) * 6 + 1
+        local maxOnPage = min(n, S.shopPage * 6)
+        if S.shopSelIdx < minOnPage or S.shopSelIdx > maxOnPage then
+            S.shopSelIdx = minOnPage
+        end
+    end
+
+    shopTitleLbl:SetText(SHOP_TITLES[v] or "宝匠坊市")
+    shopCountLbl:SetText(string.format("%d项", n))
+    if v == "metal_shop" then
+        shopMetaLbl:SetText(string.format("金矿:%d 银矿:%d | 银:%d 金:%d 玫:%d 铂:%d",
+            Store.OreCount("gold"), Store.OreCount("silver"),
+            Store.IngotCount("silver"), Store.IngotCount("gold"), Store.IngotCount("rose"), Store.IngotCount("platinum")))
+    elseif v == "melee_shop" then
+        shopMetaLbl:SetText("点选格子核价 · 购入直入宝库总仓")
+    elseif v == "mold_shop" then
+        local ownCnt = 0
+        for _, mid in ipairs(MetalData.MOLD_ORDER) do
+            if Store.HasMold(mid) then ownCnt = ownCnt + 1 end
+        end
+        shopMetaLbl:SetText(string.format("已解锁 %d/%d 套模具 · 可无限浇铸", ownCnt, #MetalData.MOLD_ORDER))
+    else
+        shopMetaLbl:SetText("常规鉴证定级 · 珍品大证认产地")
+    end
+
+    shopPageLbl:SetText(string.format("%d / %d", S.shopPage, totalP))
+    shopPrevBtn:SetDisabled(S.shopPage <= 1)
+    shopNextBtn:SetDisabled(S.shopPage >= totalP)
+    refreshShopDock()
     Kit.RefreshChrome()
 end
 
@@ -668,148 +831,62 @@ function M.Build()
         onBack = goBack,
     }
 
-    -- 2. 二级商店视图：金银料行 / 毛料早市 / 配石辅料（固定高卡片，零跳变）
-    metalRows = {}
-    local subChildren = {}
-    for i = 1, 4 do
-        local row = { key = nil }
-        local t = UI.Label { text = "金锭", fontSize = 14, fontFamily = "serif", fontWeight = "normal", fontColor = C.paper }
-        local sub = UI.Label { text = "纯度", fontSize = 11.5, fontColor = C.text2 }
-        local ico = Kit.Canvas {
-            position = "relative", width = 48, height = 48, flexShrink = 0, pointerEvents = "none",
-            onDraw = function(vg, _, _, cw, ch)
-                if not row.key then return end
-                local def = MetalData.IngotDef(row.key)
-                local tc = def.tint or { 1, 1, 1 }
-                local tint = (row.key == "gold") and nil or nvgRGBA(floor(tc[1] * 255), floor(tc[2] * 255), floor(tc[3] * 255), 255)
-                Draw.ImageBox(vg, def.icon, cw * 0.5, ch * 0.5, 44, 44, 0, 1.0, tint)
-            end,
-        }
-        local b = Kit.Btn {
-            text = "购买",
-            variant = "gold",
-            width = 86,
-            height = 38,
-            fontSize = 12.5,
-            onClick = function()
-                if not row.key then return end
-                local def = MetalData.IngotDef(row.key)
-                local price = MetalData.ShopPrice(row.key)
-                if not Economy.SpendMoney(price, "市购" .. def.name) then
-                    Kit.ShowToast("金币不足", true)
-                    return
-                end
-                Store.AddIngot(row.key, 1)
-                Store.Flush()
-                Audio.Play("coin")
-                Kit.ShowToast("购入 " .. def.name .. " +1")
-                refreshAll()
-            end,
-        }
-        row.title, row.sub, row.btn = t, sub, b
-        row.root = Kit.SkinPanel {
-            skin = "card", width = "100%", height = 70, padding = 8, visible = false,
-            flexDirection = "row", alignItems = "center", gap = 8,
-            children = { ico, UI.Panel { flexGrow = 1, flexShrink = 1, gap = 2, children = { t, sub } }, b },
-        }
-        metalRows[i] = row
-        subChildren[#subChildren + 1] = row.root
-    end
-
-    oreSellBtns = {}
-    oreSellBtns[1] = Kit.Btn {
-        text = "去精炼金铺",
-        variant = "secondary",
-        flexGrow = 1,
-        flexBasis = 0,
-        height = 38,
-        fontSize = 12.5,
-        onClick = function()
-            App.Goto("refinery", {})
-        end,
+    shopTitleLbl = UI.Label {
+        text = "金银料行 · 购金银锭",
+        height = 24,
+        fontSize = 15,
+        fontFamily = "serif",
+        fontWeight = "normal",
+        fontColor = C.gold,
+        whiteSpace = "nowrap",
     }
-    oreRowPanel = UI.Panel {
-        width = "100%", flexDirection = "row", gap = 8,
-        children = { oreSellBtns[1] },
+    shopCountLbl = UI.Label {
+        text = "0项",
+        height = 20,
+        fontSize = 12,
+        fontColor = C.jade,
+        whiteSpace = "nowrap",
     }
-    subChildren[#subChildren + 1] = oreRowPanel
-
-    roughRows = {}
-    for i = 1, 3 do
-        local row = { rough = nil }
-        local t = UI.Label { text = "毛料", fontSize = 14, fontFamily = "serif", fontWeight = "normal", fontColor = C.paper, whiteSpace = "nowrap" }
-        local sub = UI.Label { text = "线索", fontSize = 11.5, fontColor = C.text2, whiteSpace = "nowrap", maxLines = 1 }
-        local ico = Kit.Canvas {
-            position = "relative", width = 44, height = 44, flexShrink = 0, pointerEvents = "none",
-            onDraw = function(vg, _, _, cw, ch)
-                if not row.rough then return end
-                Draw.ImageBox(vg, Pack.RoughSprite(row.rough), cw * 0.5, ch * 0.5, 42, 42, 0, row.rough.bought and 0.45 or 1.0)
-            end,
-        }
-        local b = Kit.Btn {
-            text = "看料",
-            variant = "gold",
-            width = 76,
-            height = 40,
-            fontSize = 12.5,
-            onClick = function()
-                local r = Store.state.market and Store.state.market[i]
-                if not r or r.bought then return end
-                Audio.Play("click", 0.7)
-                App.Goto("public_auction", { mode = "market", lotIdx = i })
-            end,
-        }
-        row.title, row.sub, row.btn = t, sub, b
-        row.root = Kit.SkinPanel {
-            skin = "card", width = "100%", height = 76, padding = 10, visible = false,
-            flexDirection = "row", alignItems = "center", gap = 8,
-            children = { ico, UI.Panel { flexGrow = 1, flexShrink = 1, gap = 2, children = { t, sub } }, b },
-        }
-        roughRows[i] = row
-        subChildren[#subChildren + 1] = row.root
-    end
+    shopMetaLbl = UI.Label {
+        text = "",
+        width = "100%",
+        height = 19,
+        fontSize = 11,
+        fontColor = C.text2,
+        whiteSpace = "nowrap",
+    }
 
     meleeTabMeleeBtn = Kit.Btn {
-        text = "碎钻配石",
-        variant = "gold",
-        flexGrow = 1,
-        flexBasis = 0,
-        height = 36,
-        fontSize = 12,
+        text = "碎钻配石", variant = "gold", flexGrow = 1, flexBasis = 0, height = 30, fontSize = 11.5, paddingHorizontal = 4,
         onClick = function()
             if S then
                 S.meleeTab = "melee"
+                S.shopPage = 1
+                S.shopSelIdx = 1
                 Audio.Play("click", 0.6)
                 refreshAll()
             end
         end,
     }
     meleeTabAccBtn = Kit.Btn {
-        text = "高定辅料",
-        variant = "secondary",
-        flexGrow = 1,
-        flexBasis = 0,
-        height = 36,
-        fontSize = 12,
+        text = "高定辅料", variant = "secondary", flexGrow = 1, flexBasis = 0, height = 30, fontSize = 11.5, paddingHorizontal = 4,
         onClick = function()
             if S then
                 S.meleeTab = "acc"
+                S.shopPage = 1
+                S.shopSelIdx = 1
                 Audio.Play("click", 0.6)
                 refreshAll()
             end
         end,
     }
     meleeTabBeadBtn = Kit.Btn {
-        text = "散珠绳结",
-        variant = "secondary",
-        flexGrow = 1,
-        flexBasis = 0,
-        height = 36,
-        fontSize = 12,
+        text = "散珠绳结", variant = "secondary", flexGrow = 1, flexBasis = 0, height = 30, fontSize = 11.5, paddingHorizontal = 4,
         onClick = function()
             if S then
                 S.meleeTab = "beads"
-                S.beadPage = 1
+                S.shopPage = 1
+                S.shopSelIdx = 1
                 Audio.Play("click", 0.6)
                 refreshAll()
             end
@@ -817,327 +894,271 @@ function M.Build()
     }
     meleeTabRow = UI.Panel {
         width = "100%",
-        height = 36,
+        height = 30,
         flexDirection = "row",
         gap = 6,
+        overflow = "hidden",
         visible = false,
         children = { meleeTabMeleeBtn, meleeTabAccBtn, meleeTabBeadBtn },
     }
-    subChildren[#subChildren + 1] = meleeTabRow
 
-    meleeRows = {}
-    for i = 1, 6 do
-        local row = { sp = nil, accId = nil, beadShopId = nil, cordShopId = nil }
-        local t = UI.Label { text = "配石", fontSize = 13.5, fontFamily = "serif", fontWeight = "normal", fontColor = C.paper }
-        local sub = UI.Label { text = "10颗/包", fontSize = 11, fontColor = C.text2 }
-        local ico = Kit.Canvas {
-            position = "relative", width = 38, height = 38, flexShrink = 0, pointerEvents = "none",
-            onDraw = function(vg, _, _, cw, ch)
-                if row.beadShopId then
-                    local def = BeadData.ORGANICS[row.beadShopId]
-                    if def then
-                        if row.beadShopId == "spacer_lotus_gold" or row.beadShopId == "guru_gold" or row.beadShopId == "turquoise" then
-                            Draw.ImageBox(vg, def.icon, cw * 0.5, ch * 0.5, 34, 34, 0, 1.0)
-                        else
-                            local rgb = def.rgb or { 0.9, 0.9, 0.9 }
-                            local r0 = floor(min(255, rgb[1] * 255))
-                            local g0 = floor(min(255, rgb[2] * 255))
-                            local b0 = floor(min(255, rgb[3] * 255))
-                            local cx, cy, rad = cw * 0.5, ch * 0.5, 14
-                            if def.shape == "barrel" then
-                                Draw.RoundRect(vg, cx - 14, cy - 10, 28, 20, 6, nvgRGBA(r0, g0, b0, 255), nvgRGBA(255, 244, 210, 110), 1.0)
-                            else
-                                local p = nvgRadialGradient and nvgRadialGradient(vg, cx - 4, cy - 4, 2, rad * 1.15, nvgRGBA(min(255, r0 + 75), min(255, g0 + 75), min(255, b0 + 75), 255), nvgRGBA(floor(r0 * 0.52), floor(g0 * 0.52), floor(b0 * 0.52), 255)) or nil
-                                nvgBeginPath(vg)
-                                nvgCircle(vg, cx, cy, rad)
-                                if p then nvgFillPaint(vg, p) else nvgFillColor(vg, nvgRGBA(r0, g0, b0, 255)) end
-                                nvgFill(vg)
-                            end
-                            nvgBeginPath(vg)
-                            nvgCircle(vg, cx - 4, cy - 4.5, 3.2)
-                            nvgFillColor(vg, nvgRGBA(255, 255, 255, 195))
-                            nvgFill(vg)
-                        end
-                    end
-                elseif row.cordShopId then
-                    local cdef = BeadData.CordDef(row.cordShopId)
-                    local rgb = cdef.rgb or { 0.8, 0.2, 0.2 }
-                    local tc = (row.cordShopId == "red_silk") and nil
-                        or nvgRGBA(floor(min(255, rgb[1] * 255)), floor(min(255, rgb[2] * 255)), floor(min(255, rgb[3] * 255)), 255)
-                    Draw.ImageBox(vg, cdef.icon, cw * 0.5, ch * 0.5, 34, 34, 0, 1.0, tc)
-                elseif row.accId then
-                    local def = MultiData.AccessoryDef(row.accId)
-                    if def and def.icon then
-                        Draw.ImageBox(vg, def.icon, cw * 0.5, ch * 0.5, 34, 34, 0, 1.0)
-                    end
-                elseif row.sp then
-                    local spDef = require("Data/Species").SPECIES[row.sp]
-                    local tc = spDef and spDef.tint and nvgRGBA(
-                        floor(min(255, spDef.tint[1] * 255)),
-                        floor(min(255, spDef.tint[2] * 255)),
-                        floor(min(255, spDef.tint[3] * 255)),
-                        255
-                    ) or nil
-                    Draw.ImageBox(vg, "Textures/Cabinet/cut_round.png", cw * 0.5, ch * 0.5, 30, 30, 0, 1.0, tc)
-                end
-            end,
-        }
-        row.buy = function()
-            if row.beadShopId then
-                local def = BeadData.ORGANICS[row.beadShopId]
-                local cost = (def and def.packPrice) or 800
-                if not Economy.SpendMoney(cost, "购入" .. (def and def.name or "散珠")) then
-                    Kit.ShowToast("金币不足", true)
-                    return
-                end
-                local spec = BeadData.MakeOrganicBead(row.beadShopId)
-                local qty = (def and def.packQty) or 6
-                Store.AddBeads(spec, qty)
-                Store.Flush()
-                Audio.Play("coin")
-                Kit.ShowToast(string.format("%s +%d颗", def.name, qty))
-                refreshAll()
-                return
-            end
-            if row.cordShopId then
-                local cdef = BeadData.CordDef(row.cordShopId)
-                local cost = cdef.price or 180
-                if not Economy.SpendMoney(cost, "购入" .. cdef.name) then
-                    Kit.ShowToast("金币不足", true)
-                    return
-                end
-                Store.AddCord(row.cordShopId, 1)
-                Store.Flush()
-                Audio.Play("coin")
-                Kit.ShowToast(string.format("购入 %s +1条", cdef.name))
-                refreshAll()
-                return
-            end
-            if row.accId then
-                local def = MultiData.AccessoryDef(row.accId)
-                local cost = (def and def.price) or 3500
-                if not Economy.SpendMoney(cost, "购入" .. (def and def.name or "辅料")) then
-                    Kit.ShowToast("金币不足", true)
-                    return
-                end
-                Store.AddAccessory(row.accId, 1)
-                Store.Flush()
-                Audio.Play("coin")
-                Kit.ShowToast("购入 " .. (def and def.name or "辅料"))
-                refreshAll()
-                return
-            end
-            if not row.sp then return end
-            local cost = MultiData.PackCost(row.sp)
-            if not Economy.SpendMoney(cost, "购入配石") then
-                Kit.ShowToast("金币不足", true)
-                return
-            end
-            MultiData.Add(Store.state, row.sp, MultiData.PACK)
-            Store.Flush()
-            Audio.Play("coin")
-            Kit.ShowToast(string.format("%s +%d颗", MultiData.SHORT[row.sp] or "", MultiData.PACK))
-            refreshAll()
-        end
-        local b = Kit.Btn {
-            text = "补一包",
-            variant = "jade",
-            width = 82,
-            height = 36,
-            fontSize = 12,
-            onClick = row.buy,
-        }
-        row.title, row.sub, row.btn = t, sub, b
-        row.root = Kit.SkinPanel {
-            skin = "card", width = "100%", height = 56, padding = 8, visible = false,
-            flexDirection = "row", alignItems = "center", gap = 8,
-            children = { ico, UI.Panel { flexGrow = 1, flexShrink = 1, gap = 2, children = { t, sub } }, b },
-        }
-        meleeRows[i] = row
-        subChildren[#subChildren + 1] = row.root
-    end
-
-    beadPrevBtn = Kit.Btn {
-        text = "上页", variant = "secondary", width = 76, height = 34, fontSize = 12,
-        onClick = function()
-            if S and (S.beadPage or 1) > 1 then
-                S.beadPage = S.beadPage - 1
-                Audio.Play("click", 0.5)
-                refreshAll()
-            end
-        end,
-    }
-    beadPageLbl = UI.Label { text = "1 / 2 页", fontSize = 12, fontColor = C.text2, flexGrow = 1, textAlign = "center" }
-    beadNextBtn = Kit.Btn {
-        text = "下页", variant = "secondary", width = 76, height = 34, fontSize = 12,
-        onClick = function()
-            if S then
-                S.beadPage = (S.beadPage or 1) + 1
-                Audio.Play("click", 0.5)
-                refreshAll()
-            end
-        end,
-    }
-    beadNavRow = UI.Panel {
-        width = "100%", height = 36, flexDirection = "row", alignItems = "center", gap = 8, visible = false,
-        children = { beadPrevBtn, beadPageLbl, beadNextBtn },
-    }
-    subChildren[#subChildren + 1] = beadNavRow
-
-    moldRows = {}
-    for i = 1, 4 do
-        local row = { moldId = nil }
-        local t = UI.Label { text = "模具", fontSize = 14, fontFamily = "serif", fontWeight = "normal", fontColor = C.paper }
-        local sub = UI.Label { text = "纹样", fontSize = 11.5, fontColor = C.text2 }
-        local ico = Kit.Canvas {
-            position = "relative", width = 48, height = 48, flexShrink = 0, pointerEvents = "none",
-            onDraw = function(vg, _, _, cw, ch)
-                if not row.moldId then return end
-                local mld = MetalData.MoldDef(row.moldId)
-                Draw.ImageBox(vg, mld.icon, cw * 0.5, ch * 0.5, 44, 44, 0, 1.0)
-            end,
-        }
-        local b = Kit.Btn {
-            text = "购买",
-            variant = "gold",
-            width = 86,
-            height = 38,
-            fontSize = 12.5,
-            onClick = function()
-                if not row.moldId or Store.HasMold(row.moldId) then return end
-                local mld = MetalData.MoldDef(row.moldId)
-                local cost = mld.price or 0
-                if not Economy.SpendMoney(cost, "购入" .. mld.name) then
-                    Kit.ShowToast("金币不足", true)
-                    return
-                end
-                Store.UnlockMold(row.moldId)
-                Store.Flush()
-                Audio.Play("coin", 0.9)
-                Kit.ShowToast("购入 " .. mld.name)
-                refreshAll()
-            end,
-        }
-        row.title, row.sub, row.btn = t, sub, b
-        row.root = Kit.SkinPanel {
-            skin = "card", width = "100%", height = 70, padding = 8, visible = false,
-            flexDirection = "row", alignItems = "center", gap = 8,
-            children = { ico, UI.Panel { flexGrow = 1, flexShrink = 1, gap = 2, children = { t, sub } }, b },
-        }
-        moldRows[i] = row
-        subChildren[#subChildren + 1] = row.root
-    end
-
-    certEmptyLbl = UI.Label {
-        text = "暂无可送检藏品",
+    local gridTap = nil
+    local shopGridCanvas = Kit.Canvas {
+        position = "relative",
         width = "100%",
-        height = 120,
-        fontSize = 13,
-        fontColor = C.text2,
-        textAlign = "center",
-        visible = false,
-    }
-    subChildren[#subChildren + 1] = certEmptyLbl
+        height = 192,
+        onDraw = function(vg, _, _, cw, ch)
+            if not S then return end
+            local items = S.shopItems or {}
+            local cs = min(floor((cw - 8) / 3), floor((ch - 4) / 2))
+            cs = max(68, min(96, cs))
+            local gw, gh = cs * 3, cs * 2
+            local x0 = floor((cw - gw) * 0.5)
+            local y0 = floor((ch - gh) * 0.5)
+            S.shopGridRect = { x0 = x0, y0 = y0, cs = cs, gw = gw, gh = gh }
 
-    certRows = {}
-    for i = 1, 4 do
-        local row = { piece = nil }
-        local tapPos = nil
-        local t = UI.Label { text = "藏品", fontSize = 13.5, fontFamily = "serif", fontWeight = "normal", fontColor = C.paper, whiteSpace = "nowrap" }
-        local sub = UI.Label { text = "待检", fontSize = 11, fontColor = C.text2, whiteSpace = "nowrap", maxLines = 1 }
-        local ico = Kit.Canvas {
-            position = "relative", width = 48, height = 48, flexShrink = 0, pointerEvents = "auto",
-            onDraw = function(vg, _, _, cw, ch)
-                if not row.piece then return end
-                PieceIcon2D.Draw(vg, row.piece, cw * 0.5, ch * 0.5, 44, 44)
-            end,
-            onDown = function(x, y) tapPos = { x = x, y = y } end,
-            onUp = function(x, y)
-                local tp = tapPos; tapPos = nil
-                if not tp or not row.piece or sqrt((x - tp.x) ^ 2 + (y - tp.y) ^ 2) > 16 then return end
-                Audio.Play("click")
-                PieceDetailModal.Open(row.piece, {})
-            end,
-        }
-        local function issueTier(tier)
-            if not row.piece then return end
-            local target = row.piece
-            PieceDetailModal.OpenCertConfirm(target, tier, function()
-                local ok, res, fee = Economy.IssueCertificate(target, tier)
-                if not ok then
-                    Kit.ShowToast(tostring(res), true)
+            nvgBeginPath(vg)
+            nvgRect(vg, x0, y0, gw, gh)
+            nvgFillColor(vg, nvgRGBA(13, 19, 17, 238))
+            nvgFill(vg)
+
+            local startIdx = ((S.shopPage or 1) - 1) * 6
+            local slots = {}
+            for idx0 = 0, 5 do
+                local col = idx0 % 3
+                local row = floor(idx0 / 3)
+                local cx = x0 + col * cs
+                local cy = y0 + row * cs
+                local gIdx = startIdx + idx0 + 1
+                local it = items[gIdx]
+                local isSel = (it ~= nil and gIdx == (S.shopSelIdx or 0))
+                slots[idx0 + 1] = { x = cx, y = cy, w = cs, h = cs, idx = gIdx, it = it }
+                if it then
+                    nvgBeginPath(vg)
+                    nvgRect(vg, cx, cy, cs, cs)
+                    nvgFillColor(vg, isSel and nvgRGBA(38, 46, 36, 236) or nvgRGBA(22, 32, 28, 224))
+                    nvgFill(vg)
+                    drawShopItemVisual(vg, it, cx + cs * 0.5, cy + cs * 0.5, cs * 0.72)
+                    if it.seal == "gold" then
+                        Draw.ImageBox(vg, "Textures/UI/cert_seal_gold.png", cx + 12, cy + 12, 14, 14, 0, 0.96)
+                    elseif it.seal == "red" then
+                        Draw.ImageBox(vg, "Textures/UI/cert_seal_red.png", cx + 12, cy + 12, 14, 14, 0, 0.96)
+                    end
+                    if it.badge then
+                        local bw = floor(max(24, Draw.MeasureWidth(vg, it.badge, 10, "sans", "normal") + 10))
+                        local bx = cx + cs - bw - 4
+                        local by = cy + 4
+                        local bgCol = (it.badge == "已购") and nvgRGBA(38, 122, 92, 230) or nvgRGBA(22, 28, 25, 220)
+                        local txtCol = (it.badge == "已购") and C.paper or C.gold
+                        Draw.RoundRect(vg, bx, by, bw, 16, 4, bgCol, nvgRGBA(206, 178, 122, 160), 0.9)
+                        Draw.Text(vg, bx + bw * 0.5, by + 8, it.badge, 10, txtCol, "c", "m", "sans", "normal")
+                    end
+                end
+            end
+            S.shopSlots = slots
+
+            -- 格线（外框 + 1px 十字线）
+            nvgBeginPath(vg)
+            nvgRect(vg, x0, y0, gw, gh)
+            nvgStrokeColor(vg, nvgRGBA(172, 146, 98, 200))
+            nvgStrokeWidth(vg, 1.2)
+            nvgStroke(vg)
+            for c = 1, 2 do
+                nvgBeginPath(vg)
+                nvgMoveTo(vg, x0 + c * cs, y0)
+                nvgLineTo(vg, x0 + c * cs, y0 + gh)
+                nvgStrokeColor(vg, nvgRGBA(168, 142, 96, 175))
+                nvgStrokeWidth(vg, 1.0)
+                nvgStroke(vg)
+            end
+            nvgBeginPath(vg)
+            nvgMoveTo(vg, x0, y0 + cs)
+            nvgLineTo(vg, x0 + gw, y0 + cs)
+            nvgStrokeColor(vg, nvgRGBA(168, 142, 96, 175))
+            nvgStrokeWidth(vg, 1.0)
+            nvgStroke(vg)
+
+            for _, sl in ipairs(slots) do
+                if sl.it and sl.idx == (S.shopSelIdx or 0) then
+                    nvgBeginPath(vg)
+                    nvgRect(vg, sl.x + 1.5, sl.y + 1.5, sl.w - 3, sl.h - 3)
+                    nvgStrokeColor(vg, Theme.Nvg(C.gold, 246))
+                    nvgStrokeWidth(vg, 2.2)
+                    nvgStroke(vg)
+                    break
+                end
+            end
+        end,
+        onDown = function(x, y) gridTap = { x = x, y = y } end,
+        onUp = function(x, y)
+            local tp = gridTap
+            gridTap = nil
+            if not S or not tp or sqrt((x - tp.x) ^ 2 + (y - tp.y) ^ 2) > 16 then return end
+            for _, sl in ipairs(S.shopSlots or {}) do
+                if x >= sl.x and x <= sl.x + sl.w and y >= sl.y and y <= sl.y + sl.h then
+                    if sl.it then
+                        S.shopSelIdx = sl.idx
+                        Audio.Play("click", 0.55)
+                        refreshShopDock()
+                    end
                     return
                 end
-                Audio.Play("stamp")
-                Audio.Play("sparkle")
-                refreshAll()
-                Kit.ShowToast(res.authentic and ("出证！-" .. Kit.FmtMoney(fee, "金")) or ("检出处理货！-" .. Kit.FmtMoney(fee, "金")), not res.authentic)
-                PieceDetailModal.Open(target, {})
-            end)
-        end
-        local bStd = Kit.Btn {
-            text = "常规", variant = "jade", width = 54, height = 36, paddingHorizontal = 2, fontSize = 11.5,
-            onClick = function() issueTier("std") end,
-        }
-        local bOrg = Kit.Btn {
-            text = "大证", variant = "gold", width = 62, height = 36, paddingHorizontal = 2, fontSize = 11.5,
-            onClick = function() issueTier("origin") end,
-        }
-        local bView = Kit.Btn {
-            text = "看证", variant = "secondary", width = 62, height = 36, paddingHorizontal = 2, fontSize = 11.5, visible = false,
-            onClick = function()
-                if not row.piece then return end
-                Audio.Play("click")
-                PieceDetailModal.Open(row.piece, {})
-            end,
-        }
-        row.title, row.sub, row.btnStd, row.btnOrg, row.btnView = t, sub, bStd, bOrg, bView
-        row.root = Kit.SkinPanel {
-            skin = "card", width = "100%", height = 70, padding = 8, visible = false,
-            flexDirection = "row", alignItems = "center", gap = 6,
-            children = {
-                ico,
-                UI.Panel { flexGrow = 1, flexShrink = 1, gap = 2, children = { t, sub } },
-                UI.Panel { flexDirection = "row", gap = 4, flexShrink = 0, children = { bStd, bOrg, bView } },
-            },
-        }
-        certRows[i] = row
-        subChildren[#subChildren + 1] = row.root
-    end
-
-    certPrevBtn = Kit.Btn { text = "上页", variant = "secondary", width = 76, height = 34, fontSize = 12, onClick = function() if S then S.certPage = max(1, (S.certPage or 1) - 1); refreshAll() end end }
-    certPageLbl = UI.Label { text = "1 / 1 页", fontSize = 12, fontColor = C.text2, whiteSpace = "nowrap" }
-    certNextBtn = Kit.Btn { text = "下页", variant = "secondary", width = 76, height = 34, fontSize = 12, onClick = function() if S then S.certPage = (S.certPage or 1) + 1; refreshAll() end end }
-    certNavRow = UI.Panel {
-        width = "100%", flexDirection = "row", justifyContent = "space-between", alignItems = "center", visible = false,
-        children = { certPrevBtn, certPageLbl, certNextBtn },
+            end
+        end,
     }
-    subChildren[#subChildren + 1] = certNavRow
+
+    shopPrevBtn = Kit.Btn {
+        text = "上页", variant = "secondary", width = 68, height = 28, fontSize = 11.5, paddingHorizontal = 4,
+        onClick = function()
+            if not S or (S.shopPage or 1) <= 1 then return end
+            S.shopPage = S.shopPage - 1
+            S.shopSelIdx = (S.shopPage - 1) * 6 + 1
+            Audio.Play("click", 0.5)
+            refreshAll()
+        end,
+    }
+    shopPageLbl = UI.Label {
+        text = "1 / 1",
+        height = 19,
+        fontSize = 11.5,
+        fontColor = C.text2,
+        whiteSpace = "nowrap",
+    }
+    shopNextBtn = Kit.Btn {
+        text = "下页", variant = "secondary", width = 68, height = 28, fontSize = 11.5, paddingHorizontal = 4,
+        onClick = function()
+            if not S then return end
+            local totalP = max(1, ceil(#(S.shopItems or {}) / 6))
+            if (S.shopPage or 1) >= totalP then return end
+            S.shopPage = (S.shopPage or 1) + 1
+            S.shopSelIdx = (S.shopPage - 1) * 6 + 1
+            Audio.Play("click", 0.5)
+            refreshAll()
+        end,
+    }
+
+    local previewTap = nil
+    local shopPreviewCanvas = Kit.Canvas {
+        position = "relative",
+        width = 62,
+        height = 62,
+        flexShrink = 0,
+        onDraw = function(vg, _, _, cw, ch)
+            if not S then return end
+            local items = S.shopItems or {}
+            local it = (S.shopSelIdx and S.shopSelIdx >= 1) and items[S.shopSelIdx] or nil
+            Draw.RoundRect(vg, 1, 1, cw - 2, ch - 2, 6, nvgRGBA(14, 20, 18, 224), nvgRGBA(172, 146, 98, 165), 1.0)
+            if it then
+                drawShopItemVisual(vg, it, cw * 0.5, ch * 0.5, 48)
+            end
+        end,
+        onDown = function(x, y) previewTap = { x = x, y = y } end,
+        onUp = function(x, y)
+            local tp = previewTap
+            previewTap = nil
+            if not S or not tp or sqrt((x - tp.x) ^ 2 + (y - tp.y) ^ 2) > 16 then return end
+            local items = S.shopItems or {}
+            local it = (S.shopSelIdx and S.shopSelIdx >= 1) and items[S.shopSelIdx] or nil
+            if it and it.kind == "cert" and it.piece then
+                Audio.Play("click")
+                PieceDetailModal.Open(it.piece, {})
+            end
+        end,
+    }
+    shopDetailTitleLbl = UI.Label {
+        text = "",
+        width = "100%",
+        height = 22,
+        fontSize = 13.5,
+        fontFamily = "serif",
+        fontWeight = "normal",
+        fontColor = C.paper,
+        whiteSpace = "nowrap",
+    }
+    shopDetailSubLbl = UI.Label {
+        text = "",
+        width = "100%",
+        height = 19,
+        fontSize = 11,
+        fontColor = C.text2,
+        whiteSpace = "nowrap",
+    }
+    shopAct1Btn = Kit.Btn {
+        text = "去炼金铺", variant = "secondary", flexGrow = 0.9, flexBasis = 0, height = 34, fontSize = 11.5, paddingHorizontal = 4, visible = false,
+        onClick = function()
+            if not S then return end
+            local items = S.shopItems or {}
+            local it = (S.shopSelIdx and S.shopSelIdx >= 1) and items[S.shopSelIdx] or nil
+            if it and it.act1Fn then it.act1Fn() end
+        end,
+    }
+    shopAct2Btn = Kit.Btn {
+        text = "购买", variant = "gold", flexGrow = 1.1, flexBasis = 0, height = 34, fontSize = 12, paddingHorizontal = 4, visible = false,
+        onClick = function()
+            if not S then return end
+            local items = S.shopItems or {}
+            local it = (S.shopSelIdx and S.shopSelIdx >= 1) and items[S.shopSelIdx] or nil
+            if it and it.act2Fn then it.act2Fn() end
+        end,
+    }
+
+    local shopModal = Kit.SkinPanel {
+        skin = "modal",
+        width = "94%",
+        maxWidth = 414,
+        padding = 12,
+        gap = 5,
+        children = {
+            UI.Panel {
+                width = "100%", height = 24, flexDirection = "row", justifyContent = "space-between", alignItems = "center",
+                children = { shopTitleLbl, shopCountLbl },
+            },
+            shopMetaLbl,
+            meleeTabRow,
+            shopGridCanvas,
+            UI.Panel {
+                width = "100%", height = 30, flexDirection = "row", justifyContent = "space-between", alignItems = "center",
+                children = { shopPrevBtn, shopPageLbl, shopNextBtn },
+            },
+            Kit.SkinPanel {
+                skin = "card",
+                width = "100%", height = 94, padding = 8,
+                flexDirection = "row", alignItems = "center", gap = 8,
+                children = {
+                    shopPreviewCanvas,
+                    UI.Panel {
+                        flexGrow = 1, flexShrink = 1, height = 78, justifyContent = "space-between",
+                        children = {
+                            UI.Panel { width = "100%", gap = 1, children = { shopDetailTitleLbl, shopDetailSubLbl } },
+                            UI.Panel { width = "100%", height = 34, flexDirection = "row", gap = 6, children = { shopAct1Btn, shopAct2Btn } },
+                        },
+                    },
+                },
+            },
+        },
+    }
 
     subContainer = UI.Panel {
         position = "absolute",
-        left = 14,
-        right = 14,
-        top = 124,
-        gap = 8,
+        left = 0, right = 0, top = 56, bottom = 60,
+        justifyContent = "center", alignItems = "center",
         visible = false,
         pointerEvents = "box-none",
-        children = subChildren,
+        children = { shopModal },
     }
 
     backHubInnerBtn = Kit.Btn {
         text = "返回坊市",
         variant = "secondary",
-        width = "100%",
-        height = 44,
-        fontSize = 13.5,
+        width = 184,
+        height = 40,
+        fontSize = 13,
         onClick = goBack,
     }
     backHubBtn = UI.Panel {
         position = "absolute",
-        left = 20,
-        right = 20,
-        bottom = 18,
+        left = 0, right = 0, bottom = 14,
+        alignItems = "center",
         visible = false,
         pointerEvents = "box-none",
         children = { backHubInnerBtn },
@@ -1368,33 +1389,8 @@ function M.Build()
             Draw.ImageCover(vg, SUB_BG[v] or "Textures/Scenes/public_auction_bg.png", 0, 0, w, h, 0.5)
             nvgBeginPath(vg)
             nvgRect(vg, 0, 0, w, h)
-            nvgFillColor(vg, nvgRGBA(8, 10, 9, 178))
+            nvgFillColor(vg, nvgRGBA(8, 10, 9, 114))
             nvgFill(vg)
-
-            local titleMap = {
-                cert_agency = "鉴证中心 · 权威出证",
-                metal_shop = "金银料行 · 购金银锭",
-                rough_market = "毛料早市 · 每日三石",
-                melee_shop = "配石辅料 · 碎钻宝石",
-                mold_shop = "金工模具 · 浇铸定型",
-            }
-            local pw = min(w - 28, 344)
-            local px = floor((w - pw) * 0.5)
-            Draw.PlaqueBox(vg, px, 56, pw, 54, 10)
-            Draw.TextFit(vg, w * 0.5, 73, titleMap[v] or "宝匠坊市", pw - 20, 13.5, C.gold, "c", "m", "serif", "normal")
-            local subHdr
-            if v == "cert_agency" then
-                subHdr = "常规鉴证定级 · 珍品大证认产地"
-            else
-                subHdr = string.format("金矿:%d 银矿:%d | 银:%d 金:%d 玫:%d 铂:%d",
-                    Store.OreCount("gold"), Store.OreCount("silver"),
-                    Store.IngotCount("silver"), Store.IngotCount("gold"), Store.IngotCount("rose"), Store.IngotCount("platinum"))
-            end
-            Draw.TextFit(
-                vg, w * 0.5, 95,
-                subHdr,
-                pw - 18, 10.5, C.text2, "c", "m", "sans", "normal"
-            )
         end,
     }
 
@@ -1412,24 +1408,31 @@ end
 
 function M.Enter(data)
     data = data or {}
+    if data.view == "rough_market" then
+        App.Goto("public_auction", {}, true)
+        return
+    end
     Economy.EnsureDaily()
     Gfx.Set3DActive(false)
     Gfx.SetBgColor(0.022, 0.020, 0.018)
-    local certPage = 1
-    if data.pieceId then
+    local initView = (data.view and VALID_VIEWS[data.view]) and data.view or "hub"
+    local initPage, initSel = 1, 1
+    if initView == "cert_agency" and data.pieceId then
         for idx, p in ipairs(certList()) do
             if p.id == data.pieceId then
-                certPage = ceil(idx / 4)
+                initPage = ceil(idx / 6)
+                initSel = idx
                 break
             end
         end
     end
-    local initView = (data.view and VALID_VIEWS[data.view]) and data.view or "hub"
     S = {
         view = initView,
         meleeTab = data.meleeTab or "melee",
-        beadPage = 1,
-        certPage = certPage,
+        shopPage = initPage,
+        shopSelIdx = initSel,
+        shopItems = {},
+        shopSlots = {},
         pulseT = 0,
         hotspots = {},
         lastPlaques = {},
@@ -1460,8 +1463,25 @@ function M._GetQa()
         goBack = goBack,
         topbar = topbar,
         backHubInnerBtn = backHubInnerBtn,
-        meleeRows = meleeRows,
+        shopAct1Btn = shopAct1Btn,
+        shopAct2Btn = shopAct2Btn,
+        shopPrevBtn = shopPrevBtn,
+        shopNextBtn = shopNextBtn,
+        meleeTabMeleeBtn = meleeTabMeleeBtn,
+        meleeTabAccBtn = meleeTabAccBtn,
         meleeTabBeadBtn = meleeTabBeadBtn,
+        shopItemCount = function() return (S and S.shopItems) and #S.shopItems or 0 end,
+        shopSelectIdx = function(i)
+            if not S then return false end
+            local items = S.shopItems or {}
+            if i >= 1 and i <= #items then
+                S.shopSelIdx = i
+                S.shopPage = floor((i - 1) / 6) + 1
+                refreshAll()
+                return true
+            end
+            return false
+        end,
         Economy = Economy,
     }
 end

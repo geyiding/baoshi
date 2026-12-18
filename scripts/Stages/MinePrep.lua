@@ -250,11 +250,11 @@ local function refreshPermitModal()
         permitBuyBtn:SetActive(true, "gold", false)
         permitBuyBtn:SetDisabled(false)
     elseif not canAfford then
-        permitBuyBtn:SetText("金币不足")
+        permitBuyBtn:SetText("资金不足")
         permitBuyBtn:SetActive(false, "ink", true)
         permitBuyBtn:SetDisabled(true)
     else
-        permitBuyBtn:SetText(string.format("办单次证（%s金）", Kit.FmtMoney(fee)))
+        permitBuyBtn:SetText(string.format("办单次证（%s元）", Kit.FmtMoney(fee)))
         permitBuyBtn:SetActive(true, "gold", false)
         permitBuyBtn:SetDisabled(false)
     end
@@ -298,14 +298,14 @@ local function confirmPermitAction()
     local avail = (st and tonumber(st.money) or 0)
     if not isRescue and avail < fee then
         Audio.Play("tink", 0.6)
-        Kit.ShowToast("金币不足", true)
+        Kit.ShowToast("资金不足", true)
         return false
     end
 
     if not isRescue and fee > 0 then
         local ok = Economy.SpendMoney(fee, "办理深渊矿洞单次开采证")
         if not ok then
-            Kit.ShowToast("金币不足", true)
+            Kit.ShowToast("资金不足", true)
             return false
         end
     end
@@ -559,7 +559,7 @@ function M.Build()
             local feeNow, isRescueNow = MineData.PermitFee(st, S.totalDepthM or 0)
             local tipTxt = permit
                 and "已持本次开采证 · 进矿即核销"
-                or (isRescueNow and "深渊矿洞单次证 · 可免费领学徒证" or string.format("深渊矿洞单次证（%s金）", Kit.FmtMoney(feeNow)))
+                or (isRescueNow and "深渊矿洞单次证 · 可免费领学徒证" or string.format("深渊矿洞单次证（%s元）", Kit.FmtMoney(feeNow)))
             local tipCol = permit and C.jade or C.gold
             Draw.TextFit(vg, w * 0.5, ly.startY - 13, tipTxt, w - 36, 11, tipCol, "c", "m", "serif", "normal")
         end,
@@ -638,7 +638,7 @@ function M.Build()
 
             Draw.NineSlice(vg, "Textures/UI/panel_jade_modal.png", ly.mx, ly.my, ly.mw, ly.mh, MODAL_SLICE, 1.0)
             Draw.TextFit(vg, ly.mx + 18, ly.my + ly.hdrH * 0.5, held and "开采证已备" or "单次开采证", 160, 17.5, C.gold, "l", "m", "serif", "bold", 0.8)
-            Draw.TextFit(vg, ly.mx + ly.mw - 18, ly.my + ly.hdrH * 0.5, string.format("余 %s金", Kit.FmtMoney(st and st.money or 0)), 140, 12, C.paper2, "r", "m", "sans", "normal")
+            Draw.TextFit(vg, ly.mx + ly.mw - 18, ly.my + ly.hdrH * 0.5, string.format("余 %s元", Kit.FmtMoney(st and st.money or 0)), 140, 12, C.paper2, "r", "m", "sans", "normal")
 
             -- 单一单次开采证卡片（清爽精简版）
             local cy = ly.my + ly.hdrH + 4
@@ -652,7 +652,7 @@ function M.Build()
             local midW = ly.rowW - 64 - 94
             Draw.TextFit(vg, mx0, cy + ly.cardH * 0.34, "深渊矿洞 · 单次开采证", midW, 13.5, C.gold, "l", "m", "serif", "bold")
             Draw.TextFit(vg, mx0, cy + ly.cardH * 0.68, string.format("已掘 %.1f米 · 进矿即核销", curM), midW, 11, C.paper2, "l", "m", "sans", "normal")
-            local priceTxt = held and "本次已持" or (isRescue and "免费学徒" or (Kit.FmtMoney(fee) .. "金"))
+            local priceTxt = held and "本次已持" or (isRescue and "免费学徒" or (Kit.FmtMoney(fee) .. "元"))
             local pCol = held and C.jade or (((st and tonumber(st.money) or 0) >= fee or isRescue) and C.gold or C.danger)
             Draw.TextFit(vg, ly.rowX + ly.rowW - 12, cy + ly.cardH * 0.36, priceTxt, 76, 12.5, pCol, "r", "m", "sans", "bold")
             Draw.TextFit(vg, ly.rowX + ly.rowW - 12, cy + ly.cardH * 0.70, held and "待入矿" or "单次有效", 76, 10, held and C.jade or C.text3, "r", "m", "serif", "normal")

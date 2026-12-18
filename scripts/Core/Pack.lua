@@ -46,19 +46,82 @@ function M.CornerNotch(ex, ey)
     return t * t * (3.0 - 2.0 * t) * 0.68
 end
 
-local MATRIX_LABEL = {
-    geode = "晶洞围岩料",
-    pegmatite = "伟晶岩毛料",
-    schist = "片岩矿脉料",
-    marble = "灰岩包壳料",
-    serpentine = "蛇纹岩毛料",
-    kimberlite = "深岩角砾料",
+local MATRIX_SHORT = {
+    geode = "彩宝·晶洞料",
+    pegmatite = "彩宝·伟晶料",
+    schist = "彩宝·片岩料",
+    marble = "彩宝·灰岩料",
+    serpentine = "彩宝·蛇纹料",
+    kimberlite = "彩宝·角砾料",
+}
+
+local MATRIX_SUSPECT = {
+    geode = "疑似紫水晶/黑欧泊",
+    pegmatite = "疑似海蓝宝/托帕/碧玺",
+    schist = "疑似祖母绿/坦桑/石榴",
+    marble = "疑似红蓝宝/尖晶/帕帕",
+    serpentine = "疑似翠榴石 · 高火彩",
+    kimberlite = "疑似钻石 · 角砾母岩",
+}
+
+local MATRIX_GLOW = {
+    geode = { 0.62, 0.42, 0.78 },
+    pegmatite = { 0.56, 0.78, 0.88 },
+    schist = { 0.28, 0.66, 0.44 },
+    marble = { 0.82, 0.34, 0.48 },
+    serpentine = { 0.36, 0.72, 0.28 },
+    kimberlite = { 0.82, 0.88, 0.96 },
+}
+
+M.CATEGORY_COLOR = {
+    jade = { 64, 198, 134, 240 },
+    gem = { 196, 118, 224, 240 },
+    crystal = { 116, 212, 244, 240 },
+    ore = { 236, 194, 88, 240 },
+    curio = { 255, 216, 112, 240 },
 }
 
 local SANDY_RINDS = { huangsha = true, baiyan = true, sajin = true, baishipi = true }
 local RUSSET_RINDS = { hongpi = true, zaohong = true, qiulipi = true }
+local YELLOW_WIN_RINDS = { huangsha = true, hongpi = true, zaohong = true, qiulipi = true, sajin = true, baishipi = true }
 
 local DEPTH_ORIG = { [1] = "浅层砂岩", [2] = "中层石英脉", [3] = "深层玄岩脉" }
+
+function M.CategoryOf(r)
+    if not r then return "gem" end
+    if r.kind == "curio" then return "curio" end
+    if r.kind == "ore" then return "ore" end
+    if r.kind == "jade" then return "jade" end
+    if r.preStripped then return "crystal" end
+    return "gem"
+end
+
+function M.RoughGlowRgb(r)
+    if not r then return nil end
+    local cat = M.CategoryOf(r)
+    if cat == "crystal" then
+        local sp = Species.SPECIES[r.species]
+        return (sp and sp.tint) or { 0.78, 0.86, 0.96 }
+    elseif cat == "gem" then
+        if r.appraised then
+            local sp = Species.SPECIES[r.species]
+            if sp and sp.tint then return sp.tint end
+        end
+        return MATRIX_GLOW[r.matrix] or { 0.72, 0.78, 0.88 }
+    elseif cat == "jade" then
+        local hasWin = (r.form == "window" or r.form == "bright" or (type(r.preWindows) == "table" and #r.preWindows > 0))
+        if r.appraised or hasWin then
+            local hDef = JadeData.HUES and JadeData.HUES[r.hue or "green"]
+            return (hDef and hDef.col) or { 0.18, 0.68, 0.42 }
+        end
+        return nil
+    elseif cat == "ore" then
+        return (r.oreType == "silver") and { 0.78, 0.84, 0.92 } or { 0.94, 0.76, 0.28 }
+    elseif cat == "curio" then
+        return { 0.96, 0.82, 0.38 }
+    end
+    return nil
+end
 
 local function shortOrigin(r)
     local o = r and r.originName
@@ -77,37 +140,51 @@ end
 
 function M.DisplayLabel(r)
     if not r then return "原石毛料" end
-    if r.kind == "curio" then
+    local cat = M.CategoryOf(r)
+    if cat == "curio" then
         return r.name or "天然奇物"
     end
-    if r.kind == "ore" then
+    if cat == "ore" then
         return (r.oreType == "silver") and "原生银矿" or "原生金矿"
     end
-    if r.kind == "jade" then
-        local rind = JadeData.RINDS[r.rind] or JadeData.RINDS.huangsha
-        local base = rind.name .. "原石"
-        local o = shortOrigin(r)
-        return o ~= "" and (o .. "·" .. base) or base
+    if cat == "crystal" then
+        local sp = Species.SPECIES[r.species or "ruby"]
+        return ((sp and sp.name) or "宝石") .. "原晶"
     end
-    local base = MATRIX_LABEL[r.matrix] or "围岩毛料"
-    local o = shortOrigin(r)
-    return o ~= "" and (o .. "·" .. base) or base
+    if cat == "jade" then
+        local stDef = JadeData.STONES and JadeData.STONES[r.stone or "jade"]
+        local prefix = (stDef and stDef.prefix) or "翡翠"
+        local rind = JadeData.RINDS[r.rind] or JadeData.RINDS.huangsha
+        local hasWin = (r.form == "window" or r.form == "bright" or (type(r.preWindows) == "table" and #r.preWindows > 0))
+        return prefix .. "·" .. rind.name .. (hasWin and "(窗)" or "")
+    end
+    return MATRIX_SHORT[r.matrix] or "彩宝·围岩料"
 end
 
 function M.ClueLine(r)
     if not r then return "" end
-    M.InitRoughShape(r)
-    if r.kind == "curio" then
+    local cat = M.CategoryOf(r)
+    if cat == "curio" then
         return (r.effectShort and r.effectShort ~= "") and r.effectShort or "镇店天然奇物"
     end
-    if r.kind == "ore" then
-        return (r.clue or "成色难辨") .. " · 纯度未知"
+    if cat == "crystal" then
+        return string.format("已剥原晶 · %.2fct可直切", tonumber(r.roughCt) or 0)
     end
-    if r.kind == "jade" then
+    if r.appraised then
+        local ok, rt = pcall(require, "Core/RoughTrade")
+        if ok and rt and rt.ShortClue then
+            return rt.ShortClue(r)
+        end
+    end
+    if cat == "ore" then
+        return string.format("%s · 可火炼或直售", M.FormatWeight(M.OreWeightG(r)))
+    end
+    if cat == "jade" then
+        local o = shortOrigin(r)
         local feat = r.songhua and "带色花" or (r.mang and "见皮脉" or "皮壳紧实")
-        return feat .. " · 未解皮壳"
+        return (o ~= "" and (o .. " · ") or "") .. feat
     end
-    return (r.clue and r.clue ~= "") and r.clue or "围岩包裹原晶"
+    return MATRIX_SUSPECT[r.matrix] or "围岩包壳 · 疑似彩宝"
 end
 
 local function pickSprite(r)
@@ -117,6 +194,42 @@ local function pickSprite(r)
     end
     if r.kind == "ore" then
         return (r.oreType == "silver") and "Textures/Metal/ore_silver.png" or "Textures/Metal/ore_gold.png"
+    end
+    if r.kind == "jade" then
+        local hasWin = (r.form == "window" or r.form == "bright" or (type(r.preWindows) == "table" and #r.preWindows > 0))
+        if hasWin then
+            if YELLOW_WIN_RINDS[r.rind] or r.stone == "tianhuang" then
+                return "Textures/Rough/stall_win_yellow.png"
+            end
+            return "Textures/Rough/stall_win_pale.png"
+        end
+        if r.stone == "tianhuang" then
+            return "Textures/Rough/tianhuang_2x2.png"
+        elseif r.stone == "jixue" then
+            return "Textures/Rough/jixue_2x3.png"
+        elseif r.stone == "hetian" then
+            return "Textures/Rough/hetian_l3.png"
+        elseif r.stone == "nanhong" or RUSSET_RINDS[r.rind] then
+            return "Textures/Rough/stall_raw_russet.png"
+        elseif r.rind == "wusha" or r.rind == "heipiqiao" or r.rind == "wuyapi" then
+            return "Textures/Rough/stall_raw_black.png"
+        end
+        return "Textures/Rough/jade_2x2.png"
+    end
+    -- 彩宝毛料按地质围岩母岩区分
+    local mx = r.matrix
+    if mx == "geode" then
+        return "Textures/Rough/geode_1x1.png"
+    elseif mx == "pegmatite" then
+        return "Textures/Rough/prism_1x2.png"
+    elseif mx == "schist" then
+        return "Textures/Rough/vein_1x3.png"
+    elseif mx == "marble" then
+        return "Textures/Rough/stall_gem_matrix.png"
+    elseif mx == "serpentine" then
+        return "Textures/Rough/lshape_l3.png"
+    elseif mx == "kimberlite" then
+        return "Textures/Rough/boulder_2x2.png"
     end
     local shape = r.shapeId or "s2x2"
     if shape == "s1x1" then
@@ -128,16 +241,7 @@ local function pickSprite(r)
     elseif shape == "s2x3" then
         return "Textures/Rough/jixue_2x3.png"
     elseif shape == "sL3" then
-        if SANDY_RINDS[r.rind] or RUSSET_RINDS[r.rind] then
-            return "Textures/Rough/hetian_l3.png"
-        end
         return "Textures/Rough/lshape_l3.png"
-    end
-    -- s2x2 按外皮风化色调区分（均未解皮壳）
-    if SANDY_RINDS[r.rind] then
-        return "Textures/Rough/jade_2x2.png"
-    elseif RUSSET_RINDS[r.rind] then
-        return "Textures/Rough/tianhuang_2x2.png"
     end
     return "Textures/Rough/boulder_2x2.png"
 end
@@ -191,16 +295,13 @@ function M.CellCount(shapeId)
     return #def.cells
 end
 
-function M.InitRoughShape(r)
+function M.EnsureShape(r)
     if not r then return r end
     if r.kind == "curio" then
         r.shapeId = "s1x1"
         r.rot = 0
         r.sprite = pickSprite(r)
         r.label = M.DisplayLabel(r)
-        if not r.clue or r.clue == "" then
-            r.clue = (r.effectShort and r.effectShort ~= "") and r.effectShort or "镇店天然奇物"
-        end
         return r
     end
     if r.kind == "ore" then
@@ -214,9 +315,6 @@ function M.InitRoughShape(r)
         r.rot = 0
         r.sprite = pickSprite(r)
         r.label = M.DisplayLabel(r)
-        if not r.clue or r.clue == "" then
-            r.clue = "成色难辨"
-        end
         return r
     end
     if not r.shapeId or not M.SHAPES[r.shapeId] then
@@ -241,19 +339,13 @@ function M.InitRoughShape(r)
     r.rot = 0
     r.sprite = pickSprite(r)
     r.label = M.DisplayLabel(r)
+    return r
+end
 
-    if not r.clue then
-        if r.kind == "jade" then
-            local rind = (JadeData.RINDS[r.rind] or JadeData.RINDS.huangsha).name
-            local feat = r.songhua and "带色花" or (r.mang and "见皮脉" or "皮壳紧实")
-            r.clue = rind .. " · " .. feat
-        else
-            local sp = Species.SPECIES[r.species]
-            local mx = (Rough.RIND[r.matrix] and "围岩") or "矿脉"
-            r.clue = (sp and sp.note and "含晶光 · 围岩包壳") or (mx .. "包裹原晶")
-        end
-    end
-
+function M.InitRoughShape(r)
+    if not r then return r end
+    M.EnsureShape(r)
+    r.clue = M.ClueLine(r)
     return r
 end
 

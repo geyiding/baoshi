@@ -28,7 +28,7 @@ M.RANKS = {
 }
 
 -- ---------------------------------------------------------------------------
--- S3 · 统一金币与声望收支入口（防负、记 50 条流水、支持馆藏声誉等监听）
+-- S3 · 统一资金与声望收支入口（防负、记 50 条流水、支持馆藏声誉等监听）
 -- ---------------------------------------------------------------------------
 ---@type fun(delta:number, total:number, reason:string)|nil
 M.onFameChanged = nil
@@ -49,7 +49,7 @@ function M.SpendMoney(n, reason)
     local cost = max(0, floor(tonumber(n) or 0))
     local prev = floor(Store.state.money or 0)
     if prev < cost then
-        return false, "金币不足"
+        return false, "资金不足"
     end
     local cur = prev - cost
     Store.state.money = cur
@@ -403,7 +403,7 @@ function M.GetCodexEntries(cat)
 end
 
 -- ---------------------------------------------------------------------------
--- 每日原石摊（3 块毛料 + 破产救济 0 金学徒试手料）
+-- 每日原石摊（3 块毛料 + 破产救济 0 元学徒试手料）
 -- ---------------------------------------------------------------------------
 function M.GenerateDailyMarket(day)
     day = day or Store.state.day or 1
@@ -2195,7 +2195,7 @@ function M.AuctionBidAction(sess, action)
     local mult = (action == "raise") and 2 or 1
     local want = sess.currentBid + step * mult
     if (Store.state.money or 0) < want then
-        return false, string.format("金币不足（需 %s 金）", Config.FmtMoney(want))
+        return false, string.format("资金不足（需 %s 元）", Config.FmtMoney(want))
     end
 
     sess.currentBid = want
@@ -2277,7 +2277,7 @@ function M.UnlockDistrict(districtId)
     end
     local cost = M.DistrictUnlockPrice(districtId)
     if (Store.state.money or 0) < cost then
-        return false, string.format("金币不足（需 %s 金）", Config.FmtMoney(cost))
+        return false, string.format("资金不足（需 %s 元）", Config.FmtMoney(cost))
     end
     M.SpendMoney(cost, "解锁矿区：" .. d.name)
     Store.state.unlockedDistricts[districtId] = true
@@ -2295,7 +2295,7 @@ function M.LeaseDistrict(districtId)
     end
     local cost = d.leaseCost or 12000
     if (Store.state.money or 0) < cost then
-        return false, string.format("金币不足（需 %s 金）", Config.FmtMoney(cost))
+        return false, string.format("资金不足（需 %s 元）", Config.FmtMoney(cost))
     end
     M.SpendMoney(cost, "承包矿区：" .. d.name)
     Store.state.concessions = Store.state.concessions or {}
@@ -2733,7 +2733,7 @@ function M.BuyFromSeller(sellerId, customPrice)
     if not s or s.state ~= "active" or not s.piece then return false, "卖货客已离开" end
     local price = floor(customPrice or s.ask or 0)
     if not M.SpendMoney(price, "前厅收货：" .. (s.piece.name or "")) then
-        return false, string.format("现金不足 %s 金", Config.FmtMoney(price))
+        return false, string.format("现金不足 %s 元", Config.FmtMoney(price))
     end
     local p = s.piece
     p.bought = { from = "卖货客·" .. (s.client or ""), price = price, day = Store.state.day or 1 }
@@ -2809,7 +2809,7 @@ function M.BuyLabTool(toolKey)
         return true, "已配备"
     end
     if not M.SpendMoney(cfg.price, "购置鉴宝仪器：" .. cfg.name) then
-        return false, string.format("%s需 %s 金", cfg.name, Config.FmtMoney(cfg.price))
+        return false, string.format("%s需 %s 元", cfg.name, Config.FmtMoney(cfg.price))
     end
     Store.state.lab.tools[toolKey] = 1
     Store.MarkDirty()
@@ -2839,7 +2839,7 @@ function M.IssueCertificate(piece, tier)
     end
     local fee = CertData.Fee(piece, req)
     if not M.SpendMoney(fee, "鉴证出证：" .. (piece.name or "")) then
-        return false, string.format("出证费需 %s 金", Config.FmtMoney(fee))
+        return false, string.format("出证费需 %s 元", Config.FmtMoney(fee))
     end
     if type(piece.treat) == "table" then
         piece.treat.found = piece.treat.found or {}
@@ -2890,7 +2890,7 @@ function M.SendToLab(piece, isOwned)
     end
     local fee = M.LabSendFee(piece)
     if not M.SpendMoney(fee, "权威检测站送检") then
-        return false, string.format("送检费需 %s 金", Config.FmtMoney(fee))
+        return false, string.format("送检费需 %s 元", Config.FmtMoney(fee))
     end
     lab.sentToday = (lab.sentToday or 0) + 1
     if type(piece.treat) == "table" then

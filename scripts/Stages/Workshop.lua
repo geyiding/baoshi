@@ -4,6 +4,7 @@ local Theme = require("Gui/Theme")
 local Draw = require("Gui/Draw")
 local Kit = require("Gui/Kit")
 local Store = require("Core/Store")
+local VaultCatalog = require("Core/VaultCatalog")
 local Config = require("Config")
 local Economy = require("Core/Economy")
 local JadeData = require("Data/JadeData")
@@ -29,17 +30,34 @@ local CUT_MASTERY_LIST = {
     { id = "emerald", label = "祖母" },
 }
 
+local UPGRADE_ICONS = {
+    headlamp = "Textures/Mine/gear_headlamp.png",
+    faceting = "Textures/UI/polisher_wheel.png",
+    warehouse = "Textures/Rough/boulder_2x2.png",
+    backpack = "Textures/Mine/gear_backpack.png",
+    stripping = "Textures/UI/carver_rough.png",
+    setting = "Textures/Metal/forge_crucible.png",
+    cabinet = "Textures/Cabinet/jade_bangle.png",
+    license = "Textures/Mine/gear_license.png",
+}
+local CUT_ICONS = {
+    round = "Textures/Cabinet/cut_round.png",
+    princess = "Textures/Cabinet/cut_princess.png",
+    oval = "Textures/Cabinet/cut_oval.png",
+    emerald = "Textures/Cabinet/cut_emerald.png",
+}
+local CUT_LABEL_BY_ID = { round = "圆形", princess = "公主", oval = "椭圆", emerald = "祖母" }
+
 ---@type table|nil
 local S = nil
 ---@type table|nil
 local page, upgradeMask, openBtn, craftBtn, craftDot, vaultBtn
-local masteryChips = {}
-local upgCards = {}
-local upgPageLbl, upgPrevBtn, upgNextBtn
+local masteryBtns = {}
+local upgPageLbl, upgPrevBtn, upgNextBtn, upgTitleLbl, upgSubLbl, upgBuyBtn
 
 local function refreshOpenBtn()
     local n = #(Store.state.warehouse or {})
-    local vn = Store.VaultCount()
+    local vn = VaultCatalog.TotalCount()
     if openBtn then
         openBtn:SetText(n > 0 and string.format("下料%d", n) or "下料")
     end
@@ -52,46 +70,57 @@ local function refreshOpenBtn()
     end
 end
 
+local function refreshMasteryBar()
+    local fc = S and S.upgFocusCut or nil
+    for i, cm in ipairs(CUT_MASTERY_LIST) do
+        local b = masteryBtns[i]
+        if b then
+            b:SetActive(fc == cm.id, "gold", false)
+        end
+    end
+end
+
+local function refreshUpgradeDock()
+    if not S then return end
+    refreshMasteryBar()
+    if S.upgFocusCut then
+        local info = Config.CutMasteryInfo(Store.state, S.upgFocusCut)
+        local lbl = CUT_LABEL_BY_ID[S.upgFocusCut] or "切工"
+        upgTitleLbl:SetText(string.format("%s切工 · Lv.%d", lbl, info.masteryLv or 0))
+        upgSubLbl:SetText(string.format("切石%d次 · 风险%s · 甜区%.0f%%", info.xp or 0, info.riskText or "稳妥", (info.sweetScale or 1) * 100))
+        upgBuyBtn:SetVisible(false)
+        return
+    end
+    upgBuyBtn:SetVisible(true)
+    local key = UPGRADE_ORDER[S.upgSelIdx or 1] or UPGRADE_ORDER[1]
+    local u = Config.UPGRADES[key]
+    if not u then return end
+    local lv = floor(Config.UpgradeLevel(Store.state, key))
+    upgTitleLbl:SetText(string.format("%s · Lv.%d/%d", u.name, lv, u.max))
+    local nextLv = min(u.max, lv + 1)
+    local eff = u.descs[nextLv] or "已满级"
+    upgSubLbl:SetText(lv >= u.max and ("满级：" .. (u.descs[u.max] or "")) or eff)
+    if lv >= u.max then
+        upgBuyBtn:SetText("已满级")
+        upgBuyBtn:SetDisabled(true)
+    else
+        local cost = u.costs[lv + 1] or 0
+        upgBuyBtn:SetText(Kit.FmtMoney(cost, "元"))
+        upgBuyBtn:SetDisabled((Store.state.money or 0) < cost)
+    end
+end
+
 local function refreshUpgradeModal()
     if not S then return end
-    for i, cm in ipairs(CUT_MASTERY_LIST) do
-        local info = Config.CutMasteryInfo(Store.state, cm.id)
-        local lbl = masteryChips[i]
-        if lbl then
-            lbl:SetText(string.format("%s Lv.%d", cm.label, info.masteryLv or 0))
-        end
-    end
-
-    local totalPages = ceil(#UPGRADE_ORDER / 3)
+    local totalPages = ceil(#UPGRADE_ORDER / 6)
     S.upgPage = max(1, min(totalPages, S.upgPage or 1))
-    local startIdx = (S.upgPage - 1) * 3
-    for slot = 1, 3 do
-        local key = UPGRADE_ORDER[startIdx + slot]
-        local card = upgCards[slot]
-        if card and key then
-            local u = Config.UPGRADES[key]
-            local lv = floor(Config.UpgradeLevel(Store.state, key))
-            card.title:SetText(string.format("%s Lv.%d/%d", u.name, lv, u.max))
-            local nextLv = min(u.max, lv + 1)
-            local eff = u.descs[nextLv] or "已满级"
-            card.sub:SetText(lv >= u.max and ("满级：" .. (u.descs[u.max] or "")) or eff)
-            if lv >= u.max then
-                card.btn:SetText("已满级")
-                card.btn:SetDisabled(true)
-            else
-                local cost = u.costs[lv + 1] or 0
-                card.btn:SetText(Kit.FmtMoney(cost, "金"))
-                card.btn:SetDisabled((Store.state.money or 0) < cost)
-            end
-            card.key = key
-            card.root:SetVisible(true)
-        elseif card then
-            card.root:SetVisible(false)
-        end
-    end
-    upgPageLbl:SetText(string.format("%d / %d 页", S.upgPage, totalPages))
+    local minIdx = (S.upgPage - 1) * 6 + 1
+    local maxIdx = min(#UPGRADE_ORDER, S.upgPage * 6)
+    S.upgSelIdx = max(minIdx, min(maxIdx, S.upgSelIdx or minIdx))
+    upgPageLbl:SetText(string.format("%d / %d", S.upgPage, totalPages))
     upgPrevBtn:SetDisabled(S.upgPage <= 1)
     upgNextBtn:SetDisabled(S.upgPage >= totalPages)
+    refreshUpgradeDock()
 end
 
 local function openWarehouseBench()
@@ -146,7 +175,7 @@ local function openSemiWarehouse()
         local sName = JadeData.StoneName(sl.rough.stone)
         local zw = JadeData.ZhongWord(sl.rough.zhong or 0.6, sl.rough.stone)
         local subStr = (#fitNames > 0)
-            and string.format("可做:%s · 估%s金", table.concat(fitNames, "/"), Kit.FmtMoney(sl.bestVal or 0))
+            and string.format("可做:%s · 估%s元", table.concat(fitNames, "/"), Kit.FmtMoney(sl.bestVal or 0))
             or "料薄/跨裂 · 点击回收"
         items[#items + 1] = {
             key = sl.id,
@@ -270,8 +299,8 @@ function M.Build()
         fontSize = 12,
         paddingHorizontal = 2,
         onClick = function()
-            local hasCraft = Store.VaultCount("craftable") > 0
-            App.Goto("cabinet", { tab = 2, filter = hasCraft and "craftable" or "all", fromWorkshop = true })
+            local hasCraft = (#(Store.state.jadeSlabs or {}) > 0) or (#(Store.state.looseGems or {}) > 0) or (Store.VaultCount("craftable") > 0)
+            App.Goto("cabinet", { tab = 2, vaultCat = hasCraft and "semi" or "pieces", fromWorkshop = true })
         end,
     }
     local mineBtn = Kit.Btn {
@@ -285,82 +314,207 @@ function M.Build()
         onClick = function() App.Goto("mine_prep", { returnStage = "workshop" }) end,
     }
 
-    -- 匠艺研习弹窗（切工熟练度 + 8 项工坊器具升级，3 项/页）
-    masteryChips = {}
+    -- 匠艺研习弹窗（单排4类切工页签 + 3×2 纯图方格工坊升级 + 底部详情坞）
+    masteryBtns = {}
     local chipNodes = {}
-    for i = 1, 4 do
-        local lbl = UI.Label { text = "圆形 Lv.0", fontSize = 11.5, fontColor = C.gold, whiteSpace = "nowrap" }
-        masteryChips[i] = lbl
-        chipNodes[i] = Kit.SkinPanel {
-            skin = "card",
-            width = "48%", height = 28,
-            justifyContent = "center", alignItems = "center",
-            children = { lbl },
-        }
-    end
-
-    upgCards = {}
-    local upgRows = {}
-    for slot = 1, 3 do
-        local t = UI.Label { text = "工坊", fontSize = 14, fontFamily = "serif", fontWeight = "bold", fontColor = C.paper }
-        local sub = UI.Label { text = "效果", fontSize = 11.5, fontColor = C.text2 }
-        local card = { key = "" }
+    for i, cm in ipairs(CUT_MASTERY_LIST) do
         local b = Kit.Btn {
-            text = "升级",
-            variant = "gold",
-            height = 38,
-            minWidth = 84,
-            fontSize = 12,
+            text = cm.label,
+            variant = "secondary",
+            flexGrow = 1,
+            flexBasis = 0,
+            height = 30,
+            fontSize = 11.5,
+            paddingHorizontal = 2,
             onClick = function()
-                local ok, msg = Economy.BuyUpgrade(card.key)
-                if ok then
-                    Audio.Play("coin")
-                    Kit.RefreshChrome()
-                    refreshUpgradeModal()
-                    Kit.ShowToast(msg)
-                else
-                    Kit.ShowToast(msg or "无法升级", true)
-                end
+                if not S then return end
+                S.upgFocusCut = cm.id
+                Audio.Play("click", 0.55)
+                refreshUpgradeDock()
             end,
         }
-        card.title, card.sub, card.btn = t, sub, b
-        card.root = Kit.SkinPanel {
-            skin = "card",
-            width = "100%", height = 68, padding = 10,
-            justifyContent = "center",
-            children = {
-                UI.Panel {
-                    width = "100%", flexDirection = "row", justifyContent = "space-between", alignItems = "center", gap = 8,
-                    children = {
-                        UI.Panel { flexGrow = 1, flexShrink = 1, gap = 2, children = { t, sub } },
-                        b,
-                    },
-                },
-            },
-        }
-        upgCards[slot] = card
-        upgRows[slot] = card.root
+        masteryBtns[i] = b
+        chipNodes[i] = b
     end
-    upgPageLbl = UI.Label { text = "1 / 3 页", fontSize = 12, fontColor = C.text2 }
-    upgPrevBtn = Kit.Btn { text = "上页", variant = "secondary", width = 76, height = 36, fontSize = 12, onClick = function() if S then S.upgPage = max(1, S.upgPage - 1); refreshUpgradeModal() end end }
-    upgNextBtn = Kit.Btn { text = "下页", variant = "secondary", width = 76, height = 36, fontSize = 12, onClick = function() if S then S.upgPage = S.upgPage + 1; refreshUpgradeModal() end end }
+
+    local upgTap = nil
+    local upgGridCanvas = Kit.Canvas {
+        position = "relative",
+        width = "100%",
+        height = 176,
+        onDraw = function(vg, _, _, cw, ch)
+            if not S then return end
+            local cs = min(floor((cw - 8) / 3), floor((ch - 4) / 2))
+            cs = max(64, min(88, cs))
+            local gw, gh = cs * 3, cs * 2
+            local x0 = floor((cw - gw) * 0.5)
+            local y0 = floor((ch - gh) * 0.5)
+
+            nvgBeginPath(vg)
+            nvgRect(vg, x0, y0, gw, gh)
+            nvgFillColor(vg, nvgRGBA(13, 19, 17, 238))
+            nvgFill(vg)
+
+            local startIdx = ((S.upgPage or 1) - 1) * 6
+            local slots = {}
+            for idx0 = 0, 5 do
+                local col = idx0 % 3
+                local row = floor(idx0 / 3)
+                local cx = x0 + col * cs
+                local cy = y0 + row * cs
+                local gIdx = startIdx + idx0 + 1
+                local key = UPGRADE_ORDER[gIdx]
+                local isSel = (key ~= nil and gIdx == (S.upgSelIdx or 1))
+                slots[idx0 + 1] = { x = cx, y = cy, w = cs, h = cs, idx = gIdx, key = key }
+                if key then
+                    local u = Config.UPGRADES[key]
+                    local lv = floor(Config.UpgradeLevel(Store.state, key))
+                    nvgBeginPath(vg)
+                    nvgRect(vg, cx, cy, cs, cs)
+                    nvgFillColor(vg, isSel and nvgRGBA(38, 46, 36, 236) or nvgRGBA(22, 32, 28, 224))
+                    nvgFill(vg)
+                    local iconPath = UPGRADE_ICONS[key] or "Textures/Mine/gear_pickaxe.png"
+                    Draw.ImageBox(vg, iconPath, cx + cs * 0.5, cy + cs * 0.5, cs * 0.72, cs * 0.72, 0, 1.0)
+                    local lvTxt = string.format("%d/%d", lv, u.max)
+                    local bw = floor(max(26, Draw.MeasureWidth(vg, lvTxt, 10, "sans", "normal") + 10))
+                    local bx = cx + cs - bw - 4
+                    local by = cy + 4
+                    local isMax = (lv >= u.max)
+                    Draw.RoundRect(vg, bx, by, bw, 16, 4, isMax and nvgRGBA(38, 122, 92, 230) or nvgRGBA(22, 28, 25, 220), nvgRGBA(206, 178, 122, 165), 0.9)
+                    Draw.Text(vg, bx + bw * 0.5, by + 8, lvTxt, 10, isMax and C.paper or C.gold, "c", "m", "sans", "normal")
+                end
+            end
+            S.upgSlots = slots
+
+            nvgBeginPath(vg)
+            nvgRect(vg, x0, y0, gw, gh)
+            nvgStrokeColor(vg, nvgRGBA(172, 146, 98, 200))
+            nvgStrokeWidth(vg, 1.2)
+            nvgStroke(vg)
+            for c = 1, 2 do
+                nvgBeginPath(vg)
+                nvgMoveTo(vg, x0 + c * cs, y0)
+                nvgLineTo(vg, x0 + c * cs, y0 + gh)
+                nvgStrokeColor(vg, nvgRGBA(168, 142, 96, 175))
+                nvgStrokeWidth(vg, 1.0)
+                nvgStroke(vg)
+            end
+            nvgBeginPath(vg)
+            nvgMoveTo(vg, x0, y0 + cs)
+            nvgLineTo(vg, x0 + gw, y0 + cs)
+            nvgStrokeColor(vg, nvgRGBA(168, 142, 96, 175))
+            nvgStrokeWidth(vg, 1.0)
+            nvgStroke(vg)
+
+            for _, sl in ipairs(slots) do
+                if not S.upgFocusCut and sl.key and sl.idx == (S.upgSelIdx or 1) then
+                    nvgBeginPath(vg)
+                    nvgRect(vg, sl.x + 1.5, sl.y + 1.5, sl.w - 3, sl.h - 3)
+                    nvgStrokeColor(vg, Theme.Nvg(C.gold, 246))
+                    nvgStrokeWidth(vg, 2.2)
+                    nvgStroke(vg)
+                    break
+                end
+            end
+        end,
+        onDown = function(x, y) upgTap = { x = x, y = y } end,
+        onUp = function(x, y)
+            local tp = upgTap
+            upgTap = nil
+            if not S or not tp or sqrt((x - tp.x) ^ 2 + (y - tp.y) ^ 2) > 16 then return end
+            for _, sl in ipairs(S.upgSlots or {}) do
+                if x >= sl.x and x <= sl.x + sl.w and y >= sl.y and y <= sl.y + sl.h then
+                    if sl.key then
+                        S.upgFocusCut = nil
+                        S.upgSelIdx = sl.idx
+                        Audio.Play("click", 0.55)
+                        refreshUpgradeDock()
+                    end
+                    return
+                end
+            end
+        end,
+    }
+
+    local upgPreviewCanvas = Kit.Canvas {
+        position = "relative",
+        width = 48,
+        height = 48,
+        flexShrink = 0,
+        pointerEvents = "none",
+        onDraw = function(vg, _, _, cw, ch)
+            if not S then return end
+            Draw.RoundRect(vg, 1, 1, cw - 2, ch - 2, 6, nvgRGBA(14, 20, 18, 224), nvgRGBA(172, 146, 98, 165), 1.0)
+            local icon
+            if S.upgFocusCut then
+                icon = CUT_ICONS[S.upgFocusCut] or "Textures/Cabinet/cut_round.png"
+            else
+                local key = UPGRADE_ORDER[S.upgSelIdx or 1] or UPGRADE_ORDER[1]
+                icon = UPGRADE_ICONS[key] or "Textures/Mine/gear_pickaxe.png"
+            end
+            Draw.ImageBox(vg, icon, cw * 0.5, ch * 0.5, 38, 38, 0, 1.0)
+        end,
+    }
+    upgTitleLbl = UI.Label { text = "工坊升级", width = "100%", height = 22, fontSize = 13.5, fontFamily = "serif", fontWeight = "normal", fontColor = C.paper, whiteSpace = "nowrap" }
+    upgSubLbl = UI.Label { text = "效果说明", width = "100%", height = 19, fontSize = 11, fontColor = C.text2, whiteSpace = "nowrap" }
+    upgBuyBtn = Kit.Btn {
+        text = "升级",
+        variant = "gold",
+        width = 76,
+        height = 36,
+        fontSize = 12,
+        paddingHorizontal = 4,
+        flexShrink = 0,
+        onClick = function()
+            if not S then return end
+            local key = UPGRADE_ORDER[S.upgSelIdx or 1] or UPGRADE_ORDER[1]
+            local ok, msg = Economy.BuyUpgrade(key)
+            if ok then
+                Audio.Play("coin")
+                Kit.RefreshChrome()
+                refreshUpgradeModal()
+                Kit.ShowToast(msg)
+            else
+                Kit.ShowToast(msg or "无法升级", true)
+            end
+        end,
+    }
+
+    upgPageLbl = UI.Label { text = "1 / 2", height = 19, fontSize = 11.5, fontColor = C.text2, whiteSpace = "nowrap" }
+    upgPrevBtn = Kit.Btn { text = "上页", variant = "secondary", width = 68, height = 28, fontSize = 11.5, onClick = function() if S then S.upgFocusCut = nil; S.upgPage = max(1, (S.upgPage or 1) - 1); refreshUpgradeModal() end end }
+    upgNextBtn = Kit.Btn { text = "下页", variant = "secondary", width = 68, height = 28, fontSize = 11.5, onClick = function() if S then S.upgFocusCut = nil; S.upgPage = (S.upgPage or 1) + 1; refreshUpgradeModal() end end }
 
     upgradeMask = UI.Panel {
         id = "workshopUpgradeMask",
         position = "absolute", left = 0, top = 0, width = "100%", height = "100%",
-        backgroundColor = { 0, 0, 0, 180 },
+        backgroundColor = { 8, 10, 9, 118 },
         justifyContent = "center", alignItems = "center",
         visible = false, zIndex = 60, pointerEvents = "auto",
         children = {
             Kit.SkinPanel {
                 skin = "modal",
-                width = "90%", maxWidth = 396, padding = 20, gap = 8,
+                width = "92%", maxWidth = 404, padding = 14, gap = 6,
                 children = {
-                    UI.Label { text = "匠艺研习", fontSize = 17, fontFamily = "serif", fontWeight = "bold", fontColor = C.gold, alignSelf = "center" },
-                    UI.Panel { width = "100%", flexDirection = "row", flexWrap = "wrap", gap = 6, justifyContent = "space-between", children = chipNodes },
-                    upgRows[1], upgRows[2], upgRows[3],
-                    UI.Panel { width = "100%", flexDirection = "row", justifyContent = "space-between", alignItems = "center", children = { upgPrevBtn, upgPageLbl, upgNextBtn } },
-                    Kit.Btn { text = "收起", variant = "secondary", width = "100%", onClick = function() upgradeMask:SetVisible(false) end },
+                    UI.Label { text = "匠艺研习", height = 24, fontSize = 16, fontFamily = "serif", fontWeight = "normal", fontColor = C.gold, alignSelf = "center", whiteSpace = "nowrap" },
+                    UI.Panel { width = "100%", height = 30, flexDirection = "row", gap = 5, children = chipNodes },
+                    upgGridCanvas,
+                    UI.Panel { width = "100%", height = 30, flexDirection = "row", justifyContent = "space-between", alignItems = "center", children = { upgPrevBtn, upgPageLbl, upgNextBtn } },
+                    Kit.SkinPanel {
+                        skin = "card", width = "100%", height = 64, padding = 8,
+                        flexDirection = "row", alignItems = "center", gap = 8,
+                        children = {
+                            upgPreviewCanvas,
+                            UI.Panel { flexGrow = 1, flexShrink = 1, gap = 2, children = { upgTitleLbl, upgSubLbl } },
+                            upgBuyBtn,
+                        },
+                    },
+                    UI.Panel {
+                        width = "100%",
+                        alignItems = "center",
+                        children = {
+                            Kit.Btn { text = "收起", variant = "secondary", width = 168, height = 38, fontSize = 12.5, onClick = function() upgradeMask:SetVisible(false) end },
+                        },
+                    },
                 },
             },
         },
@@ -483,14 +637,14 @@ end
 function M.Enter(data)
     data = data or {}
     if data.modal == "stall" then
-        App.Goto("market_hub", { view = "rough_market" }, true)
+        App.Goto("public_auction", {}, true)
         return
     end
     Store.DepositHaulToWarehouse()
     Economy.EnsureDaily()
     Gfx.Set3DActive(false)
     Gfx.SetBgColor(0.028, 0.020, 0.016)
-    S = { upgPage = 1, hotspots = {} }
+    S = { upgPage = 1, upgSelIdx = 1, upgSlots = {}, hotspots = {} }
     if upgradeMask then upgradeMask:SetVisible(false) end
     refreshOpenBtn()
     Kit.RefreshChrome()
@@ -525,6 +679,19 @@ function M._GetQa()
         refreshUpgradeModal = refreshUpgradeModal,
         upgPrevBtn = upgPrevBtn,
         upgNextBtn = upgNextBtn,
+        upgBuyBtn = upgBuyBtn,
+        masteryBtns = masteryBtns,
+        selectUpgrade = function(idx)
+            if not S then return false end
+            if idx >= 1 and idx <= #UPGRADE_ORDER then
+                S.upgFocusCut = nil
+                S.upgSelIdx = idx
+                S.upgPage = floor((idx - 1) / 6) + 1
+                refreshUpgradeModal()
+                return true
+            end
+            return false
+        end,
     }
 end
 

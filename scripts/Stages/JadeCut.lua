@@ -478,7 +478,7 @@ local function finishQuickSale(grossGold, soldVia)
     Audio.Play("coin")
     Audio.Play("stamp")
     Kit.RefreshChrome()
-    Kit.ShowToast(string.format("%s +%s金", isCo and "合股分红" or soldVia, Kit.FmtMoney(netGold)))
+    Kit.ShowToast(string.format("%s +%s元", isCo and "合股分红" or soldVia, Kit.FmtMoney(netGold)))
     App.Goto(returnDest(), {})
 end
 
@@ -887,9 +887,9 @@ local function performSawCutPlane(n, d, cutTag)
         if bestVal <= 0 then
             S.hintMain = "满裂切垮 · 可碎料回收"
         elseif shift and shift.label then
-            S.hintMain = string.format("%s·%s·最高%s金", verdict, shift.label, Kit.FmtMoney(bestVal))
+            S.hintMain = string.format("%s·%s·最高%s元", verdict, shift.label, Kit.FmtMoney(bestVal))
         else
-            S.hintMain = string.format("%s · 最高可取 %s 金", verdict, Kit.FmtMoney(bestVal))
+            S.hintMain = string.format("%s · 最高可取 %s 元", verdict, Kit.FmtMoney(bestVal))
         end
         if S.pub then
             local postOffer = PublicCut.OnSliced(S.pub, S.rough, bestVal, S.publicMode == true)
@@ -914,7 +914,7 @@ local function saveSlicedSlab(silent)
         if silent then return false, 0 end
         local buyout = S.buyoutCost or floor((S.bestVal or 1000) * 0.36)
         if not Economy.SpendMoney(buyout, "买断合股毛料") then
-            Kit.ShowToast(string.format("买断需 %s 金，金币不足", Kit.FmtMoney(buyout)), true)
+            Kit.ShowToast(string.format("买断需 %s 元，资金不足", Kit.FmtMoney(buyout)), true)
             return false, 0
         end
         S.rough.costPaid = (S.rough.costPaid or 0) + buyout
@@ -1313,7 +1313,7 @@ function M.Build()
             if S.rough.partner then
                 local buyout = S.buyoutCost or floor((S.bestVal or 1000) * 0.36)
                 if not Economy.SpendMoney(buyout, "买断合股毛料") then
-                    Kit.ShowToast(string.format("买断需 %s 金，金币不足", Kit.FmtMoney(buyout)), true)
+                    Kit.ShowToast(string.format("买断需 %s 元，资金不足", Kit.FmtMoney(buyout)), true)
                     return
                 end
                 S.rough.costPaid = (S.rough.costPaid or 0) + buyout
@@ -1412,7 +1412,7 @@ function M.Build()
                     local curBest = (S.activeHalf == "A") and (S.bestA or 0) or (S.bestB or 0)
                     subStr = string.format("%s本片估 %s · 另一片已存库", tagPre, Kit.FmtMoney(curBest, true))
                 elseif hasShift then
-                    subStr = string.format("%s%s→%s · 估%s金", tagPre, shift.surfWord or "", zw, Kit.FmtMoney(S.bestVal or 0))
+                    subStr = string.format("%s%s→%s · 估%s元", tagPre, shift.surfWord or "", zw, Kit.FmtMoney(S.bestVal or 0))
                 else
                     subStr = tagPre .. "最高可取 " .. Kit.FmtMoney(S.bestVal or 0, true)
                 end
@@ -1609,8 +1609,9 @@ function M.Build()
                                     local numStyle = useTint and "normal" or "poison"
                                     local numTint = useTint and { 255, 118, 108 } or nil
                                     local nw = NumberFont.Measure(numStyle, numStr, 26)
-                                    local jw = WordArt.Measure(vg, "jin", 24, 18)
-                                    local jGap = (jw > 0) and 2 or 0
+                                    local unitStr = "元"
+                                    local jw = Draw.MeasureWidth(vg, unitStr, 17, "serif", "bold")
+                                    local jGap = 2
                                     local botW = nw + jGap + jw
 
                                     nvgSave(vg)
@@ -1629,10 +1630,7 @@ function M.Build()
                                         Draw.Text(vg, 0, -13, pop.reason or "", 20, { 255, 124, 112, 255 }, "c", "m", "serif", "bold", 0, floor(255 * alpha))
                                     end
                                     NumberFont.Draw(vg, numStyle, numStr, -botW * 0.5, 20, 26, { align = "left", valign = "middle", alpha = alpha, tint = numTint })
-                                    if jw > 0 then
-                                        local jinTint = useTint and nvgRGBA(255, 126, 114, floor(255 * alpha)) or nil
-                                        WordArt.Draw(vg, "jin", -botW * 0.5 + nw + jGap + jw * 0.5, 20, 24, 18, alpha, jinTint)
-                                    end
+                                    Draw.Text(vg, -botW * 0.5 + nw + jGap + jw * 0.5, 20, "元", 17, nvgRGBA(255, 134, 120, floor(255 * alpha)), "c", "m", "serif", "bold")
                                     nvgRestore(vg)
                                 else
                                     local shake = (not isUp) and (sin(age * 40) * 2.2 * max(0, 1 - age * 4.0)) or 0
@@ -1648,10 +1646,10 @@ function M.Build()
                                     local numTint = useTint and { 255, 122, 112 } or nil
                                     local numH = isUp and 24 or 22
                                     local nw = NumberFont.Measure(numStyle, numStr, numH)
-                                    local jinH = isUp and 20 or 18
-                                    local jw = WordArt.Measure(vg, "jin", 24, jinH)
+                                    local jinH = isUp and 17 or 15
+                                    local jw = Draw.MeasureWidth(vg, "元", jinH, "serif", "bold")
                                     local gap = 5
-                                    local jGap = (jw > 0) and 1 or 0
+                                    local jGap = 2
                                     local totalW = aw + gap + nw + jGap + jw
 
                                     local sx = max(totalW * 0.5 + 14, min(w - totalW * 0.5 - 14, px)) + shake
@@ -1678,10 +1676,8 @@ function M.Build()
                                         Draw.Text(vg, leftX + aw * 0.5, 0, pop.reason or "", 14, C.paper, "c", "m", "serif", "bold", 0, floor(255 * alpha))
                                     end
                                     NumberFont.Draw(vg, numStyle, numStr, leftX + aw + gap, 0, numH, { align = "left", valign = "middle", alpha = alpha, tint = numTint })
-                                    if jw > 0 then
-                                        local jinTint = useTint and nvgRGBA(255, 130, 118, floor(255 * alpha)) or nil
-                                        WordArt.Draw(vg, "jin", leftX + aw + gap + nw + jGap + jw * 0.5, 0, 24, jinH, alpha, jinTint)
-                                    end
+                                    local uCol = isUp and nvgRGBA(136, 244, 178, floor(255 * alpha)) or nvgRGBA(255, 138, 124, floor(255 * alpha))
+                                    Draw.Text(vg, leftX + aw + gap + nw + jGap + jw * 0.5, 0, "元", jinH, uCol, "c", "m", "serif", "bold")
                                     nvgRestore(vg)
                                 end
                             end

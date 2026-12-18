@@ -798,7 +798,7 @@ function M.Build()
                         { ev.word, "俏色", qc },
                         { string.format("%d%%", floor(ev.green * 100 + 0.5)), "要绿处", C.gold },
                         { whiteW, "要白处", C.gold },
-                        { Kit.FmtMoney(S.estValue or 0, "金"), "估价", C.gold },
+                        { Kit.FmtMoney(S.estValue or 0, "元"), "估价", C.gold },
                     }
                     local colW = (w - 32) / 4
                     for i, item in ipairs(vals) do

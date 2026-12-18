@@ -678,7 +678,7 @@ local function triggerAction()
                 pickItems[#pickItems + 1] = {
                     key = sl.id,
                     label = string.format("%s · %s", sName, zw),
-                    sub = string.format("%s · 估%s金", halfLeft, Kit.FmtMoney(sl.bestVal or 0)),
+                    sub = string.format("%s · 估%s元", halfLeft, Kit.FmtMoney(sl.bestVal or 0)),
                     icon = sl.rough.sprite,
                     active = true,
                     data = en,
@@ -734,7 +734,7 @@ local function triggerAction()
             pickItems[#pickItems + 1] = {
                 key = p.id,
                 label = p.name or "素面蛋面",
-                sub = string.format("%s · 估%s金", Store.IsInCabinet(p) and "展柜" or "库存", Kit.FmtMoney(p.price or 0)),
+                sub = string.format("%s · 估%s元", Store.IsInCabinet(p) and "展柜" or "库存", Kit.FmtMoney(p.price or 0)),
                 piece = p,
                 active = true,
                 data = p,

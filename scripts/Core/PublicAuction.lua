@@ -14,10 +14,10 @@ local M = {}
 
 local floor, max, min = math.floor, math.max, math.min
 
-local function buildLotFromRough(idx, title, originName, buzz, rough, price, archetype)
+local function buildLotFromRough(idx, title, originName, buzz, rough, price, archetype, minPrice)
     rough.originName = originName
     Pack.InitRoughShape(rough)
-    local p = max(1000, Config.RoundPrice(price))
+    local p = max(minPrice or 1000, Config.RoundPrice(price))
     return {
         idx = idx,
         title = title,
@@ -36,7 +36,7 @@ end
 function M.EnsureSession(day)
     day = day or (Store.state and Store.state.day) or 1
     local cur = Store.state.pubAuction
-    if type(cur) == "table" and cur.version == 8 and cur.day == day and type(cur.lots) == "table" and #cur.lots >= 6 and cur.lampSecLeft ~= nil then
+    if type(cur) == "table" and cur.version == 9 and cur.day == day and type(cur.lots) == "table" and #cur.lots >= 6 and cur.lampSecLeft ~= nil then
         return cur
     end
 
@@ -47,21 +47,42 @@ function M.EnsureSession(day)
     local isGrand = (day % 7) == 0
     local lots = {}
 
-    -- #1 稳健明窗料（新场/老后江/南齐真实开窗定价）
-    local o1Ids = { "xinchang", "houjiang", "nanqi" }
-    local o1Id = o1Ids[floor(rng() * #o1Ids) + 1]
-    local o1 = JadeData.OriginDef(o1Id) or JadeData.ORIGINS.nanqi
-    local r1 = JadeData.MakeJadeRough(day * 101 + 11, {
-        stone = "jade",
-        originId = o1Id,
-        form = "window",
-        songhua = true,
-    })
-    r1.shapeId = "s2x2"
-    r1.preWindows = { Boulder.PickBestWindow(r1, 0.25) }
-    JadeData.RepriceRough(r1)
-    local res1 = max(1800, Config.RoundPrice((r1.ask or 4000) * (0.90 + rng() * 0.18)))
-    lots[1] = buildLotFromRough(1, o1.name .. "明窗料", o1.name, "稳健明窗", r1, res1, "windowed")
+    -- #1 合并原「毛料早市」亲民练手料（含破产0元兜底，确保起步资金可买）
+    if (Store.state.money or 0) < 600 and #(Store.state.warehouse or {}) == 0 and #(Store.state.haul or {}) == 0 then
+        local rescue = JadeData.MakeJadeRough(day * 43 + 7, {
+            stone = "jade", originId = "xinchang", zhong = 0.44, hue = "green", colorAmt = 0.36,
+            form = "window",
+        })
+        rescue.preWindows = { Boulder.PickBestWindow(rescue, 0.22) }
+        rescue.ask = 0
+        rescue.rescue = true
+        lots[1] = buildLotFromRough(1, "学徒试手料", "新场口", "免费救济", rescue, 0, "windowed", 0)
+    elseif rng() < 0.45 then
+        local nonJade = (fame < 20) and { "lapis", "nanhong" } or { "lapis", "nanhong", "hetian" }
+        local nonJadeOrig = { lapis = "青金原石", nanhong = "南红联合料", hetian = "和田山流水" }
+        local st = nonJade[floor(rng() * #nonJade) + 1]
+        local r1 = JadeData.MakeJadeRough(day * 977 + 150, {
+            stone = st, stoneTier = "entry", originName = nonJadeOrig[st], form = "raw",
+        })
+        r1.shapeId = "s2x2"
+        JadeData.RepriceRough(r1)
+        local p1 = max(550, min(2600, Config.RoundPrice((r1.ask or 1100) * (0.90 + rng() * 0.18))))
+        lots[1] = buildLotFromRough(1, nonJadeOrig[st], nonJadeOrig[st], "早市亲民料", r1, p1, "classic", 550)
+    else
+        local oidPool1 = (fame < 20) and { { "xinchang", 88 }, { "houjiang", 12 } } or { { "xinchang", 70 }, { "houjiang", 30 } }
+        local o1Id = JadeData.PickJadeOrigin(rng, oidPool1)
+        local o1 = JadeData.OriginDef(o1Id) or JadeData.ORIGINS.xinchang
+        local r1 = JadeData.MakeJadeRough(day * 101 + 11, {
+            stone = "jade", originId = o1Id, form = (rng() < 0.45) and "window" or "raw", songhua = (rng() < 0.50),
+        })
+        r1.shapeId = "s2x2"
+        if r1.form == "window" then
+            r1.preWindows = { Boulder.PickBestWindow(r1, 0.24) }
+        end
+        JadeData.RepriceRough(r1)
+        local p1 = max(650, min(2800, Config.RoundPrice((r1.ask or 1400) * (0.86 + rng() * 0.18))))
+        lots[1] = buildLotFromRough(1, o1.name .. (r1.form == "window" and "明窗料" or "练手料"), o1.name, "早市亲民料", r1, p1, r1.form == "window" and "windowed" or "classic", 650)
+    end
 
     -- #2/#3 之一：场内冷门全皮料（平庸/小涨/12%真捡漏三档混合，定价严格按皮壳不剧透）
     local slIds = { "nanqi", "huika", "mowanji" }
@@ -293,12 +314,14 @@ function M.BuyLot(lotIdx)
     local lot = sess.lots and sess.lots[lotIdx]
     if not lot or not lot.rough then return false, "原石无效" end
     if lot.sold then return false, "该原石已购入" end
-    local price = max(100, floor(tonumber(lot.price or lot.reserve) or 1000))
-    if (Store.state.money or 0) < price then
-        return false, string.format("金币不足（需 %s 金）", Config.FmtMoney(price))
+    local price = max(0, floor(tonumber(lot.price or lot.reserve) or 0))
+    if price > 0 and (Store.state.money or 0) < price then
+        return false, string.format("资金不足（需 %s 元）", Config.FmtMoney(price))
     end
-    local okPay, err = Economy.SpendMoney(price, "原石公盘：" .. (lot.title or ""))
-    if not okPay then return false, err or "金币不足" end
+    if price > 0 then
+        local okPay, err = Economy.SpendMoney(price, "原石公盘：" .. (lot.title or ""))
+        if not okPay then return false, err or "资金不足" end
+    end
     lot.sold = true
     lot.wonByPlayer = true
     lot.disposed = false

@@ -2,6 +2,7 @@
 local M = {}
 
 M.START_MONEY = 3000
+M.CURRENCY = "元"
 M.PRICE_VER = 2
 M.BASE_STAMINA = 40
 M.TRIPS_PER_DAY = 2
@@ -44,9 +45,9 @@ function M.FmtMoney(n, withUnit)
     end
     local suf = ""
     if withUnit == true then
-        suf = " 金"
+        suf = " 元"
     elseif type(withUnit) == "string" then
-        suf = withUnit
+        suf = (withUnit == "金" or withUnit == "元") and "元" or withUnit
     end
     return sign .. body .. suf
 end
@@ -123,8 +124,8 @@ M.LAB_TOOLS = {
 }
 
 M.REDEEM_CODES = {
-    BAOJIANG2026 = { money = 5000, label = "开张贺礼 +5000金" },
-    BAOSHIDASHI = { money = 8000, label = "匠心赠礼 +8000金" },
+    BAOJIANG2026 = { money = 5000, label = "开张贺礼 +5000元" },
+    BAOSHIDASHI = { money = 8000, label = "匠心赠礼 +8000元" },
 }
 
 function M.UpgradeLevel(st, key)

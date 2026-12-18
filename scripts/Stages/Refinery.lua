@@ -107,11 +107,11 @@ local function refreshUI()
         local price = MetalData.OreSellPrice(sel)
         local fee = MetalData.RefineFee(sel)
         if sellBtn then
-            sellBtn:SetText("直卖 " .. Kit.FmtMoney(price, "金"))
+            sellBtn:SetText("直卖 " .. Kit.FmtMoney(price, "元"))
             sellBtn:SetDisabled(false)
         end
         if refineBtn then
-            refineBtn:SetText("提纯 " .. Kit.FmtMoney(fee, "金"))
+            refineBtn:SetText("付" .. Kit.FmtMoney(fee, "元") .. "提纯")
             refineBtn:SetDisabled((Store.state.money or 0) < fee)
         end
     else
@@ -138,10 +138,10 @@ local function refreshUI()
         if resYieldLbl then
             local dustLabel = (res.oreType == "silver") and "精银" or "精金"
             if res.ingotsGained > 0 then
-                resYieldLbl:SetText(string.format("%s +%d · 炼成 +%d 锭", dustLabel, res.yieldPts, res.ingotsGained))
+                resYieldLbl:SetText(string.format("%s+%d · 获%d锭(入库存金银)", dustLabel, res.yieldPts, res.ingotsGained))
             else
                 local need = max(1, (MetalData.DUST_PER_INGOT or 100) - (res.remDust or 0))
-                resYieldLbl:SetText(string.format("%s +%d · 再积%d凝锭", dustLabel, res.yieldPts, need))
+                resYieldLbl:SetText(string.format("%s+%d · 差%d凝锭(存库存)", dustLabel, res.yieldPts, need))
             end
         end
         if goForgeBtn then
@@ -179,7 +179,7 @@ local function doDirectSell()
     Economy.AddMoney(price, "直卖原矿")
     Store.Flush()
     Audio.Play("coin", 0.9)
-    Kit.ShowToast("售出矿石 +" .. Kit.FmtMoney(price, "金"))
+    Kit.ShowToast("售出矿石 +" .. Kit.FmtMoney(price, "元"))
     refreshUI()
 end
 
@@ -192,7 +192,7 @@ local function doStartRefine()
     end
     local fee = MetalData.RefineFee(sel)
     if not Economy.SpendMoney(fee, "矿石提纯") then
-        Kit.ShowToast("金币不足", true)
+        Kit.ShowToast("资金不足", true)
         return
     end
     local ore = Store.RemoveRawOre(sel.id)

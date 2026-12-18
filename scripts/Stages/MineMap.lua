@@ -57,9 +57,9 @@ local function refreshDock()
     dockTitleLbl:SetText(string.format("%s · %s", d.name, d.specialty or ""))
     if unlocked then
         if remDays > 0 then
-            dockSubLbl:SetText(string.format("矿队直供中 · 剩%d天 · 续包%s金", remDays, Kit.FmtMoney(d.leaseCost or 12000)))
+            dockSubLbl:SetText(string.format("矿队直供中 · 剩%d天 · 续包%s元", remDays, Kit.FmtMoney(d.leaseCost or 12000)))
         else
-            dockSubLbl:SetText(string.format("已通矿脉 · 承包3天 %s金(每日送%d石)", Kit.FmtMoney(d.leaseCost or 12000), d.leaseBatch or 2))
+            dockSubLbl:SetText(string.format("已通矿脉 · 承包3天 %s元(每日送%d石)", Kit.FmtMoney(d.leaseCost or 12000), d.leaseBatch or 2))
         end
         unlockBtn:SetVisible(false)
         leaseBtn:SetVisible(true)
@@ -70,7 +70,7 @@ local function refreshDock()
         local cost = Economy.DistrictUnlockPrice(dId)
         local fameMet = (Store.state.fame or 0) >= (d.unlockFame or 0)
         local tag = fameMet and "声望七折" or string.format("声望%d七折", d.unlockFame or 0)
-        dockSubLbl:SetText(string.format("勘探许可 %s金 · %s", Kit.FmtMoney(cost), tag))
+        dockSubLbl:SetText(string.format("勘探许可 %s元 · %s", Kit.FmtMoney(cost), tag))
         unlockBtn:SetVisible(true)
         unlockBtn:SetDisabled((Store.state.money or 0) < cost)
         leaseBtn:SetVisible(false)

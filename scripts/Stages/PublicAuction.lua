@@ -287,7 +287,7 @@ openBuyResultModal = function(lot, paidPrice)
     local price = floor(paidPrice or lotPrice(lot))
     S.pendingPurchase = { lot = lot, price = price }
     resTitleLbl:SetText("购石成功")
-    resSubLbl:SetText(string.format("%s · 实付 %s金", lot.title or "原石", Kit.FmtMoney(price)))
+    resSubLbl:SetText(string.format("%s · 实付 %s元", lot.title or "原石", Kit.FmtMoney(price)))
     local isJade = (lot.rough and lot.rough.kind == "jade")
     resCutBtn:SetText(isJade and "当场公切" or "现场剥岩")
     resCutBtn:SetVisible(true)
@@ -314,7 +314,7 @@ local function buyMarketStone(goCut)
     end
     local cost = floor(r.ask or 0)
     if cost > 0 and not Economy.SpendMoney(cost, "早市购石") then
-        Kit.ShowToast("金币不足", true)
+        Kit.ShowToast("资金不足", true)
         return
     end
     r.bought = true
@@ -456,7 +456,7 @@ refreshUI = function()
         local r = lot.rough
         local cost = floor(r.ask or 0)
         local orig = r.originId and JadeData.OriginDef(r.originId)
-        lotMetaLbl:SetText(cost <= 0 and (lot.title .. " · 免费领") or string.format("%s · %s金", lot.title, Kit.FmtMoney(cost)))
+        lotMetaLbl:SetText(cost <= 0 and (lot.title .. " · 免费领") or string.format("%s · %s元", lot.title, Kit.FmtMoney(cost)))
         originNoteLbl:SetText((orig and orig.note) or "天然原石 · 压灯察色")
         altActionBtn:SetDisabled(lot.sold == true)
         altActionBtn:SetText(lot.sold and "已购入" or (cost <= 0 and "免费领料" or "收入仓库"))
@@ -475,13 +475,13 @@ refreshUI = function()
         mainActionBtn:SetDisabled(false)
         mainActionBtn:SetText(lot.disposed and "已购入" or "去取料")
     else
-        lotMetaLbl:SetText(string.format("%s · %s金", lot.title or "原石", Kit.FmtMoney(price)))
+        lotMetaLbl:SetText(string.format("%s · %s元", lot.title or "原石", Kit.FmtMoney(price)))
         originNoteLbl:SetText("未付款仅限压灯挑石，禁切禁擦")
         altActionBtn:SetDisabled(false)
         altActionBtn:SetText("换一块")
         local canAfford = (Store.state.money or 0) >= price
         mainActionBtn:SetDisabled(not canAfford)
-        mainActionBtn:SetText(canAfford and "付款购买" or "金币不足")
+        mainActionBtn:SetText(canAfford and "付款购买" or "资金不足")
     end
     Kit.RefreshChrome()
 end
@@ -610,10 +610,10 @@ local function drawStallView(vg, w, h, sess)
                 txt = "待取料"
                 tCol = { 163, 38, 46, 255 }
             elseif idx == 6 then
-                txt = "标王 " .. Kit.FmtMoney(price, "金")
+                txt = "标王 " .. Kit.FmtMoney(price, "元")
                 tCol = { 142, 34, 34, 255 }
             else
-                txt = string.format("#%d %s", idx, Kit.FmtMoney(price, "金"))
+                txt = string.format("#%d %s", idx, Kit.FmtMoney(price, "元"))
                 tCol = { 38, 26, 18, 255 }
             end
             Draw.RoundRect(vg, tx + 1, ty + 2, tagW - 2, tagH - 1, 5, nvgRGBA(0, 0, 0, 95))
@@ -754,7 +754,7 @@ function M.Build()
         onBack = function()
             if not S then App.Goto("market_hub", {}); return end
             if isMarketMode() then
-                App.Goto("market_hub", { view = "rough_market" })
+                App.Goto("market_hub", { view = "district_jade" })
             elseif isStallView() then
                 App.Goto("market_hub", { view = "district_jade" })
             else

@@ -6,6 +6,7 @@ local Kit = require("Gui/Kit")
 local Modals = require("Gui/Modals")
 local Backpack = require("Gui/Backpack")
 local Warehouse = require("Gui/Warehouse")
+local RoughAppraiseModal = require("Gui/RoughAppraiseModal")
 local OwnedPicker = require("Gui/OwnedPicker")
 local MountHelper = require("Gui/MountHelper")
 local PieceDetailModal = require("Gui/PieceDetailModal")
@@ -159,6 +160,7 @@ function Start()
 
     pages[#pages + 1] = Backpack.EnsureBuilt()
     pages[#pages + 1] = Warehouse.EnsureBuilt()
+    pages[#pages + 1] = RoughAppraiseModal.EnsureBuilt()
     pages[#pages + 1] = PieceDetailModal.EnsureBuilt()
     pages[#pages + 1] = MountHelper.EnsureBuilt()
     pages[#pages + 1] = OwnedPicker.EnsureBuilt()
@@ -203,7 +205,7 @@ function Start()
     App.onEnter = function(name)
         Audio.OnStageEnter(name)
     end
-    _G.GameRuntime = { App = App, Audio = Audio, Gfx = Gfx, Modals = Modals, Task = Task, Kit = Kit, MinePreload = MinePreload, UI = UI, Store = Store, Backpack = Backpack, Warehouse = Warehouse, OwnedPicker = OwnedPicker, MountHelper = MountHelper, PieceDetailModal = PieceDetailModal, Require = require }
+    _G.GameRuntime = { App = App, Audio = Audio, Gfx = Gfx, Modals = Modals, Task = Task, Kit = Kit, MinePreload = MinePreload, UI = UI, Store = Store, Backpack = Backpack, Warehouse = Warehouse, RoughAppraiseModal = RoughAppraiseModal, OwnedPicker = OwnedPicker, MountHelper = MountHelper, PieceDetailModal = PieceDetailModal, Require = require }
     App.Goto(bootStage, bootData, true)
     print("=== 《宝匠：从矿工到珠宝大师》启动 -> " .. bootStage .. " ===")
 end

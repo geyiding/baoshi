@@ -872,7 +872,7 @@ function Overlay:Draw(vg, w, h, opts)
         nvgFill(vg)
     end
 
-    -- 2. 克制数值飘字（仅 +体力 / +金）
+    -- 2. 克制数值飘字（仅 +体力 / +元）
     for _, f in ipairs(self.floats) do
         local sx, sy = Kit.WorldToCanvas(f.pos, w, h)
         if sx and sy then

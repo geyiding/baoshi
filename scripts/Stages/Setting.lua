@@ -182,11 +182,11 @@ local function refreshOptUI()
     if ownIng < 1 then
         setBtn:SetText("去买金料")
         setBtn:SetVisualState("gold", { 24, 28, 24, 255 }, 1.0)
-        S.hintSub = string.format("缺金属锭 · 工费%s金", Kit.FmtMoney(fee))
+        S.hintSub = string.format("缺金属锭 · 工费%s元", Kit.FmtMoney(fee))
     else
         setBtn:SetText("落石入托")
         setBtn:SetVisualState("cinnabar", C.paper, 1.0)
-        S.hintSub = string.format("耗%s×1 · 工费%s金", md.short, Kit.FmtMoney(fee))
+        S.hintSub = string.format("耗%s×1 · 工费%s元", md.short, Kit.FmtMoney(fee))
     end
 end
 
@@ -312,7 +312,7 @@ local function finishSetting()
     if outcome.unique then Store.state.stats.unique = (Store.state.stats.unique or 0) + 1 end
     Store.MarkDirty()
 
-    S.hintMain = string.format("%s · %s · 估价 %s金", g.name, pieceName, Kit.FmtMoney(finalPrice))
+    S.hintMain = string.format("%s · %s · 估价 %s元", g.name, pieceName, Kit.FmtMoney(finalPrice))
     Task.Run("setting", function()
         Task.Sleep(0.55)
         if not S then return end
@@ -340,7 +340,7 @@ local function startSetting()
     end
     local payGold = craftLaborCost(S.opt)
     if payGold > 0 and (Store.state.money or 0) < payGold then
-        Kit.ShowToast("镶嵌工费金币不足", true)
+        Kit.ShowToast("镶嵌工费资金不足", true)
         return
     end
     if not Store.ConsumeIngot(S.opt.metal, 1) then
@@ -535,12 +535,12 @@ function M.Build()
         if not S or S.phase ~= "choose" then return end
         local curKey = string.format("%s_%d", S.opt.craft or "plain", S.opt.prongs or 4)
         local combos = {
-            { key = "plain_4",    craft = "plain",    prongs = 4, label = "素工 · 四爪", sub = "工费 350 金", icon = "Textures/Cabinet/ring_band.png" },
-            { key = "plain_6",    craft = "plain",    prongs = 6, label = "素工 · 六爪", sub = "工费 350 金", icon = "Textures/Cabinet/ring_band.png" },
-            { key = "twist_4",    craft = "twist",    prongs = 4, label = "扭绳 · 四爪", sub = "工费 650 金 · 估值+10%", icon = "Textures/Cabinet/pendant_frame.png" },
-            { key = "twist_6",    craft = "twist",    prongs = 6, label = "扭绳 · 六爪", sub = "工费 650 金 · 估值+10%", icon = "Textures/Cabinet/pendant_frame.png" },
-            { key = "filigree_4", craft = "filigree", prongs = 4, label = "花丝 · 四爪", sub = "工费 950 金 · 估值+16%", icon = "Textures/Metal/metal_band.png" },
-            { key = "filigree_6", craft = "filigree", prongs = 6, label = "花丝 · 六爪", sub = "工费 950 金 · 估值+16%", icon = "Textures/Metal/metal_band.png" },
+            { key = "plain_4",    craft = "plain",    prongs = 4, label = "素工 · 四爪", sub = "工费 350 元", icon = "Textures/Cabinet/ring_band.png" },
+            { key = "plain_6",    craft = "plain",    prongs = 6, label = "素工 · 六爪", sub = "工费 350 元", icon = "Textures/Cabinet/ring_band.png" },
+            { key = "twist_4",    craft = "twist",    prongs = 4, label = "扭绳 · 四爪", sub = "工费 650 元 · 估值+10%", icon = "Textures/Cabinet/pendant_frame.png" },
+            { key = "twist_6",    craft = "twist",    prongs = 6, label = "扭绳 · 六爪", sub = "工费 650 元 · 估值+10%", icon = "Textures/Cabinet/pendant_frame.png" },
+            { key = "filigree_4", craft = "filigree", prongs = 4, label = "花丝 · 四爪", sub = "工费 950 元 · 估值+16%", icon = "Textures/Metal/metal_band.png" },
+            { key = "filigree_6", craft = "filigree", prongs = 6, label = "花丝 · 六爪", sub = "工费 950 元 · 估值+16%", icon = "Textures/Metal/metal_band.png" },
         }
         local items = {}
         for _, c in ipairs(combos) do

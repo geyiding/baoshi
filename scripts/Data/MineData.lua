@@ -345,7 +345,7 @@ M.SHAFT_ZONES = {
     { minM = 20,  short = "石英岩脉", name = "石英岩脉", desc = "彩宝渐显·老坑玉籽", stratum = 2 },
     { minM = 65,  short = "赤铁幽岩", name = "赤铁幽岩", desc = "名矿原石·百万珍品", stratum = 3 },
     { minM = 140, short = "暗河老脉", name = "暗河老脉", desc = "巨晶老料·千万重器", stratum = 4 },
-    { minM = 260, short = "金伯利带", name = "金伯利带", desc = "钻脉巨胚·亿金藏珍", stratum = 5 },
+    { minM = 260, short = "金伯利带", name = "金伯利带", desc = "钻脉巨胚·亿元藏珍", stratum = 5 },
     { minM = 420, short = "深渊极脉", name = "深渊极脉", desc = "库里南级·无极极境", stratum = 6 },
 }
 
@@ -374,7 +374,7 @@ M.SHAFT_MILESTONES = {
     { m = 120, title = "120米 · 幽岩巨晶", gold = 16000 },
     { m = 180, title = "180米 · 百丈深坑", gold = 30000 },
     { m = 240, title = "240米 · 金伯利管", gold = 60000 },
-    { m = 320, title = "320米 · 亿金名脉", gold = 120000 },
+    { m = 320, title = "320米 · 亿元名脉", gold = 120000 },
     { m = 400, title = "400米 · 地心太古", gold = 250000 },
     { m = 500, title = "500米 · 传世圣窟", gold = 500000 },
     { m = 600, title = "600米 · 太古巅峰", gold = 1000000 },

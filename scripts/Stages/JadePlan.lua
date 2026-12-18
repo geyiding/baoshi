@@ -499,7 +499,7 @@ function M.Build()
                 Store.MarkDirty()
                 Audio.Play("coin")
                 Kit.RefreshChrome()
-                Kit.ShowToast(string.format("碎料回收 +%s金", Kit.FmtMoney(sv)))
+                Kit.ShowToast(string.format("碎料回收 +%s元", Kit.FmtMoney(sv)))
                 App.Goto(S.returnStage or "workshop", S.returnTab and { tab = S.returnTab } or {})
                 return
             end
@@ -562,7 +562,7 @@ function M.Build()
             Draw.StepDots(vg, w * 0.5, 62, 3, 2)
             local tot = S.totalCount or #S.items
             local subTitle = tot > 1
-                and string.format("单片取料 · 共%d件 · 估总 %s 金", tot, Kit.FmtMoney(S.totalVal or 0))
+                and string.format("单片取料 · 共%d件 · 估总 %s 元", tot, Kit.FmtMoney(S.totalVal or 0))
                 or "单片取料 · 拖动调位 · 点下方形制添件"
             Draw.TextFit(vg, w * 0.5, 80, subTitle, w - 36, 13, C.text2, "c", "m", "serif", "bold", 0.8)
 
@@ -670,7 +670,7 @@ function M.Build()
                 local fitW = active.conflict and "重叠"
                     or ((e.outOfBounds or e.fit <= 0.985) and "出界"
                     or (e.crackBlocked and "禁摆" or "满框"))
-                local valW = (e.value > 0 and not badFit) and Kit.FmtMoney(e.value, "金") or "调整"
+                local valW = (e.value > 0 and not badFit) and Kit.FmtMoney(e.value, "元") or "调整"
                 local vals = { { cw, "色相" }, { cleanW, "净度" }, { fitW, "吃料" }, { valW, "单件" } }
                 local colW = (w - 32) / 4
                 for i, item in ipairs(vals) do
@@ -698,7 +698,7 @@ function M.Build()
                 local slotW = (totalW - slotGap * (#visSlots - 1)) / #visSlots
                 for vi, pp in ipairs(visSlots) do
                     local cx = 14 + (vi - 1) * (slotW + slotGap) + slotW * 0.5
-                    local txt = (pp.v or 0) > 0 and (shortVal(pp.v) .. "金") or "不可取"
+                    local txt = (pp.v or 0) > 0 and (shortVal(pp.v) .. "元") or "不可取"
                     local col = (pp.v or 0) <= 0 and C.text2 or ((pp.isBest or (pp.cnt or 0) > 0) and C.gold or C.paper2)
                     Draw.TextFit(vg, cx, h - 130, txt, slotW - 4, 10.5, col, "c", "m", "serif", "bold")
                 end

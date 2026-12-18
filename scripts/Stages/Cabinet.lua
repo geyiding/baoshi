@@ -18,6 +18,8 @@ local Piece = require("Stages/Piece")
 local Species = require("Data/Species")
 local MetalData = require("Data/MetalData")
 local JadeData = require("Data/JadeData")
+local VaultCatalog = require("Core/VaultCatalog")
+local Pack = require("Core/Pack")
 local App = require("App")
 
 local M = {}
@@ -30,7 +32,10 @@ local S = nil
 ---@type table|nil
 local page, topbar, inspectPanel, shelfBar, shelfLbl, modeBar, cabTabBtn, vaultTabBtn, chrTabBtn
 ---@type table|nil
-local vaultBar, vaultPageLbl, vaultPrevBtn, vaultNextBtn, vaultAllBtn, vaultCraftBtn
+local vaultBar, vaultPagerBar, vaultPageLbl, vaultPrevBtn, vaultNextBtn, vaultAllBtn, vaultCraftBtn
+---@type table|nil
+local vaultDock, vaultTitleLbl, vaultSubLbl, vaultAct1Btn, vaultAct2Btn
+local vaultCatBtns = {}
 ---@type table|nil
 local chrBar, chrPageLbl, chrPrevBtn, chrNextBtn
 ---@type table|nil
@@ -82,53 +87,93 @@ local function normalizePieceSlots()
 end
 
 local function vaultFilteredList()
-    local all = Store.VaultPieces()
-    local pickSlot = (S and S.pickTargetSlot) ~= nil
-    local craftOnly = (S and S.vaultFilter == "craftable")
-    if not pickSlot and not craftOnly then
-        return all
+    local cat = (S and S.vaultCat) or "pieces"
+    if S and S.pickTargetSlot then
+        cat = "pieces"
     end
-    local out = {}
-    for _, p in ipairs(all) do
-        local passCraft = (not craftOnly) or Store.CanCarvePiece(p) or Store.CanMountPiece(p)
-        local passPick = (not pickSlot) or Store.CanDisplayInCabinet(p)
-        if passCraft and passPick then
-            out[#out + 1] = p
-        end
-    end
-    return out
+    return VaultCatalog.ItemsForTab(cat, { pickSlot = S and S.pickTargetSlot })
 end
 
 local function refreshTabHeaders()
     if not S then return end
     local cap = Config.CabinetCapacity(Store.state)
     local cabN = Store.CabinetCount()
-    local vaultN = Store.VaultCount()
+    local vaultN = VaultCatalog.TotalCount()
     if cabTabBtn then
         cabTabBtn:SetText(string.format("展柜 %d/%d", cabN, cap))
-        cabTabBtn:SetStyle({ borderColor = S.tab == 1 and C.gold or C.line2 })
+        cabTabBtn:SetVisualState(S.tab == 1 and "gold" or "ink", S.tab == 1 and { 24, 28, 24, 255 } or { 228, 222, 208, 255 }, 1.0)
     end
     if vaultTabBtn then
         vaultTabBtn:SetText(vaultN > 0 and string.format("库存 %d", vaultN) or "库存")
-        vaultTabBtn:SetStyle({ borderColor = S.tab == 2 and C.gold or C.line2 })
+        vaultTabBtn:SetVisualState(S.tab == 2 and "gold" or "ink", S.tab == 2 and { 24, 28, 24, 255 } or { 228, 222, 208, 255 }, 1.0)
     end
     if chrTabBtn then
-        chrTabBtn:SetStyle({ borderColor = S.tab == 3 and C.gold or C.line2 })
+        chrTabBtn:SetVisualState(S.tab == 3 and "gold" or "ink", S.tab == 3 and { 24, 28, 24, 255 } or { 228, 222, 208, 255 }, 1.0)
+    end
+end
+
+local function selectedVaultEntry()
+    if not S then return nil end
+    local list = S.vaultItems or {}
+    local idx = S.vaultSelIdx or 1
+    return (idx >= 1 and list[idx]) or nil
+end
+
+local function refreshVaultDock()
+    if not S then return end
+    local show = (S.tab == 2 and not S.inspectPiece)
+    if vaultDock then vaultDock:SetVisible(show) end
+    if not show then return end
+    local sel = selectedVaultEntry()
+    if not sel then
+        if vaultTitleLbl then vaultTitleLbl:SetText("当前分类暂空") end
+        if vaultSubLbl then vaultSubLbl:SetText("下矿、开石或前往坊市获取后均汇集于此") end
+        if vaultAct1Btn then vaultAct1Btn:SetVisible(false) end
+        if vaultAct2Btn then vaultAct2Btn:SetVisible(false) end
+        return
+    end
+    if vaultTitleLbl then vaultTitleLbl:SetText(sel.title or "藏品") end
+    if vaultSubLbl then vaultSubLbl:SetText(sel.sub or "") end
+    local a1 = sel.act1Label
+    local a2 = sel.act2Label
+    if sel.kind == "piece" and sel.piece then
+        if S.pickTargetSlot then
+            a1 = "上架展柜"
+            a2 = "鉴赏"
+        else
+            a1 = "鉴赏详情"
+            a2 = Store.IsInVault(sel.piece) and (Store.CanDisplayInCabinet(sel.piece) and "上架" or nil) or nil
+        end
+    end
+    if vaultAct1Btn then
+        vaultAct1Btn:SetVisible(a1 ~= nil)
+        if a1 then vaultAct1Btn:SetText(a1) end
+    end
+    if vaultAct2Btn then
+        vaultAct2Btn:SetVisible(a2 ~= nil)
+        if a2 then vaultAct2Btn:SetText(a2) end
     end
 end
 
 local function refreshVaultBar()
     if not S then return end
-    local list = vaultFilteredList()
+    local list = S.vaultItems or vaultFilteredList()
     local totalP = max(1, ceil(#list / 9))
     S.vaultPage = max(1, min(totalP, S.vaultPage or 1))
     if vaultBar then vaultBar:SetVisible(S.tab == 2 and not S.inspectPiece) end
-    if vaultPageLbl then vaultPageLbl:SetText(string.format("%d/%d", S.vaultPage, totalP)) end
+    if vaultPagerBar then vaultPagerBar:SetVisible(S.tab == 2 and not S.inspectPiece) end
+    if vaultPageLbl then vaultPageLbl:SetText(string.format("%d / %d", S.vaultPage, totalP)) end
     if vaultPrevBtn then vaultPrevBtn:SetDisabled(S.vaultPage <= 1) end
     if vaultNextBtn then vaultNextBtn:SetDisabled(S.vaultPage >= totalP) end
-    local isCraft = (S.vaultFilter == "craftable")
-    if vaultAllBtn then vaultAllBtn:SetActive(not isCraft, "gold") end
-    if vaultCraftBtn then vaultCraftBtn:SetActive(isCraft, "gold") end
+    local curCat = S.pickTargetSlot and "pieces" or (S.vaultCat or "pieces")
+    for _, tb in ipairs(VaultCatalog.TABS) do
+        local b = vaultCatBtns[tb.key]
+        if b then
+            b:SetActive(curCat == tb.key, "gold", S.pickTargetSlot ~= nil and tb.key ~= "pieces")
+            b:SetDisabled(S.pickTargetSlot ~= nil and tb.key ~= "pieces")
+        end
+    end
+    refreshVaultDock()
 end
 
 local function refreshChronicleBar()
@@ -188,9 +233,15 @@ local function rebuildCabinetSlots()
     S.slotMap = slotMap
 
     local vList = vaultFilteredList()
+    S.vaultItems = vList
     local vPages = max(1, ceil(#vList / 9))
     S.vaultPage = max(1, min(vPages, S.vaultPage or 1))
     local vStart = (S.vaultPage - 1) * 9 + 1
+    if #vList == 0 then
+        S.vaultSelIdx = 0
+    elseif not S.vaultSelIdx or S.vaultSelIdx < vStart or S.vaultSelIdx > min(#vList, vStart + 8) then
+        S.vaultSelIdx = vStart
+    end
     local vaultMap = {}
     for idx0 = 0, 8 do
         vaultMap[idx0] = vList[vStart + idx0]
@@ -201,10 +252,23 @@ local function rebuildCabinetSlots()
     refreshVaultBar()
 end
 
+local function setVaultCat(catKey)
+    if not S then return end
+    if S.pickTargetSlot and catKey ~= "pieces" then return end
+    S.vaultCat = catKey or "pieces"
+    S.vaultPage = 1
+    S.vaultSelIdx = 1
+    rebuildCabinetSlots()
+end
+
 local function setVaultFilter(f)
     if not S then return end
     S.vaultFilter = (f == "craftable") and "craftable" or "all"
+    if S.vaultFilter == "craftable" then
+        S.vaultCat = "semi"
+    end
     S.vaultPage = 1
+    S.vaultSelIdx = 1
     rebuildCabinetSlots()
 end
 
@@ -240,6 +304,8 @@ local function openInspect(piece)
     if modeBar then modeBar:SetVisible(false) end
     if shelfBar then shelfBar:SetVisible(false) end
     if vaultBar then vaultBar:SetVisible(false) end
+    if vaultPagerBar then vaultPagerBar:SetVisible(false) end
+    if vaultDock then vaultDock:SetVisible(false) end
     if chrBar then chrBar:SetVisible(false) end
 
     if S.inspectHandle then S.inspectHandle:Destroy(); S.inspectHandle = nil end
@@ -257,7 +323,7 @@ local function openInspect(piece)
     applyInspectLight()
 
     certTitleLbl:SetText(info.title .. (info.unique and " · 孤品" or ""))
-    certSubLbl:SetText(string.format("%s · 估价 %s 金", info.gradeName, Kit.FmtMoney(info.price)))
+    certSubLbl:SetText(string.format("%s · 估价 %s 元", info.gradeName, Kit.FmtMoney(info.price)))
     for i = 1, 4 do
         local f = info.facts[i]
         if certFactLabels[i] and f then
@@ -359,40 +425,184 @@ function M.Build()
         children = { cabTabBtn, vaultTabBtn, chrTabBtn },
     }
 
-    vaultAllBtn = Kit.Btn {
-        text = "全部", variant = "secondary", width = 56, height = 32, fontSize = 11.5, paddingHorizontal = 4,
-        onClick = function() Audio.Play("click", 0.65); setVaultFilter("all") end,
-    }
-    vaultCraftBtn = Kit.Btn {
-        text = "可加工", variant = "secondary", width = 62, height = 32, fontSize = 11.5, paddingHorizontal = 4,
-        onClick = function() Audio.Play("click", 0.65); setVaultFilter("craftable") end,
-    }
+    vaultCatBtns = {}
+    local catChildren = {}
+    for _, tb in ipairs(VaultCatalog.TABS) do
+        local b = Kit.Btn {
+            text = tb.label, variant = "secondary", flexGrow = 1, flexBasis = 0, height = 30, fontSize = 11.5, paddingHorizontal = 2,
+            onClick = function() Audio.Play("click", 0.6); setVaultCat(tb.key) end,
+        }
+        vaultCatBtns[tb.key] = b
+        catChildren[#catChildren + 1] = b
+    end
+    vaultAllBtn = vaultCatBtns.pieces
+    vaultCraftBtn = vaultCatBtns.semi
     vaultPrevBtn = Kit.Btn {
-        text = "‹", variant = "secondary", width = 32, height = 32, paddingHorizontal = 2,
+        text = "上页", variant = "secondary", width = 72, height = 28, fontSize = 11.5, paddingHorizontal = 4,
         onClick = function()
             if not S then return end
             S.vaultPage = max(1, (S.vaultPage or 1) - 1)
             rebuildCabinetSlots()
         end,
     }
-    vaultPageLbl = UI.Label { text = "1/1", fontSize = 11.5, fontWeight = "normal", fontColor = C.gold, whiteSpace = "nowrap" }
+    vaultPageLbl = UI.Label { text = "1 / 1", fontSize = 12, height = 19, fontWeight = "normal", fontColor = C.gold, whiteSpace = "nowrap" }
     vaultNextBtn = Kit.Btn {
-        text = "›", variant = "secondary", width = 32, height = 32, paddingHorizontal = 2,
+        text = "下页", variant = "secondary", width = 72, height = 28, fontSize = 11.5, paddingHorizontal = 4,
         onClick = function()
             if not S then return end
-            local list = vaultFilteredList()
+            local list = S.vaultItems or vaultFilteredList()
             local totalP = max(1, ceil(#list / 9))
             S.vaultPage = min(totalP, (S.vaultPage or 1) + 1)
             rebuildCabinetSlots()
         end,
     }
     vaultBar = UI.Panel {
-        position = "absolute", left = 14, right = 14, top = 112,
+        position = "absolute", left = 12, right = 12, top = 96, height = 30,
+        flexDirection = "row", gap = 4,
+        visible = false, pointerEvents = "box-none",
+        children = catChildren,
+    }
+    vaultPagerBar = UI.Panel {
+        position = "absolute", left = 16, right = 16, bottom = 110, height = 30,
         flexDirection = "row", justifyContent = "space-between", alignItems = "center",
         visible = false, pointerEvents = "box-none",
+        children = { vaultPrevBtn, vaultPageLbl, vaultNextBtn },
+    }
+
+    local function removeWarehouseRough(target)
+        local wh = Store.state and Store.state.warehouse
+        if type(wh) ~= "table" or not target then return end
+        for i = #wh, 1, -1 do
+            local it = wh[i]
+            if it == target or (target.id and it and it.id == target.id) then
+                table.remove(wh, i)
+                break
+            end
+        end
+        Store.MarkDirty()
+    end
+
+    local function executeVaultAction(slotNo)
+        local sel = selectedVaultEntry()
+        if not sel then return end
+        if sel.kind == "piece" and sel.piece then
+            local p = sel.piece
+            if slotNo == 1 and S.pickTargetSlot then
+                local ok, slotOrErr = Store.MoveToCabinet(p.id, S.pickTargetSlot)
+                if not ok then
+                    Kit.ShowToast(tostring(slotOrErr), true)
+                    return
+                end
+                Audio.Play("pop")
+                Kit.ShowToast(string.format("已上架至第%d位", slotOrErr))
+                S.pickTargetSlot = nil
+                switchModeTab(1)
+                rebuildCabinetSlots()
+            elseif slotNo == 2 and Store.IsInVault(p) and Store.CanDisplayInCabinet(p) then
+                local ok, slotOrErr = Store.MoveToCabinet(p.id)
+                if not ok then
+                    Kit.ShowToast(tostring(slotOrErr), true)
+                    return
+                end
+                Audio.Play("pop")
+                Kit.ShowToast(string.format("已上架至第%d位", slotOrErr))
+                rebuildCabinetSlots()
+            else
+                Audio.Play("click", 0.7)
+                openInspect(p)
+            end
+            return
+        end
+        if sel.kind == "rough" and sel.rough then
+            local r = sel.rough
+            if slotNo == 2 then
+                App.Goto("market_hub", { view = "district_jade" })
+                return
+            end
+            removeWarehouseRough(r)
+            if r.kind == "ore" then
+                Store.AddRawOreChunk(r)
+                Store.MarkDirty()
+                App.Goto("refinery", {})
+            elseif r.preStripped then
+                App.Goto("plan", { rough = r })
+            elseif r.kind == "jade" then
+                App.Goto("jadecut", { rough = r, publicMode = false })
+            else
+                App.Goto("strip", { rough = r })
+            end
+            return
+        end
+        if sel.kind == "slab" and sel.slab then
+            local sl = sel.slab
+            App.Goto("jadeplan", {
+                slabId = sl.id, rough = sl.rough, cut = sl.cut, usedB = sl.usedB, usedA = sl.usedA,
+                returnStage = "cabinet", returnTab = 2,
+            })
+        elseif sel.kind == "loose_gem" and sel.looseGem then
+            local lg = sel.looseGem
+            if Store.TotalIngots() > 0 then
+                App.session = Store.BuildSessionFromLooseGem(lg)
+                App.Goto("setting", { looseGemId = lg.id, metal = Store.BestOwnedMetal(1), returnStage = "cabinet" })
+            else
+                Kit.ShowToast("暂无金银锭，先备锭镶嵌")
+                App.Goto("crafthub", { tab = "mount" })
+            end
+        elseif sel.kind == "piece_carve" and sel.piece then
+            App.Goto("jadecarve", { sourcePiece = sel.piece, returnStage = "cabinet", returnTab = 2 })
+        elseif sel.kind == "piece_mount" and sel.piece then
+            MountHelper.Open(sel.piece, { onDone = function() rebuildCabinetSlots() end })
+        elseif sel.kind == "ingot" then
+            App.Goto("crafthub", { tab = (slotNo == 2) and "mount" or "metal" })
+        elseif sel.kind == "dust" or sel.kind == "raw_ore" then
+            App.Goto("refinery", {})
+        elseif sel.kind == "mold" then
+            App.Goto("crafthub", { tab = "metal" })
+        elseif sel.kind == "bead" or sel.kind == "cord" then
+            App.Goto("bracelet_diy", {})
+        elseif sel.kind == "melee" or sel.kind == "accessory" then
+            App.Goto("crafthub", { tab = "multi" })
+        end
+    end
+
+    local vaultThumbCanvas = Kit.Canvas {
+        position = "relative", width = 68, height = 68, flexShrink = 0, pointerEvents = "none",
+        onDraw = function(vg, _, _, cw, ch)
+            local sel = selectedVaultEntry()
+            Draw.RoundRect(vg, 0, 0, cw, ch, 8, nvgRGBA(12, 20, 17, 236), nvgRGBA(223, 193, 134, 120), 1.0)
+            if sel then
+                VaultCatalog.DrawItemThumb(vg, sel, cw * 0.5, ch * 0.5, 56)
+            end
+        end,
+    }
+    vaultTitleLbl = UI.Label {
+        text = "全部资产", fontSize = 14, height = 21, fontFamily = "serif", fontWeight = "normal", fontColor = C.gold, whiteSpace = "nowrap",
+    }
+    vaultSubLbl = UI.Label {
+        text = "", fontSize = 11.5, height = 19, fontColor = C.paper, whiteSpace = "nowrap",
+    }
+    vaultAct1Btn = Kit.Btn {
+        text = "鉴赏详情", variant = "gold", flexGrow = 1, flexBasis = 0, height = 34, fontSize = 12, paddingHorizontal = 4,
+        onClick = function() executeVaultAction(1) end,
+    }
+    vaultAct2Btn = Kit.Btn {
+        text = "上架", variant = "secondary", flexGrow = 0.85, flexBasis = 0, height = 34, fontSize = 12, paddingHorizontal = 4, visible = false,
+        onClick = function() executeVaultAction(2) end,
+    }
+    vaultDock = Kit.SkinPanel {
+        skin = "card",
+        position = "absolute", left = 12, right = 12, bottom = 12, height = 92, padding = 9,
+        flexDirection = "row", alignItems = "center", gap = 10,
+        visible = false, pointerEvents = "auto",
         children = {
-            UI.Panel { flexDirection = "row", gap = 6, children = { vaultAllBtn, vaultCraftBtn } },
-            UI.Panel { flexDirection = "row", gap = 6, alignItems = "center", children = { vaultPrevBtn, vaultPageLbl, vaultNextBtn } },
+            vaultThumbCanvas,
+            UI.Panel {
+                flexGrow = 1, flexShrink = 1, height = 74, justifyContent = "space-between",
+                children = {
+                    UI.Panel { width = "100%", gap = 1, children = { vaultTitleLbl, vaultSubLbl } },
+                    UI.Panel { width = "100%", height = 34, flexDirection = "row", gap = 6, children = { vaultAct1Btn, vaultAct2Btn } },
+                },
+            },
         },
     }
 
@@ -414,7 +624,7 @@ function M.Build()
 
     shelfLbl = UI.Label { text = "第1柜 · 3/9", fontSize = 11.5, fontFamily = Theme.Family("第1柜", "serif"), fontWeight = "normal", fontColor = C.gold }
     shelfBar = UI.Panel {
-        position = "absolute", left = 0, right = 0, top = 112,
+        position = "absolute", left = 16, right = 16, bottom = 16, height = 32,
         flexDirection = "row", justifyContent = "center", alignItems = "center", gap = 10,
         visible = false, pointerEvents = "box-none",
         children = {
@@ -506,13 +716,13 @@ function M.Build()
                     Audio.Play("coin")
                     closeInspect()
                     Kit.RefreshChrome()
-                    Kit.ShowToast(string.format("交货 +%s金 +%d声望", Kit.FmtMoney(a), b))
+                    Kit.ShowToast(string.format("交货 +%s元 +%d声望", Kit.FmtMoney(a), b))
                 end
             end
             if ord and deliverCfmMask then
                 local est = Economy.EstimateOrderPayout(ord, piece)
                 if est.isLoss then
-                    deliverCfmBodyLbl:SetText(string.format("估价%s金，实得%s金\n差额-%s金，仍要交付？", Kit.FmtMoney(piece.price or 0), Kit.FmtMoney(est.payout), Kit.FmtMoney(-est.diff)))
+                    deliverCfmBodyLbl:SetText(string.format("估价%s元，实得%s元\n差额-%s元，仍要交付？", Kit.FmtMoney(piece.price or 0), Kit.FmtMoney(est.payout), Kit.FmtMoney(-est.diff)))
                     deliverCfmOkCb = doDeliver
                     deliverCfmMask:SetVisible(true)
                     return
@@ -644,7 +854,7 @@ function M.Build()
     deliverCfmBodyLbl = UI.Label { text = "", width = "100%", minHeight = 40, fontSize = 13, fontColor = C.paper, whiteSpace = "normal", textAlign = "center" }
     deliverCfmMask = UI.Panel {
         position = "absolute", left = 0, top = 0, width = "100%", height = "100%",
-        backgroundColor = { 0, 0, 0, 185 },
+        backgroundColor = { 8, 10, 9, 122 },
         justifyContent = "center", alignItems = "center",
         visible = false, zIndex = 70, pointerEvents = "auto",
         onClick = function() deliverCfmOkCb = nil; deliverCfmMask:SetVisible(false) end,
@@ -722,6 +932,13 @@ function M.Build()
                 return
             end
 
+            local bgPath = S.fromWorkshop and "Textures/Scenes/workshop_bench_bg.png" or "Textures/Scenes/studio_home_bg.png"
+            Draw.ImageCover(vg, bgPath, 0, 0, w, h, 0.5)
+            nvgBeginPath(vg)
+            nvgRect(vg, 0, 0, w, h)
+            nvgFillColor(vg, nvgRGBA(10, 12, 11, 118))
+            nvgFill(vg)
+
             if S.tab == 3 then
                 local list = Store.state.chronicle or {}
                 Draw.TextFit(vg, w * 0.5, 102, string.format("神料战绩档案 · 共记 %d 件奇珍", #list), w - 28, 12.5, C.gold, "c", "m", "serif", "normal")
@@ -761,11 +978,11 @@ function M.Build()
                     Draw.TextFit(vg, midX, cy + cardH * 0.30, titleStr, midW, 13.5, C.gold, "l", "m", "serif", "normal")
                     local origStr = string.format("%s · %s", rec.origin or "老坑", rec.soldVia or "成交")
                     Draw.TextFit(vg, midX, cy + cardH * 0.54, origStr, midW, 11, C.paper, "l", "m", "serif")
-                    local costStr = (rec.cost or 0) > 0 and string.format("成本 %s金 · 第%d天", Kit.FmtMoney(rec.cost), floor(rec.day or 1)) or string.format("亲挖直出 · 第%d天", floor(rec.day or 1))
+                    local costStr = (rec.cost or 0) > 0 and string.format("成本 %s元 · 第%d天", Kit.FmtMoney(rec.cost), floor(rec.day or 1)) or string.format("亲挖直出 · 第%d天", floor(rec.day or 1))
                     Draw.TextFit(vg, midX, cy + cardH * 0.76, costStr, midW, 10.5, C.text2, "l", "m", "serif")
 
                     local rx = 12 + cardW - 12
-                    Draw.TextFit(vg, rx, cy + cardH * 0.36, Kit.FmtMoney(rec.price or 0, "金"), rightW, 14, C.paper, "r", "m", "sans", "normal")
+                    Draw.TextFit(vg, rx, cy + cardH * 0.36, Kit.FmtMoney(rec.price or 0, "元"), rightW, 14, C.paper, "r", "m", "sans", "normal")
                     local multBadge = (rec.cost or 0) > 0 and string.format("%.1f倍", rec.multiple or 1) or "孤品奇珍"
                     Draw.TextFit(vg, rx, cy + cardH * 0.68, multBadge, rightW, 11.5, C.jade, "r", "m", "serif", "normal")
                 end
@@ -773,64 +990,90 @@ function M.Build()
             end
 
             if S.tab == 2 then
-                local filtered = vaultFilteredList()
-                local vaultN = Store.VaultCount()
+                local items = S.vaultItems or {}
+                local curCat = S.pickTargetSlot and "pieces" or (S.vaultCat or "pieces")
                 local hdrTxt = S.pickTargetSlot
-                    and string.format("选件上架至第%d展位 · 共%d件", S.pickTargetSlot, #filtered)
-                    or string.format("成品与半成品库存 · 共%d件", vaultN)
-                Draw.Text(vg, w * 0.5, 98, hdrTxt, 12, C.text2, "c", "m", "serif", "normal", 0.4)
+                    and string.format("选件上架至第%d展位 · 共%d件", S.pickTargetSlot, #items)
+                    or string.format("宝库总仓 · 当前分类 %d 项", #items)
+                Draw.Text(vg, w * 0.5, 138, hdrTxt, 11.5, C.text2, "c", "m", "serif", "normal", 0.3)
 
-                if #filtered == 0 then
-                    S.slotRects = {}
-                    local cw = min(w - 36, 340)
-                    local cx = floor((w - cw) * 0.5)
-                    local cy = floor(h * 0.38)
-                    Draw.NineSlice(vg, "Textures/UI/card_jade_item.png", cx, cy, cw, 112, { dstX = 12, dstY = 12, srcX = 24, srcY = 24 }, 0.98)
-                    Draw.TextFit(vg, w * 0.5, cy + 44, S.vaultFilter == "craftable" and "暂无可雕刻或镶嵌件" or "库存暂空", cw - 32, 15, C.gold, "c", "m", "serif", "normal")
-                    Draw.TextFit(vg, w * 0.5, cy + 74, "成件与半成品将自动暂存至此", cw - 32, 12, C.text2, "c", "m", "serif")
-                    return
-                end
-
-                local topY = 150
-                local botPad = 24
-                local availH = max(260, h - topY - botPad)
-                local availW = min(w - 18, 412)
+                local topY = 152
+                local botPad = 150
+                local availH = max(220, h - topY - botPad)
+                local availW = min(w - 24, 384)
                 local cellW = floor(availW / 3)
-                local cellH = min(floor(cellW * 1.16), floor(availH / 3))
-                cellW = min(cellW, floor(cellH * 0.96))
+                local cellH = min(cellW, floor(availH / 3))
+                cellW = cellH
                 local gridW = cellW * 3
                 local gridH = cellH * 3
                 local x0 = floor((w - gridW) * 0.5)
                 local y0 = topY + floor((availH - gridH) * 0.5)
 
-                Draw.RoundRect(vg, x0 - 4, y0 - 4, gridW + 8, gridH + 8, 8, nvgRGBA(14, 24, 21, 255), nvgRGBA(182, 156, 102, 135), 1.2)
+                Draw.NineSlice(vg, "Textures/UI/panel_jade_modal.png", x0 - 12, y0 - 12, gridW + 24, gridH + 24, { dstX = 20, dstY = 20, srcX = 46, srcY = 46 }, 0.99)
+                Draw.RoundRect(vg, x0, y0, gridW, gridH, 4, nvgRGBA(13, 19, 17, 238))
+
                 local slotRects = {}
                 local vaultMap = S.vaultMap or {}
+                local startIdx = ((S.vaultPage or 1) - 1) * 9
                 for idx0 = 0, 8 do
                     local col = idx0 % 3
                     local row = floor(idx0 / 3)
                     local cx = x0 + col * cellW
                     local cy = y0 + row * cellH
-                    Draw.NineSlice(vg, "Textures/UI/card_jade_item.png", cx + 1, cy + 1, cellW - 2, cellH - 2, { dstX = 12, dstY = 12, srcX = 24, srcY = 24 }, 0.96)
-                    local p = vaultMap[idx0]
-                    slotRects[idx0 + 1] = { x = cx, y = cy, w = cellW, h = cellH, piece = p }
-                    if p then
-                        PieceIcon2D.Draw(vg, p, cx + cellW * 0.5, cy + cellH * 0.45, cellW * 0.72, cellH * 0.62)
-                        if CertData.IsAuthentic(p) then
-                            Draw.ImageBox(vg, "Textures/UI/cert_seal_gold.png", cx + 13, cy + 13, 16, 16, 0, 0.96)
-                        elseif type(p.cert) == "table" and p.cert.authentic == false then
-                            Draw.ImageBox(vg, "Textures/UI/cert_seal_red.png", cx + 13, cy + 13, 14, 14, 0, 0.92)
+                    local globalIdx = startIdx + idx0 + 1
+                    local it = vaultMap[idx0]
+                    local isSel = (it ~= nil and globalIdx == (S.vaultSelIdx or 1))
+                    slotRects[idx0 + 1] = { x = cx, y = cy, w = cellW, h = cellH, entry = it, globalIdx = globalIdx }
+                    if it then
+                        nvgBeginPath(vg)
+                        nvgRect(vg, cx, cy, cellW, cellH)
+                        nvgFillColor(vg, isSel and nvgRGBA(42, 48, 36, 232) or nvgRGBA(24, 34, 30, 224))
+                        nvgFill(vg)
+                        VaultCatalog.DrawItemThumb(vg, it, cx + cellW * 0.5, cy + cellH * 0.5, cellW * 0.80)
+                        if it.certAuth == "gold" then
+                            Draw.ImageBox(vg, "Textures/UI/cert_seal_gold.png", cx + 12, cy + 12, 14, 14, 0, 0.96)
+                        elseif it.certAuth == "red" then
+                            Draw.ImageBox(vg, "Textures/UI/cert_seal_red.png", cx + 12, cy + 12, 13, 13, 0, 0.92)
+                        elseif it.dotColor then
+                            local cc = it.dotColor
+                            local mx, my, mr = cx + 9.5, cy + 9.5, 4.0
+                            nvgBeginPath(vg)
+                            nvgMoveTo(vg, mx, my - mr)
+                            nvgLineTo(vg, mx + mr, my)
+                            nvgLineTo(vg, mx, my + mr)
+                            nvgLineTo(vg, mx - mr, my)
+                            nvgClosePath(vg)
+                            nvgFillColor(vg, nvgRGBA(cc[1], cc[2], cc[3], cc[4] or 240))
+                            nvgFill(vg)
                         end
-                        drawPieceCellBadge(vg, p, cx, cy, cellW, false)
-                        local g = Judge.GRADES[p.grade or 2] or Judge.GRADES[2]
-                        local badge = p.unique and "孤" or g.seal
-                        local bCol = p.unique and { 248, 218, 144, 255 } or ((p.grade or 0) >= 3 and { 234, 198, 128, 255 } or { 218, 188, 136, 255 })
-                        local txt = badge .. " " .. (p.name or "藏品")
-                        local ly = cy + cellH - 12
-                        Draw.RoundRect(vg, cx + 4, ly - 8, cellW - 8, 16, 4, nvgRGBA(10, 18, 15, 190))
-                        Draw.TextFit(vg, cx + cellW * 0.5, ly, txt, cellW - 12, 10, bCol, "c", "m", "serif", "normal")
-                    else
-                        Draw.Text(vg, cx + cellW * 0.5, cy + cellH - 12, "空", 9.5, C.text3, "c", "m", "serif")
+                        if it.badge and it.badge ~= "" then
+                            local bCol = (it.badge == "在展" or it.badge == "奇") and { 244, 206, 112, 240 } or { 216, 232, 218, 230 }
+                            Draw.RoundRect(vg, cx + cellW - 28, cy + 4, 24, 14, 4, nvgRGBA(12, 18, 16, 210))
+                            Draw.TextFit(vg, cx + cellW - 16, cy + 11, it.badge, 22, 9.5, bCol, "c", "m", "sans", "normal")
+                        end
+                    end
+                end
+                local lineCol = nvgRGBA(223, 193, 134, 72)
+                for i = 1, 2 do
+                    nvgBeginPath(vg)
+                    nvgMoveTo(vg, x0 + i * cellW + 0.5, y0)
+                    nvgLineTo(vg, x0 + i * cellW + 0.5, y0 + gridH)
+                    nvgStrokeColor(vg, lineCol)
+                    nvgStrokeWidth(vg, 1.0)
+                    nvgStroke(vg)
+                    nvgBeginPath(vg)
+                    nvgMoveTo(vg, x0, y0 + i * cellH + 0.5)
+                    nvgLineTo(vg, x0 + gridW, y0 + i * cellH + 0.5)
+                    nvgStroke(vg, lineCol)
+                    nvgStrokeWidth(vg, 1.0)
+                    nvgStroke(vg)
+                end
+                Draw.RoundRect(vg, x0, y0, gridW, gridH, 4, nil, nvgRGBA(223, 193, 134, 155), 1.2)
+                if curCat and S.vaultSelIdx then
+                    local sSlot = (S.vaultSelIdx - startIdx - 1)
+                    if sSlot >= 0 and sSlot < 9 and vaultMap[sSlot] then
+                        local sgx, sgy = sSlot % 3, floor(sSlot / 3)
+                        Draw.RoundRect(vg, x0 + sgx * cellW + 1, y0 + sgy * cellH + 1, cellW - 2, cellH - 2, 2, nil, nvgRGBA(223, 193, 134, 245), 1.8)
                     end
                 end
                 S.slotRects = slotRects
@@ -844,8 +1087,8 @@ function M.Build()
             local hasShelfNav = shelfBar and shelfBar.props and shelfBar.props.visible
             Draw.Text(vg, w * 0.5, 98, string.format("第%d天 · %s · 展位 %d/%d · 库%d", Store.state.day or 1, rank.name, curN, cap, vaultN), 12, C.text2, "c", "m", "serif", "normal", 0.4)
 
-            local topY = hasShelfNav and 150 or 116
-            local botPad = 24
+            local topY = 114
+            local botPad = hasShelfNav and 56 or 22
             local availH = max(260, h - topY - botPad)
             local availW = min(w - 18, 412)
             local cellW = floor(availW / 3)
@@ -941,14 +1184,23 @@ function M.Build()
             if S.tab == 3 then return end
             for _, sr in ipairs(S.slotRects or {}) do
                 if x >= sr.x and x <= sr.x + sr.w and y >= sr.y and y <= sr.y + sr.h then
-                    if sr.piece then
+                    if S.tab == 2 then
+                        if sr.entry then
+                            Audio.Play("click", 0.55)
+                            S.vaultSelIdx = sr.globalIdx
+                            refreshVaultDock()
+                        end
+                        return
+                    elseif sr.piece then
                         Audio.Play("click", 0.7)
                         openInspect(sr.piece)
                         return
                     elseif S.tab == 1 and sr.slotNum and sr.slotNum <= Config.CabinetCapacity(Store.state) and Store.VaultCount() > 0 then
                         S.pickTargetSlot = sr.slotNum
                         S.vaultFilter = "all"
+                        S.vaultCat = "pieces"
                         S.vaultPage = 1
+                        S.vaultSelIdx = 1
                         Audio.Play("click", 0.65)
                         switchModeTab(2)
                         rebuildCabinetSlots()
@@ -970,6 +1222,8 @@ function M.Build()
             modeBar,
             shelfBar,
             vaultBar,
+            vaultPagerBar,
+            vaultDock,
             chrBar,
             inspectPanel,
             deliverCfmMask,
@@ -982,16 +1236,21 @@ end
 
 function M.Enter(data)
     data = data or {}
+    Store.DepositHaulToWarehouse()
     Economy.EnsureDaily()
     local root = Gfx.scene:CreateChild("CabinetStage")
     local wantCraft = (data.filter == "craftable" and Store.VaultCount("craftable") > 0)
+    local initCat = data.vaultCat or (wantCraft and "semi" or "pieces")
     S = {
         root = root,
         slotMap = {},
         vaultMap = {},
+        vaultItems = {},
         slotRects = {},
         shelfPage = 1,
         vaultPage = 1,
+        vaultSelIdx = 1,
+        vaultCat = initCat,
         vaultFilter = wantCraft and "craftable" or "all",
         chrPage = 1,
         tab = 1,
@@ -1035,6 +1294,7 @@ function M.Exit()
     if deliverCfmMask then deliverCfmMask:SetVisible(false) end
     deliverCfmOkCb = nil
     if vaultBar then vaultBar:SetVisible(false) end
+    if vaultDock then vaultDock:SetVisible(false) end
     if chrBar then chrBar:SetVisible(false) end
     if S then
         if S.inspectHandle then S.inspectHandle:Destroy() end
@@ -1056,6 +1316,10 @@ function M._GetQa()
         rebuildCabinetSlots = rebuildCabinetSlots,
         vaultFilteredList = vaultFilteredList,
         setVaultFilter = setVaultFilter,
+        setVaultCat = setVaultCat,
+        vaultCatBtns = vaultCatBtns,
+        vaultAct1Btn = vaultAct1Btn,
+        vaultAct2Btn = vaultAct2Btn,
         vaultTabBtn = vaultTabBtn,
         vaultAllBtn = vaultAllBtn,
         vaultCraftBtn = vaultCraftBtn,

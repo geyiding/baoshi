@@ -100,7 +100,7 @@ local function refreshButtons()
         end
     else
         local sent = (Store.state.lab and Store.state.lab.sentDay == (Store.state.day or 1)) and (Store.state.lab.sentToday or 0) or 0
-        sendBtn:SetText("外检" .. Kit.FmtMoney(Economy.LabSendFee(S.piece), "金"))
+        sendBtn:SetText("外检" .. Kit.FmtMoney(Economy.LabSendFee(S.piece), "元"))
         sendBtn:SetDisabled(sent >= 2)
     end
     buyBtn:SetVisible(not fromCab)
@@ -110,7 +110,7 @@ local function refreshButtons()
 
     if not fromCab and S.seller then
         local tr = S.piece and S.piece.treat
-        buyBtn:SetText("收 " .. Kit.FmtMoney(S.seller.ask or 0, "金"))
+        buyBtn:SetText("收 " .. Kit.FmtMoney(S.seller.ask or 0, "元"))
         haggleBtn:SetText((tr and tr.known and tr.level == "处理") and "识破压价" or "压价")
     end
 end
@@ -322,7 +322,7 @@ function M.Build()
                     applyEnvironment()
                     refreshButtons()
                     if cert then
-                        Kit.ShowToast(cert.authentic and ("出证！-" .. Kit.FmtMoney(res, "金")) or ("检出处理货！-" .. Kit.FmtMoney(res, "金")), not cert.authentic)
+                        Kit.ShowToast(cert.authentic and ("出证！-" .. Kit.FmtMoney(res, "元")) or ("检出处理货！-" .. Kit.FmtMoney(res, "元")), not cert.authentic)
                         PieceDetailModal.Open(S.piece, {})
                     end
                 end)
@@ -393,7 +393,7 @@ function M.Build()
                 return
             end
             Audio.Play("click")
-            S.verdict = string.format("%s · 改口 %s金", reason or "让价", Kit.FmtMoney(newAsk or 0))
+            S.verdict = string.format("%s · 改口 %s元", reason or "让价", Kit.FmtMoney(newAsk or 0))
             refreshButtons()
         end,
     }

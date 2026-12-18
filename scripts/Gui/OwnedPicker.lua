@@ -415,7 +415,7 @@ function M.EnsureBuilt()
         top = 0,
         width = "100%",
         height = "100%",
-        backgroundColor = { 6, 9, 8, 224 },
+        backgroundColor = { 8, 10, 9, 122 },
         justifyContent = "center",
         alignItems = "center",
         visible = false,

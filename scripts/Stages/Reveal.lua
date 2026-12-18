@@ -459,7 +459,7 @@ function M.Build()
                 local cost = floor(cert.costPaid or 0)
                 if cost > 0 then
                     local mult = math.floor((cert.price / cost) * 10 + 0.5) / 10
-                    footLine = string.format("%s · 本%s→%s金(%.1f倍)", cert.originName, Kit.FmtMoney(cost), Kit.FmtMoney(cert.price), mult)
+                    footLine = string.format("%s · 本%s→%s元(%.1f倍)", cert.originName, Kit.FmtMoney(cost), Kit.FmtMoney(cert.price), mult)
                 else
                     footLine = string.format("%s · 亲挖直出 · 展柜 %d/%d", cert.originName, curN, cap)
                 end

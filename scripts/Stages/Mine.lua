@@ -428,7 +428,7 @@ local function checkMilestones(sh)
         Store.state.money = (Store.state.money or 0) + (nxt.gold or 0)
         Audio.Play("reveal", 0.82)
         if S and S.overlay then
-            S.overlay:TriggerBanner("深", nxt.title, string.format("里程碑赏金 +%d金", nxt.gold or 0), nil, false)
+            S.overlay:TriggerBanner("深", nxt.title, string.format("里程碑赏金 +%d元", nxt.gold or 0), nil, false)
         end
         Kit.RefreshChrome()
     end
