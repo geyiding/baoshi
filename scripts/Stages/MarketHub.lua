@@ -13,6 +13,7 @@ local Config = require("Config")
 local JadeData = require("Data/JadeData")
 local MetalData = require("Data/MetalData")
 local MultiData = require("Data/MultiData")
+local BeadData = require("Data/BeadData")
 local Pack = require("Core/Pack")
 local Audio = require("Core/Audio")
 local Gfx = require("Core/Gfx")
@@ -312,7 +313,8 @@ local S = nil
 ---@type table|nil
 local page, topbar, subContainer, backHubBtn, backHubInnerBtn, oreRowPanel
 local certNavRow, certPageLbl, certPrevBtn, certNextBtn, certEmptyLbl
-local meleeTabRow, meleeTabMeleeBtn, meleeTabAccBtn
+local meleeTabRow, meleeTabMeleeBtn, meleeTabAccBtn, meleeTabBeadBtn
+local beadNavRow, beadPageLbl, beadPrevBtn, beadNextBtn
 local metalRows, oreSellBtns = {}, {}
 local roughRows = {}
 local meleeRows = {}
@@ -391,6 +393,9 @@ refreshAll = function()
     if meleeTabRow then
         meleeTabRow:SetVisible(v == "melee_shop")
     end
+    if beadNavRow then
+        beadNavRow:SetVisible(v == "melee_shop" and (S.meleeTab == "beads"))
+    end
     if isMap then
         -- 俯视路线图画布每帧直读 Store.state，无需刷新卡片节点
     elseif S.view == "metal_shop" then
@@ -461,12 +466,62 @@ refreshAll = function()
         local tab = S.meleeTab or "melee"
         if meleeTabMeleeBtn then meleeTabMeleeBtn:SetActive(tab == "melee", "gold", false) end
         if meleeTabAccBtn then meleeTabAccBtn:SetActive(tab == "acc", "gold", false) end
-        if tab == "acc" then
+        if meleeTabBeadBtn then meleeTabBeadBtn:SetActive(tab == "beads", "gold", false) end
+        if tab == "beads" then
+            local allItems = {}
+            for _, bid in ipairs(BeadData.SHOP_BEADS or {}) do
+                allItems[#allItems + 1] = { bId = bid }
+            end
+            for _, cid in ipairs(BeadData.SHOP_CORDS or {}) do
+                allItems[#allItems + 1] = { cordId = cid }
+            end
+            local totalP = max(1, ceil(#allItems / 6))
+            S.beadPage = max(1, min(totalP, S.beadPage or 1))
+            if beadPageLbl then beadPageLbl:SetText(string.format("%d / %d 页", S.beadPage, totalP)) end
+            if beadPrevBtn then beadPrevBtn:SetDisabled(S.beadPage <= 1) end
+            if beadNextBtn then beadNextBtn:SetDisabled(S.beadPage >= totalP) end
+            local offset = (S.beadPage - 1) * 6
+            for i = 1, 6 do
+                local row = meleeRows[i]
+                local entry = allItems[offset + i]
+                if row then
+                    row.accId = nil
+                    row.sp = nil
+                    row.beadShopId = entry and entry.bId or nil
+                    row.cordShopId = entry and entry.cordId or nil
+                    if entry and entry.bId then
+                        local def = BeadData.ORGANICS[entry.bId]
+                        local cnt = 0
+                        local sk = BeadData.StackKey(def)
+                        for _, ex in ipairs(Store.state.beads or {}) do
+                            if BeadData.StackKey(ex) == sk then cnt = cnt + (ex.qty or 0) end
+                        end
+                        row.title:SetText(string.format("%s · 存%d", def.name, cnt))
+                        row.sub:SetText(def.sub or string.format("%d颗/包", def.packQty or 6))
+                        row.btn:SetText(Kit.FmtMoney(def.packPrice or 800, "金"))
+                        row.btn:SetDisabled((Store.state.money or 0) < (def.packPrice or 800))
+                        row.root:SetVisible(true)
+                    elseif entry and entry.cordId then
+                        local cdef = BeadData.CordDef(entry.cordId)
+                        local cnt = Store.CordCount(entry.cordId)
+                        row.title:SetText(string.format("%s · 存%d条", cdef.name, cnt))
+                        row.sub:SetText(string.format("%s · 加成+%d金", cdef.style or "手串编绳", cdef.bonus or 0))
+                        row.btn:SetText(Kit.FmtMoney(cdef.price or 180, "金"))
+                        row.btn:SetDisabled((Store.state.money or 0) < (cdef.price or 180))
+                        row.root:SetVisible(true)
+                    else
+                        row.root:SetVisible(false)
+                    end
+                end
+            end
+        elseif tab == "acc" then
             local accList = MultiData.ACCESSORY_ORDER or {}
             for i = 1, 6 do
                 local row = meleeRows[i]
                 local accId = accList[i]
                 if row then
+                    row.beadShopId = nil
+                    row.cordShopId = nil
                     if accId then
                         local def = MultiData.AccessoryDef(accId)
                         local cnt = (Store.state.accessories and Store.state.accessories[accId]) or 0
@@ -491,6 +546,8 @@ refreshAll = function()
                 local row = meleeRows[i]
                 local sp = meleeList[i]
                 if row then
+                    row.beadShopId = nil
+                    row.cordShopId = nil
                     if sp then
                         local cnt = MultiData.Count(Store.state, sp)
                         local cost = MultiData.PackCost(sp)
@@ -718,7 +775,7 @@ function M.Build()
         flexGrow = 1,
         flexBasis = 0,
         height = 36,
-        fontSize = 12.5,
+        fontSize = 12,
         onClick = function()
             if S then
                 S.meleeTab = "melee"
@@ -733,10 +790,26 @@ function M.Build()
         flexGrow = 1,
         flexBasis = 0,
         height = 36,
-        fontSize = 12.5,
+        fontSize = 12,
         onClick = function()
             if S then
                 S.meleeTab = "acc"
+                Audio.Play("click", 0.6)
+                refreshAll()
+            end
+        end,
+    }
+    meleeTabBeadBtn = Kit.Btn {
+        text = "散珠绳结",
+        variant = "secondary",
+        flexGrow = 1,
+        flexBasis = 0,
+        height = 36,
+        fontSize = 12,
+        onClick = function()
+            if S then
+                S.meleeTab = "beads"
+                S.beadPage = 1
                 Audio.Play("click", 0.6)
                 refreshAll()
             end
@@ -746,21 +819,53 @@ function M.Build()
         width = "100%",
         height = 36,
         flexDirection = "row",
-        gap = 8,
+        gap = 6,
         visible = false,
-        children = { meleeTabMeleeBtn, meleeTabAccBtn },
+        children = { meleeTabMeleeBtn, meleeTabAccBtn, meleeTabBeadBtn },
     }
     subChildren[#subChildren + 1] = meleeTabRow
 
     meleeRows = {}
     for i = 1, 6 do
-        local row = { sp = nil, accId = nil }
+        local row = { sp = nil, accId = nil, beadShopId = nil, cordShopId = nil }
         local t = UI.Label { text = "配石", fontSize = 13.5, fontFamily = "serif", fontWeight = "normal", fontColor = C.paper }
         local sub = UI.Label { text = "10颗/包", fontSize = 11, fontColor = C.text2 }
         local ico = Kit.Canvas {
             position = "relative", width = 38, height = 38, flexShrink = 0, pointerEvents = "none",
             onDraw = function(vg, _, _, cw, ch)
-                if row.accId then
+                if row.beadShopId then
+                    local def = BeadData.ORGANICS[row.beadShopId]
+                    if def then
+                        if row.beadShopId == "spacer_lotus_gold" or row.beadShopId == "guru_gold" or row.beadShopId == "turquoise" then
+                            Draw.ImageBox(vg, def.icon, cw * 0.5, ch * 0.5, 34, 34, 0, 1.0)
+                        else
+                            local rgb = def.rgb or { 0.9, 0.9, 0.9 }
+                            local r0 = floor(min(255, rgb[1] * 255))
+                            local g0 = floor(min(255, rgb[2] * 255))
+                            local b0 = floor(min(255, rgb[3] * 255))
+                            local cx, cy, rad = cw * 0.5, ch * 0.5, 14
+                            if def.shape == "barrel" then
+                                Draw.RoundRect(vg, cx - 14, cy - 10, 28, 20, 6, nvgRGBA(r0, g0, b0, 255), nvgRGBA(255, 244, 210, 110), 1.0)
+                            else
+                                local p = nvgRadialGradient and nvgRadialGradient(vg, cx - 4, cy - 4, 2, rad * 1.15, nvgRGBA(min(255, r0 + 75), min(255, g0 + 75), min(255, b0 + 75), 255), nvgRGBA(floor(r0 * 0.52), floor(g0 * 0.52), floor(b0 * 0.52), 255)) or nil
+                                nvgBeginPath(vg)
+                                nvgCircle(vg, cx, cy, rad)
+                                if p then nvgFillPaint(vg, p) else nvgFillColor(vg, nvgRGBA(r0, g0, b0, 255)) end
+                                nvgFill(vg)
+                            end
+                            nvgBeginPath(vg)
+                            nvgCircle(vg, cx - 4, cy - 4.5, 3.2)
+                            nvgFillColor(vg, nvgRGBA(255, 255, 255, 195))
+                            nvgFill(vg)
+                        end
+                    end
+                elseif row.cordShopId then
+                    local cdef = BeadData.CordDef(row.cordShopId)
+                    local rgb = cdef.rgb or { 0.8, 0.2, 0.2 }
+                    local tc = (row.cordShopId == "red_silk") and nil
+                        or nvgRGBA(floor(min(255, rgb[1] * 255)), floor(min(255, rgb[2] * 255)), floor(min(255, rgb[3] * 255)), 255)
+                    Draw.ImageBox(vg, cdef.icon, cw * 0.5, ch * 0.5, 34, 34, 0, 1.0, tc)
+                elseif row.accId then
                     local def = MultiData.AccessoryDef(row.accId)
                     if def and def.icon then
                         Draw.ImageBox(vg, def.icon, cw * 0.5, ch * 0.5, 34, 34, 0, 1.0)
@@ -778,6 +883,36 @@ function M.Build()
             end,
         }
         row.buy = function()
+            if row.beadShopId then
+                local def = BeadData.ORGANICS[row.beadShopId]
+                local cost = (def and def.packPrice) or 800
+                if not Economy.SpendMoney(cost, "购入" .. (def and def.name or "散珠")) then
+                    Kit.ShowToast("金币不足", true)
+                    return
+                end
+                local spec = BeadData.MakeOrganicBead(row.beadShopId)
+                local qty = (def and def.packQty) or 6
+                Store.AddBeads(spec, qty)
+                Store.Flush()
+                Audio.Play("coin")
+                Kit.ShowToast(string.format("%s +%d颗", def.name, qty))
+                refreshAll()
+                return
+            end
+            if row.cordShopId then
+                local cdef = BeadData.CordDef(row.cordShopId)
+                local cost = cdef.price or 180
+                if not Economy.SpendMoney(cost, "购入" .. cdef.name) then
+                    Kit.ShowToast("金币不足", true)
+                    return
+                end
+                Store.AddCord(row.cordShopId, 1)
+                Store.Flush()
+                Audio.Play("coin")
+                Kit.ShowToast(string.format("购入 %s +1条", cdef.name))
+                refreshAll()
+                return
+            end
             if row.accId then
                 local def = MultiData.AccessoryDef(row.accId)
                 local cost = (def and def.price) or 3500
@@ -821,6 +956,33 @@ function M.Build()
         meleeRows[i] = row
         subChildren[#subChildren + 1] = row.root
     end
+
+    beadPrevBtn = Kit.Btn {
+        text = "上页", variant = "secondary", width = 76, height = 34, fontSize = 12,
+        onClick = function()
+            if S and (S.beadPage or 1) > 1 then
+                S.beadPage = S.beadPage - 1
+                Audio.Play("click", 0.5)
+                refreshAll()
+            end
+        end,
+    }
+    beadPageLbl = UI.Label { text = "1 / 2 页", fontSize = 12, fontColor = C.text2, flexGrow = 1, textAlign = "center" }
+    beadNextBtn = Kit.Btn {
+        text = "下页", variant = "secondary", width = 76, height = 34, fontSize = 12,
+        onClick = function()
+            if S then
+                S.beadPage = (S.beadPage or 1) + 1
+                Audio.Play("click", 0.5)
+                refreshAll()
+            end
+        end,
+    }
+    beadNavRow = UI.Panel {
+        width = "100%", height = 36, flexDirection = "row", alignItems = "center", gap = 8, visible = false,
+        children = { beadPrevBtn, beadPageLbl, beadNextBtn },
+    }
+    subChildren[#subChildren + 1] = beadNavRow
 
     moldRows = {}
     for i = 1, 4 do
@@ -1266,6 +1428,7 @@ function M.Enter(data)
     S = {
         view = initView,
         meleeTab = data.meleeTab or "melee",
+        beadPage = 1,
         certPage = certPage,
         pulseT = 0,
         hotspots = {},
@@ -1298,6 +1461,7 @@ function M._GetQa()
         topbar = topbar,
         backHubInnerBtn = backHubInnerBtn,
         meleeRows = meleeRows,
+        meleeTabBeadBtn = meleeTabBeadBtn,
         Economy = Economy,
     }
 end

@@ -15,6 +15,7 @@ local Species = require("Data/Species")
 local Rough = require("Gem/Rough")
 local Judge = require("Core/Judge")
 local Economy = require("Core/Economy")
+local BeadData = require("Data/BeadData")
 local Bench = require("Stages/Bench")
 local App = require("App")
 
@@ -204,10 +205,12 @@ local function buildSplitPieces(xtal, xtalVol, roughCt, sp, splitN)
         end
         local poly = Poly.BuildPolytope(subPlanes)
         local vol = Poly.VolumeOf(poly)
-        local subRoughCt = vol * (Config.ROUGH_MM ^ 3) * 1e-3 * sp.density / 0.2
-        if #poly.faces < 5 or vol < 0.04 or subRoughCt < 0.22 then
+        local rawCtNoMul = vol * (Config.ROUGH_MM ^ 3) * 1e-3 * sp.density / 0.2
+        if #poly.faces < 5 or vol < 0.04 or rawCtNoMul < 0.22 then
             return nil
         end
+        local cMul = (S and S.sess and S.sess.rough and tonumber(S.sess.rough.caratMul)) or 1.0
+        local subRoughCt = rawCtNoMul * cMul
         local b = Poly.BoundsOf(poly)
         pieces[#pieces + 1] = {
             planes = subPlanes,
@@ -425,7 +428,23 @@ function M.Build()
                 right = 20,
                 bottom = 22,
                 flexDirection = "row",
+                gap = 8,
                 children = {
+                    Kit.Btn {
+                        text = "磨珠",
+                        variant = "jade",
+                        width = 96,
+                        paddingHorizontal = 4,
+                        onClick = function()
+                            if not S or not S.sess or not S.sess.rough then return end
+                            local spec, qty = BeadData.MakeGemBeadsFromRough(S.sess.rough, S.sess.roughCt, "faceted")
+                            Store.AddBeads(spec, qty)
+                            Store.Flush()
+                            Audio.Play("sparkle", 0.85)
+                            Kit.ShowToast(string.format("磨制 %s ×%d颗，已入珠匣", spec.name or "宝珠", qty))
+                            App.Goto("workshop", {})
+                        end,
+                    },
                     Kit.Btn {
                         text = "开始刻面",
                         variant = "primary",
@@ -460,6 +479,8 @@ function M.Build()
                                         clarity = r0.clarity,
                                         rare = r0.rare,
                                         phenom = r0.phenom,
+                                        caratMul = r0.caratMul,
+                                        giantTag = r0.giantTag,
                                         originId = r0.originId,
                                         originName = r0.originName,
                                         costPaid = r0.costPaid and math.floor(r0.costPaid / S.splitN) or nil,
@@ -513,12 +534,13 @@ function M.Enter(data)
         end
         local xVol = rgh.xtalVol or Poly.VolumeOf(Poly.BuildPolytope(xPts))
         local sp = Species.SPECIES[rgh.species] or Species.SPECIES.amethyst
+        local cMul = tonumber(rgh.caratMul) or 1.0
         App.session = {
             rough = rgh,
             crackInside = false,
             xtal = rawXtal,
             xtalVol = xVol,
-            roughCt = rgh.roughCt or (xVol * (Config.ROUGH_MM ^ 3) * 1e-3 * sp.density / 0.2),
+            roughCt = rgh.roughCt or (xVol * (Config.ROUGH_MM ^ 3) * 1e-3 * sp.density / 0.2 * cMul),
         }
     elseif not App.session or not App.session.xtal then
         local rough = Rough.MakeRough(4242, { force = (data and data.species) or "sapphire" })
@@ -594,7 +616,8 @@ function M.Enter(data)
                     local vol = nc.unitVol * (f.s ^ 3)
                     f.cut = nc.cut
                     f.yield = vol / max(1e-6, pc.vol)
-                    f.ct = vol * (Config.ROUGH_MM ^ 3) * 1e-3 * sp.density / 0.2
+                    local cMul = tonumber(rough.caratMul) or 1.0
+                    f.ct = vol * (Config.ROUGH_MM ^ 3) * 1e-3 * sp.density / 0.2 * cMul
                     f.estVal = Judge.EstimatePlanValue(rough, id, f.ct, sess.crackInside)
                     sumCt = sumCt + f.ct
                     sumVol = sumVol + vol

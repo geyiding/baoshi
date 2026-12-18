@@ -565,11 +565,11 @@ local DEFAULT_STONE_HUE = {
 function M.GetProgressTier(st)
     st = st or Store.state or {}
     local fame = st.fame or 0
-    local ud = st.unlockedDistricts or {}
-    local deep = (st.stats and st.stats.deepestFloor) or 1
-    if fame >= 140 or ud.kimberlite then return 4 end
-    if fame >= 65 or ud.mogok or ud.muzo then return 3 end
-    if fame >= 20 or ud.hpakant or deep >= 3 then return 2 end
+    local sh = Store.GetMineShaft and Store.GetMineShaft("local_pit") or (st.mineShaft)
+    local deepM = max((sh and sh.totalM) or 0, (st.stats and st.stats.deepestM) or 0)
+    if fame >= 140 or deepM >= 240 then return 4 end
+    if fame >= 65 or deepM >= 100 then return 3 end
+    if fame >= 20 or deepM >= 25 then return 2 end
     return 1
 end
 
@@ -843,6 +843,11 @@ end
 function M.PieceMatchesOrder(piece, ord)
     if not piece or not ord or piece.master then return false end
     if (piece.grade or 0) < (ord.minGrade or 2) then return false end
+    if ord.kind == "bracelet" or (ord.kind == "multi" and ord.product == "beads") then
+        if piece.kind == "bracelet" then
+            return true
+        end
+    end
     if piece.kind ~= ord.kind then return false end
     if ord.kind == "metal" then
         if ord.metal and piece.metal ~= ord.metal then return false end
@@ -944,6 +949,16 @@ end
 
 local function pieceSpecSnapshot(piece)
     if not piece then return nil end
+    if piece.kind == "bracelet" then
+        return {
+            kind = "bracelet",
+            product = "bracelet",
+            cordId = piece.cordId or "elastic",
+            beadCount = piece.beadCount or #(piece.items or {}),
+            loops = piece.loops or 1,
+            grade = piece.grade or 3,
+        }
+    end
     if piece.kind == "multi" then
         return {
             kind = "multi",
@@ -2320,6 +2335,7 @@ function M.RefreshPieceAppraisal(piece)
             shape = piece.shape or 1.0,
             product = piece.product or "buckle",
             metal = piece.metal,
+            relicMul = piece.relicMul,
             treat = piece.treat,
         })
     elseif piece.kind == "gem" then
@@ -2345,6 +2361,8 @@ function M.RefreshPieceAppraisal(piece)
         local seats, n = MultiData.DecodeSeats(piece.seats)
         local ev = MultiData.Evaluate(seats, n)
         out = MultiData.JudgeTennis(ev, piece.craft or 0.85, piece.metal or "gold", piece.product or "tennis", piece.accessory)
+    elseif piece.kind == "bracelet" then
+        out = require("Data/BeadData").JudgeBracelet(piece)
     end
     if out then
         piece.price = out.value

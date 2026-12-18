@@ -333,6 +333,7 @@ function M.EvalPick(rough, fieldB, kind, mat, fast)
             polish = 1.0,
             shape = 1.0,
             product = kind,
+            relicMul = rough and rough.relicMul,
         })
         return {
             fit = 1.0,
@@ -436,6 +437,7 @@ function M.EvalPick(rough, fieldB, kind, mat, fast)
         polish = 1.0,
         shape = 1.0,
         product = kind,
+        relicMul = rough and rough.relicMul,
     })
     return {
         fit = fit,

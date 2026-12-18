@@ -117,6 +117,8 @@ local function freshState()
         seenAuctionGuide = false,
         ingots = { silver = 2, gold = 1, rose = 0, platinum = 0 },
         molds = { band_mold = true },
+        beads = {},
+        cords = { elastic = 99, red_silk = 2, wax_green = 0, wax_brown = 0, gold_braid = 0 },
         showcasePieceId = nil,
         minerGuideDay = 0,
         mineShaft = nil,
@@ -156,11 +158,18 @@ local function sanitizeMineShaft(raw, dayNow)
     local seed = math.max(0, math.floor(tonumber(raw.seed) or 0))
     if seed <= 0 then return nil end
     local seam = math.max(0, math.floor(tonumber(raw.seam) or 0))
-    local baseM = round1(math.max(seam * 10.0, tonumber(raw.baseM) or (seam * 10.0)))
-    local slabM = round1(math.max(0, math.min(10.0, tonumber(raw.slabM) or 0)))
-    local totalM = round1(math.max(baseM + slabM, tonumber(raw.totalM) or 0))
+    local isV2 = (tonumber(raw.shaftVer) or 1) >= 2
+    local baseM, slabM
+    if isV2 then
+        baseM = round1(math.max(seam * 1.0, tonumber(raw.baseM) or (seam * 1.0)))
+        slabM = round1(math.max(0, math.min(1.0, tonumber(raw.slabM) or 0)))
+    else
+        baseM = round1(seam * 1.0)
+        slabM = round1(math.max(0, math.min(1.0, (tonumber(raw.slabM) or 0) * 0.1)))
+    end
+    local totalM = round1(baseM + slabM)
     local dayRef = math.max(1, math.floor(tonumber(raw.dayRef) or (dayNow or 1)))
-    local dayStartM = round1(math.max(0, math.min(totalM, tonumber(raw.dayStartM) or totalM)))
+    local dayStartM = round1(math.max(0, math.min(totalM, isV2 and (tonumber(raw.dayStartM) or totalM) or totalM)))
     local ops = {}
     if type(raw.ops) == "table" then
         for _, op in ipairs(raw.ops) do
@@ -175,6 +184,7 @@ local function sanitizeMineShaft(raw, dayNow)
         end
     end
     return {
+        shaftVer = 2,
         seam = seam,
         seed = seed,
         baseM = baseM,
@@ -193,13 +203,17 @@ local function sanitizeMineShaft(raw, dayNow)
 end
 
 local function sanitizeMinePermit(raw, dayNow)
-    if type(raw) ~= "table" or type(raw.districtId) ~= "string" or raw.districtId == "" then
-        return nil
-    end
+    if type(raw) ~= "table" then return nil end
+    -- 单次进矿证：旧版终身买断标记(owned==true且非singleUse)迁移为未持证
+    if raw.owned == true and raw.singleUse ~= true then return nil end
+    local dId = type(raw.districtId) == "string" and raw.districtId or ""
+    if dId == "" then return nil end
     return {
-        districtId = raw.districtId,
+        districtId = "local_pit",
         day = math.max(1, math.floor(tonumber(raw.day) or (dayNow or 1))),
         paid = math.max(0, math.floor(tonumber(raw.paid) or 0)),
+        free = raw.free == true,
+        singleUse = true,
     }
 end
 
@@ -269,6 +283,9 @@ local function reappraiseSavedPiece(p, st)
         local seats, n = MultiData.DecodeSeats(p.seats)
         local ev = MultiData.Evaluate(seats, n)
         local out = MultiData.JudgeTennis(ev, p.craft or 0.85, p.metal or "gold", p.product or "tennis", p.accessory)
+        outVal = out and out.value
+    elseif p.kind == "bracelet" then
+        local out = require("Data/BeadData").JudgeBracelet(p)
         outVal = out and out.value
     end
     if not outVal or outVal <= 0 then return end
@@ -687,27 +704,46 @@ local function normalizeState(d)
     end
     st.mineShaft = sanitizeMineShaft(d.mineShaft, st.day)
     st.mineShafts = {}
+    local bestSh = st.mineShaft
     if type(d.mineShafts) == "table" then
         for k, v in pairs(d.mineShafts) do
             if type(k) == "string" and k ~= "" then
                 local clean = sanitizeMineShaft(v, st.day)
-                if clean then
-                    st.mineShafts[k] = clean
+                if clean and ((not bestSh) or (clean.totalM or 0) > (bestSh.totalM or 0)) then
+                    bestSh = clean
                 end
             end
         end
     end
-    if st.mineShaft and not st.mineShafts.local_pit then
-        st.mineShafts.local_pit = st.mineShaft
-    elseif st.mineShafts.local_pit then
-        st.mineShaft = st.mineShafts.local_pit
-    end
-    for _, sh in pairs(st.mineShafts) do
-        if sh.totalM and sh.totalM > (st.stats.deepestM or 0) then
-            st.stats.deepestM = sh.totalM
+    if bestSh then
+        st.mineShaft = bestSh
+        st.mineShafts.local_pit = bestSh
+        if (bestSh.totalM or 0) > (st.stats.deepestM or 0) then
+            st.stats.deepestM = bestSh.totalM
         end
     end
+    st.activeDistrict = "local_pit"
+    st.unlockedDistricts = { local_pit = true }
     st.minePermit = sanitizeMinePermit(d.minePermit, st.day)
+    st.beads = {}
+    if type(d.beads) == "table" then
+        for _, b in ipairs(d.beads) do
+            if type(b) == "table" and (tonumber(b.qty) or 0) > 0 then
+                b.id = (type(b.id) == "string" and b.id ~= "") and b.id or M.NewId()
+                b.qty = math.max(1, math.floor(tonumber(b.qty) or 1))
+                st.beads[#st.beads + 1] = b
+            end
+        end
+    end
+    if type(d.cords) == "table" then
+        st.cords = {
+            elastic = 99,
+            red_silk = math.max(0, math.floor(tonumber(d.cords.red_silk) or 0)),
+            wax_green = math.max(0, math.floor(tonumber(d.cords.wax_green) or 0)),
+            wax_brown = math.max(0, math.floor(tonumber(d.cords.wax_brown) or 0)),
+            gold_braid = math.max(0, math.floor(tonumber(d.cords.gold_braid) or 0)),
+        }
+    end
     local pv = math.floor(tonumber(d.priceVer) or 1)
     if pv < PRICE_VER then
         st.money = math.max(Config.START_MONEY, math.floor((tonumber(st.money) or 0) * 10))
@@ -889,6 +925,8 @@ local function packCloudData()
         seenAuctionGuide = st.seenAuctionGuide,
         ingots = st.ingots,
         molds = st.molds,
+        beads = st.beads,
+        cords = st.cords,
         showcasePieceId = st.showcasePieceId,
         minerGuideDay = st.minerGuideDay,
         mineShaft = st.mineShaft,
@@ -1065,6 +1103,8 @@ function M.FetchCloud(cb)
                             seenAuctionGuide = cProg and cProg.seenAuctionGuide,
                             ingots = cProg and cProg.ingots,
                             molds = cProg and cProg.molds,
+                            beads = cProg and cProg.beads,
+                            cords = cProg and cProg.cords,
                             showcasePieceId = cProg and cProg.showcasePieceId,
                             minerGuideDay = cProg and cProg.minerGuideDay,
                             mineShaft = cProg and cProg.mineShaft,
@@ -1196,32 +1236,44 @@ function M.Reset()
     notifyStatus()
 end
 
-function M.GetMineShaft(districtId)
+function M.HasMinePermit()
+    local st = M.state
+    local p = st and st.minePermit
+    return type(p) == "table" and p.districtId == "local_pit" and p.owned ~= true
+end
+
+function M.ConsumeMinePermit()
+    local st = M.state
+    if not st or not st.minePermit then return end
+    st.minePermit = nil
+    M.MarkDirty()
+    M.Flush()
+end
+
+function M.GetMineShaft(_)
     local st = M.state
     if not st then return nil end
-    local dId = (type(districtId) == "string" and districtId ~= "") and districtId or "local_pit"
-    if type(st.mineShafts) == "table" and type(st.mineShafts[dId]) == "table" then
-        return st.mineShafts[dId]
+    if type(st.mineShafts) == "table" and type(st.mineShafts.local_pit) == "table" then
+        return st.mineShafts.local_pit
     end
-    if dId == "local_pit" and type(st.mineShaft) == "table" then
+    if type(st.mineShaft) == "table" then
         return st.mineShaft
     end
     return nil
 end
 
-function M.EnsureMineShaft(districtId)
+function M.EnsureMineShaft(_)
     M.state = M.state or freshState()
-    local dId = (type(districtId) == "string" and districtId ~= "") and districtId or "local_pit"
+    local dId = "local_pit"
+    M.state.activeDistrict = dId
     local curDay = math.max(1, math.floor(tonumber(M.state.day) or 1))
     M.state.mineShafts = type(M.state.mineShafts) == "table" and M.state.mineShafts or {}
-    local raw = M.state.mineShafts[dId]
-    if not raw and dId == "local_pit" then
-        raw = M.state.mineShaft
-    end
+    local raw = M.state.mineShafts[dId] or M.state.mineShaft
     local sh = sanitizeMineShaft(raw, curDay)
     if not sh then
         local seed = ((os.time() * 97 + math.random(1, 999) + hashDistrict(dId)) % 89999) + 1000
         sh = {
+            shaftVer = 2,
             seam = 0,
             seed = seed,
             baseM = 0,
@@ -1244,9 +1296,7 @@ function M.EnsureMineShaft(districtId)
         M.MarkDirty()
     end
     M.state.mineShafts[dId] = sh
-    if dId == "local_pit" then
-        M.state.mineShaft = sh
-    end
+    M.state.mineShaft = sh
     return sh
 end
 
@@ -1730,6 +1780,114 @@ end
 
 function M.CanMountPiece(p)
     return type(p) == "table" and not p.master and p.kind == "jade" and p.product == "cabochon" and not p.metal
+end
+
+function M.CanMountInBracelet(p)
+    if type(p) ~= "table" or p.master then return false end
+    if p.kind == "jade" then
+        local prod = p.product or (p.design and "carving" or "buckle")
+        return prod == "buckle" or prod == "plaque" or prod == "carving" or prod == "cabochon"
+    elseif p.kind == "metal" then
+        return p.product == "lock"
+    elseif p.kind == "gem" then
+        return (p.mount == "pendant")
+    end
+    return false
+end
+
+function M.BraceletCharmCandidates()
+    local out = {}
+    for _, p in ipairs(M.state and M.state.pieces or {}) do
+        if M.CanMountInBracelet(p) then
+            out[#out + 1] = p
+        end
+    end
+    return out
+end
+
+function M.AddBeads(beadSpec, qty)
+    M.state = M.state or freshState()
+    M.state.beads = M.state.beads or {}
+    qty = math.max(1, math.floor(tonumber(qty) or 1))
+    if type(beadSpec) ~= "table" then return nil end
+    local BeadData = require("Data/BeadData")
+    local sk = BeadData.StackKey(beadSpec)
+    for _, ex in ipairs(M.state.beads) do
+        if BeadData.StackKey(ex) == sk then
+            ex.qty = (tonumber(ex.qty) or 0) + qty
+            M.MarkDirty()
+            return ex
+        end
+    end
+    local copy = {}
+    for k, v in pairs(beadSpec) do
+        copy[k] = v
+    end
+    copy.id = copy.id or M.NewId()
+    copy.qty = qty
+    table.insert(M.state.beads, 1, copy)
+    M.MarkDirty()
+    return copy
+end
+
+function M.FindBead(id)
+    for _, b in ipairs((M.state and M.state.beads) or {}) do
+        if b.id == id then return b end
+    end
+    return nil
+end
+
+function M.TakeBeads(id, qty)
+    local list = M.state and M.state.beads
+    if type(list) ~= "table" then return false end
+    qty = math.max(1, math.floor(tonumber(qty) or 1))
+    for i = 1, #list do
+        local b = list[i]
+        if b.id == id then
+            if (b.qty or 0) < qty then return false end
+            b.qty = b.qty - qty
+            if b.qty <= 0 then
+                table.remove(list, i)
+            end
+            M.MarkDirty()
+            return true
+        end
+    end
+    return false
+end
+
+function M.TotalBeadCount()
+    local tot = 0
+    for _, b in ipairs((M.state and M.state.beads) or {}) do
+        tot = tot + math.max(0, math.floor(tonumber(b.qty) or 0))
+    end
+    return tot
+end
+
+function M.CordCount(cordId)
+    if cordId == "elastic" then return 99 end
+    local cords = M.state and M.state.cords
+    return cords and math.max(0, math.floor(tonumber(cords[cordId]) or 0)) or 0
+end
+
+function M.AddCord(cordId, qty)
+    if not cordId or cordId == "elastic" then return 99 end
+    M.state = M.state or freshState()
+    M.state.cords = M.state.cords or { elastic = 99, red_silk = 2, wax_green = 0, wax_brown = 0, gold_braid = 0 }
+    local nextV = M.CordCount(cordId) + math.max(1, math.floor(tonumber(qty) or 1))
+    M.state.cords[cordId] = nextV
+    M.MarkDirty()
+    return nextV
+end
+
+function M.TakeCord(cordId, qty)
+    if not cordId or cordId == "elastic" then return true end
+    local cur = M.CordCount(cordId)
+    local need = math.max(1, math.floor(tonumber(qty) or 1))
+    if cur < need then return false end
+    M.state.cords[cordId] = cur - need
+    M.MarkDirty()
+    return true
 end
 
 function M.CabinetPieces()

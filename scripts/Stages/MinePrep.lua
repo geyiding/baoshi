@@ -1,4 +1,4 @@
--- 矿口整备过渡页：下矿前查看体力、工具行装（预留后续养成位）与实时矿囊背包
+-- 矿口整备过渡页：单一深渊矿洞、单次入矿开采证、无极纵深勘测与实时矿囊背包
 local UI = require("urhox-libs/UI")
 local Theme = require("Gui/Theme")
 local Draw = require("Gui/Draw")
@@ -33,18 +33,15 @@ local page, viewBagWrap, viewBagBtn, startBtnWrap, startBtn
 local permitOverlay, permitCancelWrap, permitCancelBtn, permitBuyWrap, permitBuyBtn
 
 local function activePermit()
-    local st = Store.state
-    local p = st and st.minePermit
-    if type(p) == "table" and type(p.districtId) == "string" and MineData.DISTRICTS[p.districtId] then
-        return p
+    if Store.HasMinePermit and Store.HasMinePermit() then
+        return Store.state and Store.state.minePermit
     end
     return nil
 end
 
 local function syncSelectedDepth()
     if not S then return end
-    local dId = S.selDistrict or "local_pit"
-    local sh = Store.GetMineShaft and Store.GetMineShaft(dId) or nil
+    local sh = Store.GetMineShaft and Store.GetMineShaft("local_pit") or nil
     S.totalDepthM = (sh and sh.totalM) or 0
     S.seam = (sh and sh.seam) or 0
 end
@@ -52,16 +49,11 @@ end
 local function refreshStartBtn()
     if not S or not startBtn then return end
     local permit = activePermit()
+    syncSelectedDepth()
     if permit then
-        if S.selDistrict ~= permit.districtId then
-            S.selDistrict = permit.districtId
-            Store.state.activeDistrict = permit.districtId
-            MinePreload.SetDistrict(permit.districtId)
-            syncSelectedDepth()
-        end
-        startBtn:SetText(((S.totalDepthM or 0) >= 0.3) and "继续下矿" or "开始下矿")
+        startBtn:SetText(((S.totalDepthM or 0) >= 0.3) and "继续深掘" or "开始下矿")
     else
-        startBtn:SetText("办理开采证")
+        startBtn:SetText("办理入矿证")
     end
 end
 
@@ -71,7 +63,7 @@ local function buildToolCards(st)
     local licBadge = "未办理"
     local licSkin = "gold"
     if permit then
-        licBadge = MineData.GetDistrict(permit.districtId).short or "已办"
+        licBadge = "本次有效"
         licSkin = "jade"
     end
     return {
@@ -125,19 +117,20 @@ local function computeLayout(w, h)
     local viewBtnX = panelX + panelW - 14 - viewBtnW
     local viewBtnY = bagY + 21
 
-    local mw = min(w - 20, 376)
-    local mh = compact and 504 or 548
+    local mw = min(w - 22, 368)
+    local mh = compact and 378 or 402
     local mx = floor((w - mw) * 0.5)
     local my = floor((h - mh) * 0.5)
-    local hdrH = compact and 46 or 50
-    local rowH = compact and 64 or 72
-    local rowGap = compact and 6 or 7
-    local rowsY = my + hdrH + 4
+    local hdrH = compact and 44 or 48
+    local cardH = compact and 64 or 70
     local rowX = mx + 14
     local rowW = mw - 28
-    local footY = my + mh - 86
-    local btnY = my + mh - 54
-    local btnH = 40
+    local zonesY = my + hdrH + cardH + (compact and 12 or 16)
+    local zoneH = compact and 46 or 50
+    local zoneGap = compact and 8 or 10
+    local footY = my + mh - (compact and 72 or 80)
+    local btnY = my + mh - (compact and 48 or 54)
+    local btnH = compact and 38 or 40
     local cancelW = 88
     local buyW = rowW - cancelW - 10
 
@@ -168,11 +161,12 @@ local function computeLayout(w, h)
         mx = mx,
         my = my,
         hdrH = hdrH,
-        rowH = rowH,
-        rowGap = rowGap,
-        rowsY = rowsY,
+        cardH = cardH,
         rowX = rowX,
         rowW = rowW,
+        zonesY = zonesY,
+        zoneH = zoneH,
+        zoneGap = zoneGap,
         footY = footY,
         btnY = btnY,
         btnH = btnH,
@@ -242,11 +236,9 @@ end
 local function refreshPermitModal()
     if not S or not permitBuyBtn then return end
     local st = Store.state
-    local permit = activePermit()
-    local dId = S.modalSel or S.selDistrict or "local_pit"
-    local fee, isRescue = MineData.PermitFee(st, dId)
-    local held = (permit ~= nil and permit.districtId == dId)
-    local avail = (st and tonumber(st.money) or 0) + (permit and tonumber(permit.paid) or 0)
+    local held = activePermit() ~= nil
+    local fee, isRescue = MineData.PermitFee(st, S.totalDepthM or 0)
+    local avail = (st and tonumber(st.money) or 0)
     local canAfford = held or isRescue or (avail >= fee)
 
     if held then
@@ -254,19 +246,15 @@ local function refreshPermitModal()
         permitBuyBtn:SetActive(true, "gold", false)
         permitBuyBtn:SetDisabled(false)
     elseif isRescue then
-        permitBuyBtn:SetText("领救助证")
+        permitBuyBtn:SetText("免费领单次证")
         permitBuyBtn:SetActive(true, "gold", false)
         permitBuyBtn:SetDisabled(false)
     elseif not canAfford then
         permitBuyBtn:SetText("金币不足")
         permitBuyBtn:SetActive(false, "ink", true)
         permitBuyBtn:SetDisabled(true)
-    elseif permit ~= nil then
-        permitBuyBtn:SetText("换办此证")
-        permitBuyBtn:SetActive(true, "gold", false)
-        permitBuyBtn:SetDisabled(false)
     else
-        permitBuyBtn:SetText("办理此证")
+        permitBuyBtn:SetText(string.format("办单次证（%s金）", Kit.FmtMoney(fee)))
         permitBuyBtn:SetActive(true, "gold", false)
         permitBuyBtn:SetDisabled(false)
     end
@@ -274,8 +262,6 @@ end
 
 local function openPermitModal()
     if not S then return end
-    local permit = activePermit()
-    S.modalSel = (permit and permit.districtId) or S.selDistrict or "local_pit"
     S.permitOpen = true
     S.lastW, S.lastH = 0, 0
     syncLayout(CanvasMetrics.Width(), CanvasMetrics.Height())
@@ -290,43 +276,34 @@ local function startDive()
     if not S then return end
     local permit = activePermit()
     if not permit then
+        S.autoDiveAfterBuy = true
         Audio.Play("click", 0.65)
         openPermitModal()
         return
     end
     Audio.Play("lantern_on", 0.80)
-    App.Goto("mine", { districtId = permit.districtId, fromPrep = true })
+    App.Goto("mine", { districtId = "local_pit", fromPrep = true })
 end
 
 local function confirmPermitAction()
     if not S then return false end
     local st = Store.state
-    local dId = S.modalSel or S.selDistrict or "local_pit"
-    local dist = MineData.GetDistrict(dId)
-    local permit = activePermit()
-
-    if permit and permit.districtId == dId then
+    if activePermit() then
         closePermitModal()
         startDive()
         return true
     end
 
-    local fee, isRescue = MineData.PermitFee(st, dId)
-    local oldPaid = (permit and tonumber(permit.paid)) or 0
-    local avail = (st and tonumber(st.money) or 0) + oldPaid
+    local fee, isRescue = MineData.PermitFee(st, S.totalDepthM or 0)
+    local avail = (st and tonumber(st.money) or 0)
     if not isRescue and avail < fee then
         Audio.Play("tink", 0.6)
         Kit.ShowToast("金币不足", true)
         return false
     end
 
-    if permit and oldPaid > 0 then
-        local oldDist = MineData.GetDistrict(permit.districtId)
-        Economy.AddMoney(oldPaid, "退还旧开采证：" .. (oldDist and oldDist.name or permit.districtId))
-    end
-
     if not isRescue and fee > 0 then
-        local ok = Economy.SpendMoney(fee, "办理开采证：" .. dist.name)
+        local ok = Economy.SpendMoney(fee, "办理深渊矿洞单次开采证")
         if not ok then
             Kit.ShowToast("金币不足", true)
             return false
@@ -334,20 +311,30 @@ local function confirmPermitAction()
     end
 
     local curDay = max(1, floor(tonumber(st.day) or 1))
-    local paidAmt = isRescue and 0 or fee
-    st.minePermit = { districtId = dId, day = curDay, paid = paidAmt }
-    st.activeDistrict = dId
-    S.selDistrict = dId
-    MinePreload.SetDistrict(dId)
+    st.minePermit = {
+        districtId = "local_pit",
+        day = curDay,
+        paid = isRescue and 0 or fee,
+        free = isRescue == true,
+        singleUse = true,
+    }
+    st.activeDistrict = "local_pit"
+    MinePreload.SetDistrict("local_pit")
     syncSelectedDepth()
     Store.MarkDirty()
     Store.Flush()
 
     Audio.Play("stamp", 0.85)
+    local autoDive = S.autoDiveAfterBuy == true
+    S.autoDiveAfterBuy = false
     closePermitModal()
     refreshStartBtn()
     Kit.RefreshChrome()
-    Kit.ShowToast(isRescue and "已领老坑临时证" or string.format("已办%s开采证", dist.short or dist.name))
+    if autoDive then
+        startDive()
+    else
+        Kit.ShowToast(isRescue and "已领学徒单次开采证 · 本次下矿有效" or "已办深渊单次证 · 进矿后核销")
+    end
     return true
 end
 
@@ -434,10 +421,10 @@ function M.Build()
             nvgFillPaint(vg, botGrad)
             nvgFill(vg)
 
-            -- 标题区
-            local dist = MineData.GetDistrict(S.selDistrict or "local_pit")
+            local dist = MineData.GetDistrict("local_pit")
+            local zone = MineData.ShaftZone(S.totalDepthM or 0)
             Draw.TextFit(vg, w * 0.5, ly.hdrY + 12, "矿口整备", w - 40, 21, C.gold, "c", "m", "serif", "bold", 1.2)
-            local depthSub = string.format("%s · 已掘 %.1f米 · 第%d段", dist.name, S.totalDepthM or 0, (S.seam or 0) + 1)
+            local depthSub = string.format("%s · %s · 已掘 %.1f米", dist.name, zone.short, S.totalDepthM or 0)
             Draw.TextFit(vg, w * 0.5, ly.hdrY + 34, depthSub, w - 40, 12, C.paper2, "c", "m", "serif", "normal", 0.6)
 
             -- 体力条面板
@@ -463,7 +450,7 @@ function M.Build()
             nvgFillPaint(vg, nvgLinearGradient(vg, barX, barY, barX + barW, barY, nvgRGBA(58, 174, 118, 245), nvgRGBA(242, 202, 98, 248)))
             nvgFill(vg)
 
-            -- 工具行装（3 格占位，预留未来养成）
+            -- 工具行装
             Draw.NineSlice(vg, "Textures/UI/panel_jade_modal.png", px, ly.toolsY, pw, ly.toolsH, MODAL_SLICE, 0.96)
             drawSectionBanner(vg, w * 0.5, ly.toolsY + 2, "工具行装")
 
@@ -483,7 +470,7 @@ function M.Build()
                     Draw.ImageBox(vg, "Textures/UI/cert_seal_gold.png", sx + ly.slotSz - 12, sy0 + ly.slotSz - 12, 22, 22, 0, 0.96)
                 end
 
-                local bW, bH = 54, 17
+                local bW, bH = 56, 17
                 local bx, by = floor(sx + (ly.slotSz - bW) * 0.5), sy0 - 7
                 local pillTex = "Textures/UI/card_jade_item.png"
                 local pillTxtCol = C.paper
@@ -495,7 +482,7 @@ function M.Build()
                     pillTxtCol = { 246, 252, 244, 255 }
                 end
                 Draw.NineSlice(vg, pillTex, bx, by, bW, bH, GOLD_PILL_SLICE, 0.98)
-                Draw.TextFit(vg, bx + bW * 0.5, by + bH * 0.5, tool.badge, bW - 8, 10, pillTxtCol, "c", "m", "sans", "normal")
+                Draw.TextFit(vg, bx + bW * 0.5, by + bH * 0.5, tool.badge, bW - 8, 9.5, pillTxtCol, "c", "m", "sans", "normal")
 
                 Draw.TextFit(vg, sx + ly.slotSz * 0.5, sy0 + ly.slotSz + 13, tool.name, ly.slotSz + 10, 11.5, C.paper, "c", "m", "serif", "normal")
             end
@@ -526,7 +513,6 @@ function M.Build()
             local subCol = (whFree <= 0 and used > 0) and C.gold or C.text2
             Draw.TextFit(vg, bagTxtX, infoY + 29, subCap, bagTxtW, 11, subCol, "l", "m", "sans", "normal")
 
-            -- 动态网格预览（4x4 / 5x4 / 5x5）
             local gTop = infoY + 46
             local gAvailH = max(90, ly.bagY + ly.bagH - 12 - gTop)
             local gAvailW = pw - 32
@@ -570,9 +556,10 @@ function M.Build()
             end
 
             local permit = activePermit()
+            local feeNow, isRescueNow = MineData.PermitFee(st, S.totalDepthM or 0)
             local tipTxt = permit
-                and string.format("已持%s开采证 · 本次有效", MineData.GetDistrict(permit.districtId).short or "矿区")
-                or "下矿需先办理矿区开采证"
+                and "已持本次开采证 · 进矿后核销（点证看勘测）"
+                or (isRescueNow and "深渊矿洞单次证 · 本次可免费领学徒证" or string.format("深渊矿洞单次入矿证（%s金）· 随深度渐涨", Kit.FmtMoney(feeNow)))
             local tipCol = permit and C.jade or C.gold
             Draw.TextFit(vg, w * 0.5, ly.startY - 13, tipTxt, w - 36, 11, tipCol, "c", "m", "serif", "normal")
         end,
@@ -582,6 +569,7 @@ function M.Build()
                 if x >= rc.x and x <= rc.x + rc.w and y >= rc.y and y <= rc.y + rc.h then
                     Audio.Play("click", 0.65)
                     if rc.key == "license" then
+                        S.autoDiveAfterBuy = false
                         openPermitModal()
                     else
                         Kit.ShowToast(rc.msg)
@@ -615,7 +603,7 @@ function M.Build()
 
     permitBuyBtn = Kit.Btn {
         id = "minePermitBuyBtn",
-        text = "办理此证",
+        text = "办理单次证",
         variant = "gold",
         width = "100%",
         height = "100%",
@@ -639,8 +627,10 @@ function M.Build()
             if not S or not S.permitOpen then return end
             local ly = S.ly or computeLayout(w, h)
             local st = Store.state
-            local permit = activePermit()
-            local modalSel = S.modalSel or S.selDistrict or "local_pit"
+            local held = activePermit() ~= nil
+            local fee, isRescue = MineData.PermitFee(st, S.totalDepthM or 0)
+            local curM = S.totalDepthM or 0
+            local prof = MineData.DepthProfile(curM)
 
             nvgBeginPath(vg)
             nvgRect(vg, 0, 0, w, h)
@@ -648,83 +638,72 @@ function M.Build()
             nvgFill(vg)
 
             Draw.NineSlice(vg, "Textures/UI/panel_jade_modal.png", ly.mx, ly.my, ly.mw, ly.mh, MODAL_SLICE, 1.0)
-            Draw.TextFit(vg, ly.mx + 18, ly.my + ly.hdrH * 0.5, "办理开采证", 140, 18, C.gold, "l", "m", "serif", "bold", 0.8)
+            Draw.TextFit(vg, ly.mx + 18, ly.my + ly.hdrH * 0.5, held and "深渊纵深勘测" or "单次开采证", 160, 17.5, C.gold, "l", "m", "serif", "bold", 0.8)
             Draw.TextFit(vg, ly.mx + ly.mw - 18, ly.my + ly.hdrH * 0.5, string.format("余 %s金", Kit.FmtMoney(st and st.money or 0)), 140, 12, C.paper2, "r", "m", "sans", "normal")
 
-            S.permitRowRects = {}
-            local iconSz = ly.compact and 42 or 46
-            local rightW = 84
-            local midOff = 10 + iconSz + 10
-            local midW = ly.rowW - midOff - rightW - 10
-            local oldPaid = (permit and tonumber(permit.paid)) or 0
-            local availMoney = (st and tonumber(st.money) or 0) + oldPaid
+            -- 单一单次开采证卡片
+            local cy = ly.my + ly.hdrH + 4
+            Draw.NineSlice(vg, held and "Textures/UI/btn_ink_active.png" or "Textures/UI/card_jade_item.png", ly.rowX, cy, ly.rowW, ly.cardH, ACTIVE_ROW_SLICE, 0.98)
+            local ix, iy = ly.rowX + 32, cy + ly.cardH * 0.5
+            Draw.ImageBox(vg, "Textures/Mine/gear_license.png", ix, iy, 46, 46, 0, 1.0)
+            if held then
+                Draw.ImageBox(vg, "Textures/UI/cert_seal_gold.png", ix + 16, iy + 14, 18, 18, 0, 0.98)
+            end
+            local mx0 = ly.rowX + 64
+            local midW = ly.rowW - 64 - 94
+            Draw.TextFit(vg, mx0, cy + ly.cardH * 0.30, "深渊矿洞 · 单次开采证", midW, 13.5, C.gold, "l", "m", "serif", "bold")
+            Draw.TextFit(vg, mx0, cy + ly.cardH * 0.68, string.format("已掘 %.1f米 · 每次入矿办理", curM), midW, 11, C.paper2, "l", "m", "sans", "normal")
+            local priceTxt = held and "本次已持" or (isRescue and "免费学徒" or (Kit.FmtMoney(fee) .. "金"))
+            local pCol = held and C.jade or (((st and tonumber(st.money) or 0) >= fee or isRescue) and C.gold or C.danger)
+            Draw.TextFit(vg, ly.rowX + ly.rowW - 12, cy + ly.cardH * 0.36, priceTxt, 76, 12.5, pCol, "r", "m", "sans", "bold")
+            Draw.TextFit(vg, ly.rowX + ly.rowW - 12, cy + ly.cardH * 0.70, held and "进矿核销" or "单次有效", 76, 10, held and C.jade or C.text3, "r", "m", "serif", "normal")
 
-            for i, dId in ipairs(MineData.PERMIT_ORDER) do
-                local d = MineData.GetDistrict(dId)
-                local ry = ly.rowsY + (i - 1) * (ly.rowH + ly.rowGap)
-                local rx, rw, rh = ly.rowX, ly.rowW, ly.rowH
-                local isSel = (modalSel == dId)
-                local held = (permit ~= nil and permit.districtId == dId)
-                local fee, isRescue = MineData.PermitFee(st, dId)
-                local canAfford = held or isRescue or (availMoney >= fee)
-
-                S.permitRowRects[i] = { dId = dId, x = rx, y = ry, w = rw, h = rh }
-                if isSel then
-                    Draw.NineSlice(vg, "Textures/UI/btn_ink_active.png", rx, ry, rw, rh, ACTIVE_ROW_SLICE, 0.99)
-                else
-                    Draw.NineSlice(vg, "Textures/UI/card_jade_item.png", rx, ry, rw, rh, CARD_SLICE, 0.95)
-                end
-
-                local ix = rx + 10 + iconSz * 0.5
-                local iy = ry + rh * 0.5
-                if nvgRadialGradient and nvgFillPaint then
-                    local gl = nvgRadialGradient(vg, ix, iy, 4, iconSz * 0.62, nvgRGBA(223, 193, 134, isSel and 48 or 24), nvgRGBA(0, 0, 0, 0))
-                    nvgBeginPath(vg)
-                    nvgCircle(vg, ix, iy, iconSz * 0.62)
-                    nvgFillPaint(vg, gl)
-                    nvgFill(vg)
-                end
-                Draw.ImageBox(vg, d.icon, ix, iy, iconSz, iconSz, 0, 1.0)
-
-                local mx0 = rx + midOff
-                Draw.TextFit(vg, mx0, ry + rh * 0.25, d.name, midW - 40, 13.5, isSel and C.gold or C.paper, "l", "m", "serif", "normal")
-                local rCol = (d.riskTag == "易塌") and C.warn or ((d.riskTag == "深岩") and C.gold or C.jade)
-                Draw.TextFit(vg, mx0 + midW, ry + rh * 0.25, d.riskTag or "平稳", 36, 10, rCol, "r", "m", "sans", "normal")
-
-                Draw.TextFit(vg, mx0, ry + rh * 0.53, d.oddsTag or "", midW, 10.5, C.paper2, "l", "m", "sans", "normal")
-                local dSh = Store.GetMineShaft and Store.GetMineShaft(dId) or nil
-                local dugM = (dSh and dSh.totalM) or 0
-                Draw.TextFit(vg, mx0, ry + rh * 0.79, string.format("%s · 已掘%.1f米", d.bigTag or "", dugM), midW, 10, C.text2, "l", "m", "sans", "normal")
-
-                local priceX = rx + rw - 10
-                local priceStr = isRescue and "免费临证" or (Kit.FmtMoney(fee) .. "金")
-                local pCol = (held or canAfford) and C.gold or C.danger
-                Draw.TextFit(vg, priceX, ry + rh * 0.36, priceStr, rightW, 12.5, pCol, "r", "m", "sans", "normal")
-
-                if held then
-                    Draw.ImageBox(vg, "Textures/UI/cert_seal_gold.png", priceX - 46, ry + rh * 0.69, 14, 14, 0, 0.96)
-                    Draw.TextFit(vg, priceX, ry + rh * 0.69, "已持有", 38, 10.5, C.jade, "r", "m", "sans", "normal")
-                else
-                    local sTxt = isRescue and "保底救助" or (canAfford and "单次有效" or "金币不足")
-                    local sCol = isRescue and C.jade or (canAfford and C.text3 or C.warn)
-                    Draw.TextFit(vg, priceX, ry + rh * 0.69, sTxt, rightW, 10.5, sCol, "r", "m", "sans", "normal")
-                end
+            -- 3行无极连续纵深概率勘测条
+            local meters = {
+                {
+                    label = "珍稀矿脉浓度",
+                    val = string.format("%d%%", prof.rarePct),
+                    frac = prof.rarePct / 100.0,
+                    colA = nvgRGBA(58, 174, 118, 240),
+                    colB = nvgRGBA(242, 202, 98, 245),
+                },
+                {
+                    label = "巨晶老坑势能",
+                    val = string.format("最高 %.1f×", prof.giantScaleMax),
+                    frac = prof.p,
+                    colA = nvgRGBA(198, 146, 62, 240),
+                    colB = nvgRGBA(252, 218, 118, 250),
+                },
+                {
+                    label = "异象觉醒概率",
+                    val = string.format("%d%%", prof.phenomPct),
+                    frac = min(1.0, prof.phenomPct / 45.0),
+                    colA = nvgRGBA(64, 168, 186, 240),
+                    colB = nvgRGBA(130, 232, 206, 248),
+                },
+            }
+            for i, mt in ipairs(meters) do
+                local zy = ly.zonesY + (i - 1) * (ly.zoneH + ly.zoneGap)
+                Draw.NineSlice(vg, "Textures/UI/card_jade_item.png", ly.rowX, zy, ly.rowW, ly.zoneH, CARD_SLICE, 0.96)
+                Draw.TextFit(vg, ly.rowX + 12, zy + ly.zoneH * 0.36, mt.label, 140, 12, C.paper, "l", "m", "serif", "normal")
+                Draw.TextFit(vg, ly.rowX + ly.rowW - 12, zy + ly.zoneH * 0.36, mt.val, 110, 12, C.gold, "r", "m", "sans", "bold")
+                local mbx, mby, mbw, mbh = ly.rowX + 12, zy + ly.zoneH - 13, ly.rowW - 24, 6
+                nvgBeginPath(vg)
+                nvgRoundedRect(vg, mbx, mby, mbw, mbh, 3)
+                nvgFillColor(vg, nvgRGBA(14, 18, 17, 225))
+                nvgFill(vg)
+                local fillW = max(6, floor((mbw - 2) * max(0.03, min(1.0, mt.frac))))
+                nvgBeginPath(vg)
+                nvgRoundedRect(vg, mbx + 1, mby + 1, fillW, mbh - 2, 2)
+                nvgFillPaint(vg, nvgLinearGradient(vg, mbx, mby, mbx + mbw, mby, mt.colA, mt.colB))
+                nvgFill(vg)
             end
 
-            local selD = MineData.GetDistrict(modalSel)
-            Draw.TextFit(vg, ly.mx + ly.mw * 0.5, ly.footY + 12, string.format("主产：%s · 进矿生效", selD.specialty or ""), ly.mw - 32, 11, C.paper2, "c", "m", "serif", "normal")
+            Draw.TextFit(vg, ly.mx + ly.mw * 0.5, ly.footY + 12, "无极纵深 · 每掘进一米，极品与巨晶概率均平滑递增", ly.mw - 28, 11, C.paper2, "c", "m", "serif", "normal")
         end,
         onUp = function(x, y, w, h)
             if not S or not S.permitOpen then return end
             local ly = S.ly or computeLayout(w, h)
-            for _, rc in ipairs(S.permitRowRects or {}) do
-                if x >= rc.x and x <= rc.x + rc.w and y >= rc.y and y <= rc.y + rc.h then
-                    S.modalSel = rc.dId
-                    Audio.Play("click", 0.55)
-                    refreshPermitModal()
-                    return
-                end
-            end
             if x < ly.mx or x > ly.mx + ly.mw or y < ly.my or y > ly.my + ly.mh then
                 closePermitModal()
             end
@@ -769,12 +748,9 @@ end
 function M.Enter(data)
     data = data or {}
     Store.DepositHaulToWarehouse()
-    local permit = activePermit()
-    local dId = (permit and permit.districtId) or data.districtId or Store.state.activeDistrict or "local_pit"
-    if not MineData.DISTRICTS[dId] then dId = "local_pit" end
-    Store.state.activeDistrict = dId
-    local sh = Store.EnsureMineShaft(dId)
-    MinePreload.SetDistrict(dId)
+    Store.state.activeDistrict = "local_pit"
+    local sh = Store.EnsureMineShaft("local_pit")
+    MinePreload.SetDistrict("local_pit")
     Gfx.Set3DActive(false)
     Gfx.SetBgColor(0.022, 0.016, 0.014)
     local totalM = (sh and sh.totalM) or 0
@@ -782,10 +758,8 @@ function M.Enter(data)
     S = {
         returnStage = data.returnStage or "home",
         returnData = data.returnData or {},
-        selDistrict = dId,
-        modalSel = dId,
+        selDistrict = "local_pit",
         permitOpen = false,
-        permitRowRects = {},
         totalDepthM = totalM,
         seam = seam,
         toolRects = {},
@@ -828,14 +802,6 @@ function M._GetQa()
         permitBuyBtn = permitBuyBtn,
         openPermit = openPermitModal,
         closePermit = closePermitModal,
-        selectPermit = function(dId)
-            if S and MineData.DISTRICTS[dId] then
-                S.modalSel = dId
-                refreshPermitModal()
-                return true
-            end
-            return false
-        end,
         buyPermit = confirmPermitAction,
         startDive = startDive,
         tapTool = function(idx)

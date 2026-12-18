@@ -5,6 +5,7 @@ local JadeData = require("Data/JadeData")
 local Judge = require("Core/Judge")
 local CarveData = require("Data/CarveData")
 local MultiData = require("Data/MultiData")
+local BeadData = require("Data/BeadData")
 local MetalData = require("Data/MetalData")
 
 local M = {}
@@ -210,6 +211,55 @@ function M.Draw(vg, piece, cx, cy, boxW, boxH, opts)
             nvgStrokeColor(vg, nvgRGBA(255, 250, 230, 220))
             nvgStrokeWidth(vg, 1.0)
             nvgStroke(vg)
+        end
+        return
+    end
+
+    if piece.kind == "bracelet" then
+        local items = piece.items or {}
+        local cordDef = BeadData.CordDef(piece.cordId)
+        local cr = cordDef.rgb or { 0.85, 0.85, 0.85 }
+        local cordCol = locked and nvgRGBA(86, 90, 98, 150) or nvgRGBA(to255(cr[1]), to255(cr[2]), to255(cr[3]), floor((cordDef.alpha or 1.0) * 235 + 20))
+        local rx, ry = sz * 0.34, sz * 0.29
+        local loops = piece.loops or 1
+        nvgBeginPath(vg)
+        nvgEllipse(vg, cx, cy, rx, ry)
+        nvgStrokeColor(vg, cordCol)
+        nvgStrokeWidth(vg, max(2.2, sz * 0.045))
+        nvgStroke(vg)
+        if loops >= 2 then
+            nvgBeginPath(vg)
+            nvgEllipse(vg, cx, cy + sz * 0.03, rx * 0.80, ry * 0.80)
+            nvgStrokeColor(vg, cordCol)
+            nvgStrokeWidth(vg, max(1.8, sz * 0.036))
+            nvgStroke(vg)
+        end
+        local nItems = #items
+        if nItems > 0 then
+            local maxDraw = min(nItems, 18)
+            local dotR = (nItems <= 4) and max(4.2, sz * 0.09) or max(2.5, sz * 0.056)
+            for i = 1, maxDraw do
+                local it = items[floor((i - 1) * nItems / maxDraw) + 1]
+                local a
+                if nItems <= 3 then
+                    a = PI * 0.5 + (i - (maxDraw + 1) * 0.5) * 0.45
+                else
+                    a = (i - 0.5) / maxDraw * PI * 2 - PI * 0.5
+                end
+                local bx, by = cx + cos(a) * rx, cy + sin(a) * ry
+                local rgb = BeadData.BeadColorRgb(it)
+                local bCol = locked and nvgRGBA(92, 96, 102, 165) or nvgRGBA(to255(rgb[1]), to255(rgb[2]), to255(rgb[3]), 255)
+                nvgBeginPath(vg)
+                nvgCircle(vg, bx, by + (it.type == "charm" and dotR * 0.9 or 0), it.type == "charm" and (dotR * 1.35) or dotR)
+                nvgFillColor(vg, bCol)
+                nvgFill(vg)
+                if not locked then
+                    nvgBeginPath(vg)
+                    nvgCircle(vg, bx - dotR * 0.28, by - dotR * 0.28, dotR * 0.34)
+                    nvgFillColor(vg, nvgRGBA(255, 255, 255, 175))
+                    nvgFill(vg)
+                end
+            end
         end
         return
     end

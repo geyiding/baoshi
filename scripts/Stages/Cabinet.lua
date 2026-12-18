@@ -248,7 +248,7 @@ local function openInspect(piece)
 
     Bench.Setup(S.inspectRoot, { cam = { 0, 1.35, -8.4 }, look = { 0, -0.34, 0 }, fov = 36, floor = "leather", floorY = -1.22, shadowR = 1.1 })
     local itemNode = S.inspectRoot:CreateChild("InspectTurn")
-    itemNode.position = (piece.kind == "jade" or piece.kind == "multi" or piece.mount == "pendant") and Vector3(0, 0.34, 0) or Vector3(0, 0.08, 0)
+    itemNode.position = (piece.kind == "jade" or piece.kind == "multi" or piece.kind == "bracelet" or piece.mount == "pendant") and Vector3(0, 0.34, 0) or Vector3(0, 0.08, 0)
     -- 取消自转：正面静止进入，玩家可自由拖转细赏
     S.inspectTurn = Bench.Turn.new(itemNode, { mode = "turntable", yaw = 0, pitch = -12, auto = 0.0, minP = -95, maxP = 95 })
     S.inspectHandle = Piece.Build(itemNode, piece, { bounces = 5, steps = 20 })

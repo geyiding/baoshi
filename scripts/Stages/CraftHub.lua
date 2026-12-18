@@ -11,6 +11,7 @@ local Cuts = require("Data/Cuts")
 local JadeData = require("Data/JadeData")
 local MetalData = require("Data/MetalData")
 local MultiData = require("Data/MultiData")
+local BeadData = require("Data/BeadData")
 local PieceIcon2D = require("Gui/PieceIcon2D")
 local OwnedPicker = require("Gui/OwnedPicker")
 local MountHelper = require("Gui/MountHelper")
@@ -54,11 +55,12 @@ local RECIPES = {
         { key = "bangle",     name = "古法手镯", cat = "metal", ingots = 3, piece = { kind = "metal", product = "bangle", metal = "gold" } },
         { key = "lock",       name = "平安金锁", cat = "metal", ingots = 2, piece = { kind = "metal", product = "lock", metal = "gold" } },
         { key = "alloy_rose", name = "合炼玫金", cat = "alloy", icon = "Textures/Metal/forge_crucible.png" },
+        { key = "bead_metal", name = "古法金珠", cat = "bead_metal", ingots = 1, icon = "Textures/Beads/bead_gold.png" },
     },
     multi = {
-        { key = "tennis", name = "网球手链", cat = "multi", piece = { kind = "multi", product = "tennis", metal = "gold", seats = "d*36" } },
-        { key = "beads",  name = "古法手串", cat = "multi", piece = { kind = "multi", product = "beads", metal = "gold", seats = "d*16" } },
-        { key = "choker", name = "星轨颈链", cat = "multi", piece = { kind = "multi", product = "choker", metal = "gold", seats = "d*24" } },
+        { key = "tennis",   name = "网球手链", cat = "multi", piece = { kind = "multi", product = "tennis", metal = "gold", seats = "d*36" } },
+        { key = "bracelet", name = "自由手串", cat = "bracelet", icon = "Textures/Beads/bead_round.png" },
+        { key = "choker",   name = "星轨颈链", cat = "multi", piece = { kind = "multi", product = "choker", metal = "gold", seats = "d*24" } },
     },
 }
 
@@ -219,6 +221,8 @@ local function orderTargetTabAndKey(ord)
         return "mount", ord.mount or "ring"
     elseif ord.kind == "metal" then
         return "metal", ord.product or "band"
+    elseif ord.kind == "bracelet" or (ord.kind == "multi" and ord.product == "beads") then
+        return "multi", "bracelet"
     elseif ord.kind == "multi" then
         return "multi", ord.product or "tennis"
     end
@@ -233,6 +237,7 @@ local function recipeMatchesOrder(rec, ord)
     if rec.cat == "mount" then return ot == "mount" and ok == rec.key end
     if rec.cat == "jade_ring" then return ot == "mount" and ok == "jade_ring" end
     if rec.cat == "metal" then return ot == "metal" and ok == rec.key end
+    if rec.cat == "bracelet" then return rt == "multi" and ok == "bracelet" end
     if rec.cat == "multi" then return rt == "multi" and ok == rec.key end
     return false
 end
@@ -327,6 +332,33 @@ local function evalRecipe(rec)
             btnVariant = "secondary",
             lackKind = hasWh and "warehouse_jade" or "market_jade",
         }
+    elseif rec.cat == "bracelet" then
+        App.Goto("bracelet_diy", { returnStage = "crafthub", returnTab = "multi" })
+    elseif rec.cat == "bead_metal" then
+        local mKey = ev.bestMetal or Store.BestOwnedMetal(1)
+        if not mKey or not Store.ConsumeIngot(mKey, 1) then
+            Kit.ShowToast("金银锭不足", true)
+            refreshSelection()
+            return
+        end
+        local md = MetalData.IngotDef(mKey)
+        local unitGold = max(120, floor(((md.price or 1600) + 400) / 10 / 10 + 0.5) * 10)
+        Store.AddBeads({
+            matType = "metal", shape = "round", mm = 8.0, metal = mKey,
+            unitVal = unitGold, name = md.name:gsub("锭", "") .. "古法珠",
+        }, 8)
+        Store.AddBeads({
+            matType = "spacer", shape = "lotus", mm = 8.0, metal = mKey,
+            unitVal = max(140, floor(unitGold * 1.15 / 10 + 0.5) * 10),
+            name = md.name:gsub("锭", "") .. "莲花托",
+        }, 4)
+        Store.state.stats.forged = (Store.state.stats.forged or 0) + 1
+        Store.Flush()
+        Audio.Play("hammer", 0.85)
+        Audio.Play("sparkle", 0.72)
+        Kit.RefreshChrome()
+        Kit.ShowToast(string.format("锻出%s珠×8 · 莲花托×4，已入珠匣", md.name:gsub("锭", "")))
+        refreshSelection()
     elseif rec.cat == "alloy" then
         local g = Store.IngotCount("gold")
         local s = Store.IngotCount("silver")
@@ -345,6 +377,40 @@ local function evalRecipe(rec)
             ready = false,
             reqText = "纯金锭×3 · 银锭×1",
             ownText = string.format("金%d · 银%d（不足）", g, s),
+            btnText = (oreCnt > 0) and "去提纯" or "去采买",
+            btnVariant = "secondary",
+            lackKind = (oreCnt > 0) and "refinery" or "market_metal",
+        }
+    elseif rec.cat == "bracelet" then
+        local bCnt = Store.TotalBeadCount()
+        local cCnt = #Store.BraceletCharmCandidates()
+        local rdy = (bCnt > 0 or cCnt > 0)
+        return {
+            ready = true,
+            reqText = "散珠/绳结/挂件 自由配",
+            ownText = string.format("散珠%d颗 · 可挂%d件", bCnt, cCnt),
+            btnText = rdy and "打开手串台" or "进入手串台",
+            btnVariant = rdy and "gold" or "jade",
+        }
+    elseif rec.cat == "bead_metal" then
+        local best = Store.BestOwnedMetal(1)
+        local tot = Store.TotalIngots()
+        if best then
+            local md = MetalData.IngotDef(best)
+            return {
+                ready = true,
+                reqText = "金属锭×1 → 8圆珠+4隔片",
+                ownText = string.format("将用%s（余%d）", md.name, tot),
+                btnText = "锻造金银珠",
+                btnVariant = "gold",
+                bestMetal = best,
+            }
+        end
+        local oreCnt = Store.OreCount()
+        return {
+            ready = false,
+            reqText = "金属锭×1 → 8圆珠+4隔片",
+            ownText = "暂无金银锭",
             btnText = (oreCnt > 0) and "去提纯" or "去采买",
             btnVariant = "secondary",
             lackKind = (oreCnt > 0) and "refinery" or "market_metal",
@@ -673,8 +739,69 @@ local function triggerAction()
             confirmText = "选用蛋面",
             onSelect = function(it) MountHelper.Open(it.data, { onDone = refreshSelection }) end,
         })
+    elseif rec.cat == "bracelet" then
+        App.Goto("bracelet_diy", { returnStage = "crafthub", returnTab = "multi" })
+    elseif rec.cat == "bead_metal" then
+        local mKey = ev.bestMetal or Store.BestOwnedMetal(1)
+        if not mKey or not Store.ConsumeIngot(mKey, 1) then
+            Kit.ShowToast("金银锭不足", true)
+            refreshSelection()
+            return
+        end
+        local md = MetalData.IngotDef(mKey)
+        local unitGold = max(120, floor(((md.price or 1600) + 400) / 10 / 10 + 0.5) * 10)
+        Store.AddBeads({
+            matType = "metal", shape = "round", mm = 8.0, metal = mKey,
+            unitVal = unitGold, name = md.name:gsub("锭", "") .. "古法珠",
+        }, 8)
+        Store.AddBeads({
+            matType = "spacer", shape = "lotus", mm = 8.0, metal = mKey,
+            unitVal = max(140, floor(unitGold * 1.15 / 10 + 0.5) * 10),
+            name = md.name:gsub("锭", "") .. "莲花托",
+        }, 4)
+        Store.state.stats.forged = (Store.state.stats.forged or 0) + 1
+        Store.Flush()
+        Audio.Play("hammer", 0.85)
+        Audio.Play("sparkle", 0.72)
+        Kit.RefreshChrome()
+        Kit.ShowToast(string.format("锻出%s珠×8 · 莲花托×4，已入珠匣", md.name:gsub("锭", "")))
+        refreshSelection()
     elseif rec.cat == "alloy" then
         App.Goto("forge", { tab = "smelt", lockTab = true, returnStage = "crafthub", returnTab = "metal" })
+    elseif rec.cat == "bracelet" then
+        local bCnt = Store.TotalBeadCount()
+        local cCnt = #Store.BraceletCharmCandidates()
+        local rdy = (bCnt > 0 or cCnt > 0)
+        return {
+            ready = true,
+            reqText = "散珠/绳结/挂件 自由配",
+            ownText = string.format("散珠%d颗 · 可挂%d件", bCnt, cCnt),
+            btnText = rdy and "打开手串台" or "进入手串台",
+            btnVariant = rdy and "gold" or "jade",
+        }
+    elseif rec.cat == "bead_metal" then
+        local best = Store.BestOwnedMetal(1)
+        local tot = Store.TotalIngots()
+        if best then
+            local md = MetalData.IngotDef(best)
+            return {
+                ready = true,
+                reqText = "金属锭×1 → 8圆珠+4隔片",
+                ownText = string.format("将用%s（余%d）", md.name, tot),
+                btnText = "锻造金银珠",
+                btnVariant = "gold",
+                bestMetal = best,
+            }
+        end
+        local oreCnt = Store.OreCount()
+        return {
+            ready = false,
+            reqText = "金属锭×1 → 8圆珠+4隔片",
+            ownText = "暂无金银锭",
+            btnText = (oreCnt > 0) and "去提纯" or "去采买",
+            btnVariant = "secondary",
+            lackKind = (oreCnt > 0) and "refinery" or "market_metal",
+        }
     elseif rec.cat == "metal" then
         App.Goto("forge", { tab = "craft", mode = "hand", product = rec.key, lockProduct = true, metal = ev.bestMetal or "gold", returnStage = "crafthub", returnTab = "metal" })
     elseif rec.cat == "multi" then

@@ -100,7 +100,7 @@ function M.AutoFacet(sess, errScale)
         tierErr = tierErr,
         vol = vol,
         mmPerUnit = mm,
-        carat = vol * (mm ^ 3) * 1e-3 * Species.SPECIES[sess.rough.species].density / 0.2,
+        carat = vol * (mm ^ 3) * 1e-3 * Species.SPECIES[sess.rough.species].density / 0.2 * (tonumber(sess.rough.caratMul) or 1.0),
     }
 end
 
@@ -204,7 +204,7 @@ local function finishFacet()
         tierErr = S.tierErr,
         vol = vol,
         mmPerUnit = S.mmPerUnit,
-        carat = vol * (S.mmPerUnit ^ 3) * 1e-3 * sp.density / 0.2,
+        carat = vol * (S.mmPerUnit ^ 3) * 1e-3 * sp.density / 0.2 * (tonumber(sess.rough.caratMul) or 1.0),
     }
     if craftFlaw then
         S.hintMain = "技艺尚浅带出微崩 · 抛光可掩"

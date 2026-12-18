@@ -238,6 +238,12 @@ local function spawnShaderWarmup()
     local jRough = JadeData.MakeJadeRough(7, { stone = "jade", zhong = 0.7, hue = "green", colorAmt = 0.6 })
     addProxyTri("WarmJade", JadeMat.BoulderMaterial(jRough))
     addProxyTri("WarmMetal", Gfx.MatMetal({ 1.0, 0.80, 0.22 }, 0.14, { envI = 2.6 }))
+    local bmWarm = Material:new()
+    if bmWarm.SetSurfaceShader and bmWarm:SetSurfaceShader("Shaders/BLGL/Bead.shader") then
+        local envTex = Gfx.EnvAtlas("color")
+        if envTex then bmWarm:SetSurfaceTexture("env_atlas", envTex) end
+        addProxyTri("WarmBead", bmWarm)
+    end
 
     warmupHolder = wh
     warmupHoldFrames = 3
@@ -408,11 +414,11 @@ local function createJob(floorNum, rareBonus, districtId, forcedSeed, seamIdx, b
     local h = ensureHolder()
     if not h then return nil end
 
-    local dId = (type(districtId) == "string" and MineData.DISTRICTS[districtId]) and districtId or "local_pit"
-    local st = MineData.GetStratum(floorNum, dId)
-    local seed = forcedSeed and floor(forcedSeed) or (((baseSeed + floorNum * 313) % 89999) + 1000)
+    local dId = "local_pit"
     local seam = floor(tonumber(seamIdx) or max(0, floorNum - 1))
     local baseM = tonumber(baseDepthM) or (seam * MineData.SHAFT_SLAB_M)
+    local st = MineData.GetStratum(baseM, dId)
+    local seed = forcedSeed and floor(forcedSeed) or (((baseSeed + floorNum * 313) % 89999) + 1000)
     local rng = makeRng(seed)
     local floorRoot = h:CreateChild("Floor" .. tostring(floorNum))
     floorRoot:SetDeepEnabled(false)
@@ -496,10 +502,11 @@ local function createJob(floorNum, rareBonus, districtId, forcedSeed, seamIdx, b
     local nodules = {}
     local specials = {}
 
-    local function addNoduleObj(pos, seedVal, dTier, tierMin, forceKind, starterPeek, pocketId)
+    local function addNoduleObj(pos, seedVal, _dTier, tierMin, forceKind, starterPeek, pocketId)
         if not pos then return nil end
-        local rough = MineData.MakeFloorRough(seedVal, dTier, rareBonus, {
-            districtId = dId,
+        local nodDepthM = baseM + clampVal((pos.z - 0.1) / 3.2, 0.0, 1.0) * MineData.SHAFT_SLAB_M
+        local rough = MineData.MakeFloorRough(seedVal, nodDepthM, rareBonus, {
+            exactDepth = true,
             minTier = tierMin,
             forceKind = forceKind,
         })
@@ -819,10 +826,10 @@ local function stepJob(job, sliceBudget, chunkBudget)
         job.field.flatBlend = 0.62
         job.field:EnableDamage()
         local surfZGrid = job.surfZGrid
-        local zIdx = clampVal(floor(tonumber(MineData.ShaftZone(job.baseDepthM or 0).stratum) or 1), 1, 5)
-        local s1 = MineData.DistrictStratumColors(job.districtId, zIdx)
-        local s2 = MineData.DistrictStratumColors(job.districtId, min(5, zIdx + 1))
-        local s3 = MineData.DistrictStratumColors(job.districtId, min(5, zIdx + 2))
+        local baseD = tonumber(job.baseDepthM) or 0
+        local s1 = MineData.BlendedStratumColors(baseD, 0)
+        local s2 = MineData.BlendedStratumColors(baseD, 1)
+        local s3 = MineData.BlendedStratumColors(baseD, 2)
         local invCell = 1.0 / GRID_CELL
         local flatSegs = job.flatSegs or {}
         local segN = #flatSegs
@@ -1014,7 +1021,8 @@ function M.Tick(_)
         local sSeed = (shaft and (tonumber(shaft.seed) or 0) > 0) and floor(shaft.seed) or nil
         local sSeam = (shaft and tonumber(shaft.seam)) or 0
         local sBaseM = (shaft and tonumber(shaft.baseM)) or (sSeam * MineData.SHAFT_SLAB_M)
-        local rb = Config.MineRareBonus(Store.state) + MineData.ShaftZone((shaft and shaft.totalM) or 0).rareBonus
+        local prof = MineData.DepthProfile((shaft and shaft.totalM) or 0)
+        local rb = Config.MineRareBonus(Store.state) + ((prof and prof.rareBonus) or 0)
         job = createJob(f, rb, activeDistrict, sSeed, sSeam, sBaseM)
         if not job then return end
         floorCache[f] = job

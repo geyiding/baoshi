@@ -45,6 +45,10 @@ M.PHENOMENA = {
     tricolor       = { name = "福禄寿", mult = 3.4, note = "红绿紫三彩齐聚，万中无一" },
     snow_cotton    = { name = "木那雪花", mult = 2.5, note = "点点雪花绵浮，意境清绝" },
     sky_blue       = { name = "天空蓝", mult = 2.7, note = "冰晴蓝水通透，澄澈如空" },
+    -- 地心太古神话异象（百米深井极境）
+    cullinan_star      = { name = "库里南星辉", mult = 14.0, mythic = true, tint = { 0.96, 0.98, 1.0 }, note = "巨晶内部聚星如炬，可比库里南传世极品" },
+    primordial_jade    = { name = "太古龙石种", mult = 10.0, mythic = true, note = "太古深脉凝成的帝王龙石，荧光如水柱冲宵" },
+    imperial_tianhuang = { name = "帝王田黄冻", mult = 8.5, mythic = true, note = "地心凝脂黄金冻，萝卜丝纹宛若游龙" },
 }
 
 function M.PhenomInfo(key)
@@ -240,7 +244,12 @@ function M.JudgeGem(rec)
     local phenomActive, phenomRuined, phenomMul = false, false, 1.0
     local unique = false
     if ph then
-        if ph.needCut == "cabochon" then
+        if ph.mythic then
+            g = max(g, 4)
+            phenomActive = true
+            phenomMul = ph.mult or 8.0
+            unique = true
+        elseif ph.needCut == "cabochon" then
             if cutId == "cabochon" then
                 phenomActive = true
                 phenomMul = ph.mult or 3.6
@@ -266,12 +275,13 @@ function M.JudgeGem(rec)
     local cutMul = (spec.priceMul or 1.0) + dispExtra + colorExtra
     local settingFee = (rec.kind and rec.kind ~= "loose") and 350 or 0
     local value = max(20, Config.RoundPrice(sp.price * (max(0.05, carat) ^ 1.5) * mult * cutMul * phenomMul + metal + settingFee))
+    local caratStr = (carat >= 20) and string.format("%.1f ct", carat) or string.format("%.2f ct", carat)
     local words = {
         color = M.ColorWord(rec.species, rec.sat),
         clarity = M.ClarityWord(clarityEff),
         cut = M.CutWord(cut),
         polish = M.PolishWord(rec.polish or 0.0),
-        carat = string.format("%.2f ct", carat),
+        carat = caratStr,
     }
     local text = appraisalGem(rec, {
         color = color, clarity = clarity, cut = cut, polish = polish, g = g,
@@ -484,9 +494,13 @@ function M.JudgeJade(rec)
         elseif stone == "nanhong" and rec.hue == "shizihong" and z > 0.78 and rec.green > 0.54 then unique = true
         elseif stone == "lapis" and rec.hue == "diwanglan" and z > 0.78 and cot < 0.08 then unique = true
         end
-        if ph and (z >= 0.62 or (rec.phenom == "snow_cotton" and z >= 0.55)) then
+        if ph and (z >= 0.62 or ph.mythic or (rec.phenom == "snow_cotton" and z >= 0.55)) then
             unique = true
         end
+    end
+    if ph and ph.mythic and g >= 2 then
+        g = 4
+        unique = true
     end
     local uniqBase = (JadeData.UNIQ_MUL and JadeData.UNIQ_MUL[stone]) or 1.8
     local phMul = (unique and ph and ph.mult) or (unique and uniqBase or 1.0)
@@ -537,7 +551,8 @@ function M.JudgeJade(rec)
     local flawMul = max(0.10, cottonMul * dirtMul * mossMul * crackMul)
 
     local metalAdd = rec.metal and ((Species.METALS[rec.metal] and Species.METALS[rec.metal].price or 2200) + 350) or 0
-    local value = max(80, Config.RoundPrice(zBase * cMul * prod.mult * qualMul * flawMul * phMul + metalAdd))
+    local relicMul = max(1.0, tonumber(rec.relicMul) or 1.0)
+    local value = max(80, Config.RoundPrice(zBase * cMul * prod.mult * qualMul * flawMul * phMul * relicMul + metalAdd))
     local cleanW
     if majorC >= 1 and cCnt >= 2 then
         cleanW = "多裂穿心"

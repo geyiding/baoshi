@@ -245,7 +245,7 @@ local function takeOut()
     S.sess.xtal = xtal
     S.sess.xtalVol = S.info.vol
     local mm = Config.ROUGH_MM
-    local ct = S.info.vol * (mm ^ 3) * 1e-3 * sp.density / 0.2
+    local ct = S.info.vol * (mm ^ 3) * 1e-3 * sp.density / 0.2 * (tonumber(S.rough and S.rough.caratMul) or 1.0)
     S.sess.roughCt = ct
 
     Audio.Play("reveal")

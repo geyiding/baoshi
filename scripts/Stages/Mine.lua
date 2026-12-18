@@ -436,7 +436,7 @@ end
 
 checkCanAdvance = function(sh)
     if not S or not sh then return false end
-    local can = (sh.canAdvance == true) or ((sh.slabM or 0) >= 8.2)
+    local can = (sh.canAdvance == true) or ((sh.slabM or 0) >= 0.72)
     if not can then
         local allTaken = true
         for _, nd in ipairs(S.nodules or {}) do
@@ -517,7 +517,8 @@ end
 local function updateDepthFromWorld(wx, wy, reachZ)
     if not S then return end
     local depthRaw = max(0, min(3.75, reachZ) - MinePreload.SurfZ(wx, wy))
-    local depthM = depthRaw * 3.0
+    -- 1 段岩壁约 3.3 世界单位对应 1.0 米真实视觉掘深（40镐约 0.7~1.0米）
+    local depthM = depthRaw * 0.30
     if depthM > (S.maxDepthM or 0) then
         S.maxDepthM = depthM
     end
@@ -1075,8 +1076,8 @@ buildFloor = function(floorNum)
     if S.floorRoot then S.floorRoot:Remove(); S.floorRoot = nil end
 
     local sh = Store.EnsureMineShaft(S.districtId)
-    local zone = MineData.ShaftZone(sh.totalM or 0)
-    local rareBonus = Config.MineRareBonus(Store.state) + (zone.rareBonus or 0)
+    local prof = MineData.DepthProfile(sh.totalM or 0)
+    local rareBonus = Config.MineRareBonus(Store.state) + (prof and prof.rareBonus or 0)
     local useFloor = (sh.seam or 0) + 1
     local job = MinePreload.TakeFloor(useFloor, S.root, rareBonus, S.districtId, {
         seed = sh.seed,
@@ -1089,7 +1090,7 @@ buildFloor = function(floorNum)
     S.maxDepthM = sh.slabM or 0
     S.totalDepthM = sh.totalM or 0
     S.dayStartM = sh.dayStartM or 0
-    S.stratum = (job and job.stratum) or MineData.GetStratum(useFloor, S.districtId)
+    S.stratum = (job and job.stratum) or MineData.GetStratum(sh.totalM or 0, S.districtId)
     S.stability = 100
     S.floorHits = 0
     S.floorCollected = 0
@@ -1105,7 +1106,7 @@ buildFloor = function(floorNum)
     S.outcrops = (job and job.outcrops) or {}
 
     S.savedReachZ = replayShaftOps(sh) or -9.0
-    local slabRaw = (sh.slabM or 0) / 3.0
+    local slabRaw = (sh.slabM or 0) / 0.30
     S.depthZone = (slabRaw >= 2.45) and 3 or ((slabRaw >= 1.25) and 2 or 1)
 
     local breachedMap = {}
@@ -1406,9 +1407,8 @@ function M.Build()
             -- 4. 顶部深度与体力牌匾
             local pw = min(w - 28, 266)
             Draw.PlaqueBox(vg, w * 0.5 - pw * 0.5, 54, pw, 66, 10)
-            local zone = MineData.ShaftZone(S.totalDepthM or 0)
-            local distTitle = (S.district and S.district.name) or "本地老坑"
-            local titleStr = string.format("%s · %s %.1f米", distTitle, zone.short, S.totalDepthM or 0)
+            local distTitle = (S.district and S.district.name) or "深渊矿洞"
+            local titleStr = string.format("%s · %.1f米", distTitle, S.totalDepthM or 0)
             local hasStab = (S.stratum and (S.stratum.stabDrain or 0) > 0)
             if hasStab then
                 Draw.TextFit(vg, w * 0.5 - pw * 0.5 + 14, 70, titleStr, pw - 92, 13, C.paper, "l", "m", "serif", "bold", 0.6)
@@ -1442,9 +1442,9 @@ function M.Build()
                 Draw.TextFit(vg, bx + bw, 106, table.concat(oreParts, " "), bw * 0.56, 11, C.gold, "r", "m", "sans", "bold", 0.5)
             elseif dayGain >= 0.1 then
                 Draw.Text(vg, bx, 106, string.format("体力 %d/%d", floor(S.stamina), floor(S.maxStamina)), 11.5, C.text2, "l", "m", "sans", "bold")
-                Draw.Text(vg, bx + bw, 106, string.format("今日+%.1f米", dayGain), 11, C.gold, "r", "m", "sans", "bold")
+                Draw.Text(vg, bx + bw, 106, string.format("今日+%.1f米", dayGain), 10.5, C.gold, "r", "m", "sans", "bold")
             else
-                Draw.Text(vg, w * 0.5, 106, string.format("体力 %d / %d", floor(S.stamina), floor(S.maxStamina)), 11.5, C.text2, "c", "m", "sans", "bold")
+                Draw.Text(vg, w * 0.5, 106, string.format("体力 %d/%d · 第%d段", floor(S.stamina), floor(S.maxStamina), (S.seam or 0) + 1), 11, C.text2, "c", "m", "sans", "bold")
             end
 
             if S.hintMain and S.hintMain ~= "" and not (S.canAdvance and not S.hintWarn) then
@@ -1662,16 +1662,12 @@ end
 
 function M.Enter(data)
     data = data or {}
-    local reqDist = data.districtId or Store.state.activeDistrict or "local_pit"
-    local districtId = (type(reqDist) == "string" and MineData.DISTRICTS[reqDist]) and reqDist or "local_pit"
+    local districtId = "local_pit"
     Store.state.activeDistrict = districtId
     MinePreload.SetDistrict(districtId)
-
-    local permit = Store.state.minePermit
-    if permit and permit.districtId == districtId then
-        Store.state.minePermit = nil
-        Store.MarkDirty()
-        Store.Flush()
+    -- 单次开采证进矿即核销，每次下矿均需重新办证
+    if Store.ConsumeMinePermit then
+        Store.ConsumeMinePermit()
     end
 
     Gfx.Set3DActive(true)
@@ -1711,7 +1707,7 @@ function M.Enter(data)
         enterDepthM = enterDepthM,
         dayStartM = sh.dayStartM or enterDepthM,
         canAdvance = sh.canAdvance == true,
-        stratum = MineData.GetStratum((sh.seam or 0) + 1, districtId),
+        stratum = MineData.GetStratum(sh.totalM or 0, districtId),
         lampCfg = lampCfg,
         stability = 100,
         floorHits = 0,

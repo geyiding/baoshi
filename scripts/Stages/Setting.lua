@@ -283,6 +283,8 @@ local function finishSetting()
         originName = sess.rough.originName,
         costPaid = sess.rough.costPaid,
         partner = sess.rough.partner,
+        caratMul = sess.rough.caratMul,
+        giantTag = sess.rough.giantTag,
         unique = outcome.unique,
         seed = sess.rough.seed,
         carat = sess.facet.carat,

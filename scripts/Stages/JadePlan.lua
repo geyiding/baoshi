@@ -9,6 +9,7 @@ local Gfx = require("Core/Gfx")
 local Store = require("Core/Store")
 local Economy = require("Core/Economy")
 local JadeData = require("Data/JadeData")
+local BeadData = require("Data/BeadData")
 local JadeMat = require("Jade/JadeMat")
 local Boulder = require("Jade/Boulder")
 local Pick = require("Jade/Pick")
@@ -25,7 +26,7 @@ local floor, max, min, sqrt = math.floor, math.max, math.min, math.sqrt
 ---@type table|nil
 local S = nil
 ---@type table|nil
-local page, topbar, goBtn, clearBtn, saveBtn
+local page, topbar, goBtn, clearBtn, saveBtn, beadBtn, beadMask
 ---@type table<integer, table>
 local prodSlotBtns = {}
 
@@ -418,20 +419,63 @@ function M.Build()
         row[#row + 1] = b
     end
 
+    local function carveSlabIntoBeads(shapeId)
+        if not S or S.committed or not S.rough then return end
+        local r = S.rough
+        local b = S.bests or {}
+        local canLarge = b.bangle and b.bangle.e and not b.bangle.e.outOfBounds
+        local canMid = (b.buckle and b.buckle.e and not b.buckle.e.outOfBounds)
+            or (b.plaque and b.plaque.e and not b.plaque.e.outOfBounds)
+        local qty = canLarge and 12 or (canMid and 9 or 6)
+        local gAvg = tonumber(r.colorAmt) or 0.45
+        if S.items and S.items[1] and S.items[1].eval and S.items[1].eval.green then
+            gAvg = S.items[1].eval.green
+        end
+        local spec, cnt = BeadData.MakeJadeBeadsFromSlab(r, gAvg, shapeId, qty)
+        Store.AddBeads(spec, cnt)
+        S.committed = true
+        if S.slabId then
+            if S.halfKey == "A" then
+                Store.MarkJadeSlabHalves(S.slabId, nil, true)
+            else
+                Store.MarkJadeSlabHalves(S.slabId, true, nil)
+            end
+        end
+        Store.Flush()
+        if beadMask then beadMask:SetVisible(false) end
+        Audio.Play("sparkle", 0.85)
+        Kit.ShowToast(string.format("车制 %s ×%d颗，已入珠匣", spec.name or "玉珠", cnt))
+        App.Goto(S.returnStage or "workshop", S.returnTab and { tab = S.returnTab } or {})
+    end
+
     clearBtn = Kit.Btn {
         text = "清空",
         variant = "secondary",
-        width = 72,
+        width = 62,
         height = 46,
         paddingHorizontal = 2,
         fontSize = 12,
         onClick = clearOrRecommend,
     }
 
+    beadBtn = Kit.Btn {
+        text = "车珠",
+        variant = "jade",
+        width = 64,
+        height = 46,
+        paddingHorizontal = 2,
+        fontSize = 12,
+        onClick = function()
+            if not S or S.committed then return end
+            Audio.Play("click", 0.55)
+            if beadMask then beadMask:SetVisible(true) end
+        end,
+    }
+
     saveBtn = Kit.Btn {
         text = "暂存",
         variant = "secondary",
-        width = 72,
+        width = 62,
         height = 46,
         paddingHorizontal = 2,
         fontSize = 12,
@@ -730,6 +774,42 @@ function M.Build()
         end,
     }
 
+    beadMask = UI.Panel {
+        id = "jadePlanBeadMask",
+        position = "absolute",
+        left = 0,
+        top = 0,
+        width = "100%",
+        height = "100%",
+        zIndex = 60,
+        visible = false,
+        backgroundColor = { 8, 10, 9, 196 },
+        justifyContent = "center",
+        alignItems = "center",
+        padding = 24,
+        children = {
+            Kit.SkinPanel {
+                skin = "modal",
+                width = 308,
+                padding = 18,
+                gap = 10,
+                children = {
+                    UI.Label { text = "车珠选型", fontSize = 16.5, fontFamily = "serif", fontWeight = "bold", fontColor = C.gold, alignSelf = "center" },
+                    UI.Label { text = "整块切料车为同料散珠，供自由手串", fontSize = 11.5, fontColor = C.text2, alignSelf = "center" },
+                    UI.Panel {
+                        width = "100%", flexDirection = "row", gap = 8,
+                        children = {
+                            Kit.Btn { text = "圆珠", variant = "gold", flexGrow = 1, height = 42, fontSize = 13, onClick = function() carveSlabIntoBeads("round") end },
+                            Kit.Btn { text = "桶珠", variant = "jade", flexGrow = 1, height = 42, fontSize = 13, onClick = function() carveSlabIntoBeads("barrel") end },
+                            Kit.Btn { text = "算盘珠", variant = "secondary", flexGrow = 1, height = 42, fontSize = 12.5, onClick = function() carveSlabIntoBeads("abacus") end },
+                        },
+                    },
+                    Kit.Btn { text = "取消", variant = "secondary", width = "100%", height = 38, onClick = function() if beadMask then beadMask:SetVisible(false) end end },
+                },
+            },
+        },
+    }
+
     page = UI.Panel {
         id = "jadePlanPage",
         width = "100%",
@@ -748,9 +828,10 @@ function M.Build()
                 pointerEvents = "box-none",
                 children = {
                     UI.Panel { width = "100%", flexDirection = "row", gap = 6, children = row },
-                    UI.Panel { width = "100%", flexDirection = "row", gap = 6, children = { clearBtn, saveBtn, goBtn } },
+                    UI.Panel { width = "100%", flexDirection = "row", gap = 6, children = { clearBtn, beadBtn, saveBtn, goBtn } },
                 },
             },
+            beadMask,
         },
     }
     M.page = page
@@ -913,6 +994,7 @@ function M.Update(dt)
 end
 
 function M.Exit()
+    if beadMask then beadMask:SetVisible(false) end
     if S then
         if S.fieldB then S.fieldB:Destroy() end
         if S.root then S.root:Remove() end
@@ -926,6 +1008,8 @@ function M._GetQa()
         goBtn = goBtn,
         clearBtn = clearBtn,
         saveBtn = saveBtn,
+        beadBtn = beadBtn,
+        beadMask = beadMask,
         prodSlotBtns = prodSlotBtns,
         addOrPlaceProduct = addOrPlaceProduct,
         clearOrRecommend = clearOrRecommend,

@@ -11,6 +11,8 @@ local CarveMesh = require("Jade/CarveMesh")
 local CarveData = require("Data/CarveData")
 local Multi = require("Metal/Multi")
 local MultiData = require("Data/MultiData")
+local BeadData = require("Data/BeadData")
+local BeadMesh = require("Bead/BeadMesh")
 local PureMetal = require("Metal/PureMetal")
 local MetalData = require("Data/MetalData")
 local Judge = require("Core/Judge")
@@ -272,6 +274,12 @@ function M.Build(parent, data, opts)
         })
         pave:SetAllBeads(1.0)
         h.pave = pave
+    elseif data.kind == "bracelet" then
+        local bm = BeadMesh.Build(holder, data, opts)
+        bm.node.scale = Vector3(0.82, 0.82, 0.82)
+        bm.node.rotation = Quaternion(-54, 0, 0)
+        bm.node.position = Vector3(0, 0.22, 0)
+        h.pave = bm
     elseif data.kind == "jade" then
         if not data.J then
             data.J = JadeData.MakeJadeRough(data.seed or 319).J
@@ -290,7 +298,9 @@ function M.Build(parent, data, opts)
             cv.node.scale = Vector3(0.98, 0.98, 0.98)
             cv.node.rotation = Quaternion(-90, 0, 0)
             local tx, tz = cv:TopPoint()
-            buildSilkCord(cv.node, 0.0, { x = tx, z = tz - 0.07, r = 0.1 })
+            if not opts.noCord then
+                buildSilkCord(cv.node, 0.0, { x = tx, z = tz - 0.07, r = 0.1 })
+            end
             h.jp = cv
         else
             local jp = JadeMat.CreatePiece(holder, data, {
@@ -315,10 +325,12 @@ function M.Build(parent, data, opts)
                 -- 手镯 / 平安扣 / 无事牌立起展示（局部 +Y 转向 -Z 相机，局部 +Z 朝上 +Y）
                 jp.node.rotation = Quaternion(-90, 0, 0)
             end
-            if prod == "buckle" then
-                buildSilkCord(jp.node, 0.0)
-            elseif prod == "plaque" then
-                buildSilkCord(jp.node, 0.14)
+            if not opts.noCord then
+                if prod == "buckle" then
+                    buildSilkCord(jp.node, 0.0)
+                elseif prod == "plaque" then
+                    buildSilkCord(jp.node, 0.14)
+                end
             end
             h.jp = jp
         end
@@ -486,6 +498,29 @@ function M.CertInfo(data, outcome)
                 { "克重", string.format("%.1f克", tonumber(data.grams) or pd.grams) },
                 { "工艺", data.craftWord or out.craftWord or "古法锤揲" },
                 { "镶饰", inlayName },
+            },
+        }
+    end
+    if data.kind == "bracelet" then
+        local jd = BeadData.JudgeBracelet(data)
+        local g = Judge.GRADES[data.grade or jd.grade or 2] or Judge.GRADES[2]
+        local cordDef = BeadData.CordDef(data.cordId)
+        local n = data.beadCount or #(data.items or {})
+        local loops = data.loops or jd.loops or 1
+        return {
+            title = data.name or jd.name or "自由手串",
+            seal = (data.unique or jd.unique) and "孤" or g.seal,
+            gradeName = g.name,
+            unique = data.unique or jd.unique or false,
+            originName = data.originName,
+            costPaid = data.costPaid,
+            price = floor(data.price or jd.value or 0),
+            quote = string.format("%d颗%s穿绳成串，配%s，%s。", n, loops >= 2 and string.format("绕%d圈", loops) or "珠玉", cordDef.short, data.word or jd.word),
+            facts = {
+                { "形制", loops >= 2 and string.format("%d圈手串", loops) or "自由手串" },
+                { "颗数", string.format("%d 颗", n) },
+                { "绳结", cordDef.short or "弹力线" },
+                { "格局", data.word or jd.word or "雅致混搭" },
             },
         }
     end

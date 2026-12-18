@@ -204,6 +204,7 @@ local function goReveal()
             shape = 1.0,
             product = it.kind,
             metal = metalId,
+            relicMul = r.relicMul,
         })
         local finalPrice = floor(outcome.value * Config.SaleMultiplier(Store.state) + 0.5)
         outcome.value = finalPrice
@@ -234,6 +235,8 @@ local function goReveal()
             originName = r.originName,
             costPaid = r.costPaid,
             partner = r.partner,
+            relicMul = r.relicMul,
+            relicTag = r.relicTag,
             polish = pol,
             shape = 1.0,
             seed = r.seed,

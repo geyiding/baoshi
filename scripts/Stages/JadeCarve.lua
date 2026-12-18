@@ -70,6 +70,7 @@ local function judgeCarving(ev, carveQ, polish)
         polish = polish,
         shape = 0.5 + 0.5 * carveQ,
         product = "carving",
+        relicMul = r and r.relicMul,
         treat = S.sourcePiece and S.sourcePiece.treat or nil,
     })
     local mul = def.mult * CarveData.QiaoseMul(ev.q)
@@ -405,6 +406,8 @@ local function goReveal()
         originName = r.originName,
         costPaid = r.costPaid,
         partner = r.partner,
+        relicMul = r.relicMul,
+        relicTag = r.relicTag,
         polish = pol,
         shape = 0.5 + 0.5 * carveQ,
         seed = r.seed,
