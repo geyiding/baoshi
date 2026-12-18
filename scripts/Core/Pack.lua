@@ -287,6 +287,12 @@ function M.CellCount(shapeId)
     return #def.cells
 end
 
+function M.RoughCells(r)
+    if type(r) ~= "table" then return 1 end
+    M.EnsureShape(r)
+    return floor(M.CellCount(r.shapeId))
+end
+
 function M.EnsureShape(r)
     if not r then return r end
     if r.kind == "curio" then

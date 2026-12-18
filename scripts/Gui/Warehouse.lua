@@ -264,7 +264,7 @@ end
 
 local function goMarketSell()
     closeModal()
-    require("App").Goto("market_hub", { view = "district_jade" })
+    require("App").Goto("market_hub", { view = "buyback_shop", buybackTab = "rough" })
 end
 
 local function openSelected()

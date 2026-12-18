@@ -29,6 +29,11 @@ local function lerpColor(ca, cb, t)
     }
 end
 
+local function depthUnlock(d, dStart, scale, power)
+    if d <= dStart then return 0.0 end
+    return 1.0 - exp(-(((d - dStart) / max(1.0, scale)) ^ (power or 1.35)))
+end
+
 M.SINGLE_DISTRICT = "local_pit"
 M.PERMIT_BASE_COST = 300
 M.PERMIT_COST = 300
@@ -302,18 +307,19 @@ function M.DepthProfile(depthM)
     local p115 = p ^ 1.15
     local p125 = p ^ 1.25
     local p135 = p ^ 1.35
+    local phGate = depthUnlock(d, 18.0, 160.0, 1.35)
     return {
         depthM = d,
         p = p,
         overTail = overTail,
         rareBonus = clamp(p * 1.05 + overTail * 0.10, 0.0, 1.35),
         rarePct = clamp(floor((0.08 + p * 0.84 + overTail * 0.06) * 100 + 0.5), 8, 99),
-        giantScaleMax = floor((1.40 * exp(5.45 * p125) * (1.0 + 0.25 * overTail)) * 10 + 0.5) / 10,
-        phenomPct = clamp(floor((0.005 + 0.39 * (p ^ 1.25) + 0.04 * overTail) * 100 + 0.5), 1, 55),
+        giantScaleMax = (d < 12.0) and 1.0 or (floor((1.40 * exp(5.45 * p125) * (1.0 + 0.25 * overTail)) * 10 + 0.5) / 10),
+        phenomPct = (d < 18.0) and 0 or clamp(floor(phGate * 48 + 0.5), 1, 52),
         geodeChance = clamp(0.24 + 0.68 * p, 0.24, 0.95),
-        bigChance = clamp(0.14 + 0.58 * p, 0.14, 0.82),
+        bigChance = clamp(0.08 + 0.68 * p, 0.08, 0.84),
         jadeChance = 0.42 + 0.08 * sin(p * pi),
-        galaxyChance = clamp(0.004 + 0.40 * (p ^ 1.35) + 0.04 * overTail, 0.004, 0.52),
+        galaxyChance = (d < 18.0) and 0.0 or clamp(0.46 * phGate + 0.04 * overTail, 0.0, 0.52),
         stabDrain = max(0.0, (p - 0.10) * 4.2),
         goldMin = floor(120 + 2600 * p135 * (1.0 + 0.20 * overTail)),
         goldMax = floor(280 + 4400 * p135 * (1.0 + 0.20 * overTail)),
@@ -498,70 +504,73 @@ local function pickWeighted(tbl, r)
     return tbl[1][1]
 end
 
-local function pickDepthShape(r, bigChance, minTier, p)
-    local qBig = clamp(bigChance + p * 0.20 + (minTier or 0) * 0.22, 0.14, 0.92)
+local function pickDepthShape(r, bigChance, minTier, d, p)
+    local dShape = clamp(p * 1.4, 0.06, 1.0)
+    local qBig = clamp(bigChance + p * 0.22 + (minTier or 0) * 0.22 * dShape, 0.08, 0.92)
     local pr = r()
     if pr < qBig then
         local q = r()
-        local bigPush = clamp(p * 0.25 + (minTier or 0) * 0.18, 0, 0.55)
+        local bigPush = clamp(p * 0.30 + (minTier or 0) * 0.18 * dShape, 0, 0.55)
         if q < (0.42 - bigPush * 0.35) then return "s2x2"
         elseif q < (0.68 - bigPush * 0.20) then return "sL3"
         elseif q < (0.84 - bigPush * 0.15) then return "s1x3"
-        else return "s2x3" end
+        else return ((tonumber(d) or 0) >= 15.0) and "s2x3" or "s2x2" end
     end
     return r() < lerp(0.60, 0.32, p) and "s1x1" or "s1x2"
 end
 
-local function buildJadePool(p)
+local function buildJadePool(d, p)
+    local p75 = p ^ 0.75
     return {
-        { "lapis",     lerp(34.0, 5.5, p) },
-        { "nanhong",   lerp(30.0, 7.5, p) },
-        { "jade",      lerp(30.0, 48.0, p) },
-        { "hetian",    lerp(5.0,  16.5, p) },
-        { "jixue",     lerp(1.0,  12.5, p) },
-        { "tianhuang", 0.002 + 12.0 * (p ^ 2.15) },
+        { "lapis",     lerp(34.0, 4.0, p75) },
+        { "nanhong",   lerp(30.0, 5.5, p75) },
+        { "jade",      lerp(36.0, 48.0, p75) },
+        { "hetian",    18.0 * depthUnlock(d, 11, 85, 1.25) },
+        { "jixue",     14.0 * depthUnlock(d, 25, 130, 1.35) },
+        { "tianhuang", 13.5 * depthUnlock(d, 80, 220, 1.65) },
     }
 end
 
-local function buildGemPool(p, minTier)
-    local p125 = p ^ 1.25
-    local p145 = p ^ 1.45
-    local p165 = p ^ 1.65
+local function buildGemPool(d, p, minTier)
+    local p68, p75, p80 = p ^ 0.68, p ^ 0.75, p ^ 0.80
     local pool = {
-        { "garnet",       lerp(28.0, 1.8, p ^ 0.9) },
-        { "amethyst",     lerp(26.0, 1.8, p ^ 0.9) },
-        { "moonstone",    lerp(18.0, 2.5, p) },
-        { "aquamarine",   lerp(16.0, 3.2, p) },
-        { "topaz",        lerp(12.0, 3.5, p) },
-        { "tourmaline",   lerp(4.0,  7.5, p) },
-        { "emerald",      lerp(1.0,  14.5, p125) },
-        { "sapphire",     lerp(0.8,  15.5, p125) },
-        { "ruby",         lerp(0.5,  16.5, p125) },
-        { "tanzanite",    0.15 + 9.0 * p125 },
-        { "spinel",       0.01 + 9.2 * (p ^ 1.75) },
-        { "demantoid",    0.008 + 7.5 * (p ^ 1.85) },
-        { "opal",         0.006 + 6.5 * (p ^ 1.90) },
-        { "padparadscha", 0.005 + 8.5 * (p ^ 2.00) },
-        { "diamond",      0.0005 + 30.0 * (p ^ 2.35) },
+        { "garnet",       lerp(30.0, 1.8, p68) },
+        { "amethyst",     lerp(28.0, 1.8, p68) },
+        { "moonstone",    lerp(20.0, 2.5, p75) },
+        { "aquamarine",   lerp(16.0, 3.2, p75) },
+        { "topaz",        lerp(10.0, 3.5, p80) },
+        { "tourmaline",   10.0 * depthUnlock(d, 11, 65, 1.20) },
+        { "emerald",      17.0 * depthUnlock(d, 12, 95, 1.30) },
+        { "sapphire",     17.5 * depthUnlock(d, 15, 105, 1.30) },
+        { "ruby",         18.5 * depthUnlock(d, 18, 115, 1.35) },
+        { "tanzanite",    11.0 * depthUnlock(d, 22, 120, 1.35) },
+        { "spinel",       10.5 * depthUnlock(d, 40, 150, 1.45) },
+        { "demantoid",    9.0  * depthUnlock(d, 55, 170, 1.50) },
+        { "opal",         8.0  * depthUnlock(d, 65, 185, 1.55) },
+        { "padparadscha", 10.0 * depthUnlock(d, 85, 210, 1.65) },
+        { "diamond",      34.0 * depthUnlock(d, 110, 240, 1.85) },
     }
     local mt = tonumber(minTier) or 0
     if mt > 0 then
         local n = #pool
         for idx, entry in ipairs(pool) do
             local rankFrac = (idx - 1) / (n - 1)
-            entry[2] = entry[2] * (1.0 + rankFrac * mt * (0.45 + 1.65 * p))
+            entry[2] = entry[2] * (1.0 + rankFrac * mt * (0.15 + 1.50 * p))
         end
     end
     return pool
 end
 
-local function rollGemPhenom(species, rng, p, overTail, galOdd, minTier, caratMul)
-    local thresh = clamp(galOdd + (minTier or 0) * (0.12 + 0.14 * p), 0.02, 0.72)
+local function rollGemPhenom(species, rng, d, p, overTail, galOdd, minTier, caratMul)
+    local phGate = depthUnlock(d, 18.0, 160.0, 1.35)
+    if phGate <= 0 then return nil end
+    local thresh = clamp((galOdd * 0.85 + (minTier or 0) * 0.14 * phGate) * phGate, 0.0, 0.52)
     if rng() >= thresh then return nil end
     -- 深层大克拉原晶按无极曲线连续提高「库里南星辉」觉醒几率
-    if species == "diamond" or species == "ruby" or species == "sapphire" or species == "emerald" or species == "padparadscha" then
+    if d >= 160.0 and (species == "diamond" or species == "ruby" or species == "sapphire" or species == "emerald" or species == "padparadscha") then
         local sizeFac = clamp((tonumber(caratMul) or 1.0) / 36.0, 0.0, 1.0)
-        local mythOdd = clamp((p ^ 3.2) * (0.04 + 0.22 * sizeFac + 0.04 * overTail) + (minTier >= 2 and 0.16 * (p ^ 2.0) or 0.0), 0.0, 0.36)
+        local cGate = depthUnlock(d, 160.0, 240.0, 1.60)
+        local mythOdd = clamp(((p ^ 3.2) * (0.04 + 0.22 * sizeFac + 0.04 * overTail) + (minTier >= 2 and 0.16 * (p ^ 2.0) or 0.0)) * cGate, 0.0, 0.36)
         if rng() < mythOdd then
             return "cullinan_star"
         end
@@ -596,7 +605,7 @@ local function rollGemPhenom(species, rng, p, overTail, galOdd, minTier, caratMu
     elseif species == "padparadscha" then
         return rng() < 0.5 and "star" or "galaxy"
     end
-    return "galaxy"
+    return nil
 end
 
 local function tagGiantScale(m)
@@ -616,15 +625,18 @@ local function tagRelicScale(m)
     return nil
 end
 
-local function rollGiantCaratScale(p, overTail, minTier, rng)
-    local giantOdd = clamp(0.001 + 0.25 * (p ^ 1.25) + 0.03 * overTail + ((minTier >= 2) and (0.20 + 0.30 * p) or ((minTier >= 1) and (0.06 + 0.12 * p) or 0)), 0.001, 0.82)
+local function rollGiantCaratScale(d, p, overTail, minTier, rng)
+    if (tonumber(d) or 0) < 12.0 then return 1.0, nil end
+    local gGate = depthUnlock(d, 12.0, 145.0, 1.30)
+    local mtAdd = ((minTier >= 2) and (0.20 + 0.30 * p) or ((minTier >= 1) and (0.06 + 0.12 * p) or 0)) * gGate
+    local giantOdd = clamp((0.25 * (p ^ 1.25) + 0.03 * overTail) * gGate + mtAdd, 0.0, 0.82)
     local scale
     if rng() < giantOdd then
         local lo = 1.15 * exp(3.95 * (p ^ 1.35))
         local hi = 1.40 * exp(5.55 * (p ^ 1.25)) * (1.0 + 0.28 * overTail)
         scale = lerp(lo, hi, rng() ^ 1.35)
     else
-        local base = 1.0 + 6.5 * (p ^ 2.2) * (1.0 + 0.15 * overTail)
+        local base = 1.0 + 6.5 * (p ^ 2.2) * (1.0 + 0.15 * overTail) * gGate
         scale = base * lerp(0.82, 1.35, rng())
         if minTier >= 1 then scale = scale * (1.0 + 0.45 * minTier * p) end
     end
@@ -632,15 +644,18 @@ local function rollGiantCaratScale(p, overTail, minTier, rng)
     return scale, tagGiantScale(scale)
 end
 
-local function rollRelicJadeScale(p, overTail, minTier, rng)
-    local relicOdd = clamp(0.001 + 0.23 * (p ^ 1.25) + 0.03 * overTail + ((minTier >= 2) and (0.20 + 0.30 * p) or ((minTier >= 1) and (0.06 + 0.12 * p) or 0)), 0.001, 0.80)
+local function rollRelicJadeScale(d, p, overTail, minTier, rng)
+    if (tonumber(d) or 0) < 12.0 then return 1.0, nil end
+    local gGate = depthUnlock(d, 12.0, 145.0, 1.30)
+    local mtAdd = ((minTier >= 2) and (0.20 + 0.30 * p) or ((minTier >= 1) and (0.06 + 0.12 * p) or 0)) * gGate
+    local relicOdd = clamp((0.23 * (p ^ 1.25) + 0.03 * overTail) * gGate + mtAdd, 0.0, 0.80)
     local scale
     if rng() < relicOdd then
         local lo = 1.12 * exp(2.90 * (p ^ 1.35))
         local hi = 1.35 * exp(4.15 * (p ^ 1.25)) * (1.0 + 0.25 * overTail)
         scale = lerp(lo, hi, rng() ^ 1.35)
     else
-        local base = 1.0 + 3.2 * (p ^ 2.3) * (1.0 + 0.15 * overTail)
+        local base = 1.0 + 3.2 * (p ^ 2.3) * (1.0 + 0.15 * overTail) * gGate
         scale = base * lerp(0.85, 1.28, rng())
         if minTier >= 1 then scale = scale * (1.0 + 0.35 * minTier * p) end
     end
@@ -680,34 +695,35 @@ function M.MakeFloorRough(seed, depthOrFloor, rareBonus, opts)
 
     local rough
     if isJade then
-        local stWeights = buildJadePool(p)
+        local stWeights = buildJadePool(depthM, p)
         local stone = pickWeighted(stWeights, rng)
-        local relicMul, relicTag = rollRelicJadeScale(p, overTail, minTier, rng)
+        local relicMul, relicTag = rollRelicJadeScale(depthM, p, overTail, minTier, rng)
+        local dLift = clamp(p * 1.35, 0.05, 1.0)
 
         if stone == "jade" then
             local originPool = {
                 { "xinchang", lerp(78.0, 3.0, p) },
                 { "houjiang", lerp(15.0, 8.0, p) },
                 { "nanqi",    lerp(7.0,  12.0, p) },
-                { "huika",    0.02 + 24.0 * (p ^ 1.60) },
-                { "muna",     0.01 + 25.0 * (p ^ 1.90) },
-                { "mowanji",  0.004 + 26.0 * (p ^ 2.25) },
-                { "moxisha",  0.002 + 29.0 * (p ^ 2.55) },
+                { "huika",    24.0 * depthUnlock(depthM, 15, 160, 1.50) },
+                { "muna",     25.0 * depthUnlock(depthM, 35, 190, 1.65) },
+                { "mowanji",  26.0 * depthUnlock(depthM, 75, 220, 1.85) },
+                { "moxisha",  29.0 * depthUnlock(depthM, 120, 260, 2.05) },
             }
             local oid = JadeData.PickJadeOrigin(rng, originPool)
-            local zFloor = clamp(lerp(0.08, 0.58, pCurve) + (minTier >= 2 and 0.24 or (minTier >= 1 and 0.14 or 0)), 0.05, 0.92)
-            local zCeil = clamp(lerp(0.72, 0.98, p ^ 0.52) + (minTier >= 2 and 0.12 or 0), 0.72, 0.98)
+            local zFloor = clamp(lerp(0.10, 0.58, p ^ 0.85) + (minTier >= 2 and 0.16 or (minTier >= 1 and 0.08 or 0)) * dLift, 0.08, 0.90)
+            local zCeil = clamp(lerp(0.60, 0.98, p ^ 0.45) + (minTier >= 2 and 0.08 or 0) * dLift, 0.60, 0.98)
             rough = JadeData.MakeJadeRough(seed, { stone = "jade", originId = oid, phenom = false })
             local zLifted = clamp(max(zFloor, lerp(rough.zhong or 0.25, 0.97, pCurve * 0.44 + rb * 0.08)), 0.05, zCeil)
             rough.zhong = zLifted
-            if zLifted >= 0.74 and rng() < clamp(0.004 + 0.18 * (p ^ 1.45), 0.004, 0.24) then
+            if depthM >= 25.0 and zLifted >= 0.74 and rng() < clamp(0.22 * depthUnlock(depthM, 25, 220, 1.50), 0.0, 0.24) then
                 local origDef = JadeData.OriginDef(oid)
                 local phList = origDef and origDef.phenoms
                 if phList and #phList > 0 then
                     rough.phenom = phList[floor(rng() * #phList) + 1]
                 end
             end
-            local mythOdd = clamp((p ^ 3.2) * (0.04 + 0.16 * clamp((relicMul - 3.0) / 24.0, 0, 1)) * clamp(zLifted / 0.85, 0.2, 1.1), 0, 0.28)
+            local mythOdd = (depthM >= 160.0) and clamp((p ^ 3.2) * (0.04 + 0.16 * clamp((relicMul - 3.0) / 24.0, 0, 1)) * clamp(zLifted / 0.85, 0.2, 1.1) * depthUnlock(depthM, 160, 240, 1.60), 0, 0.28) or 0.0
             if zLifted >= 0.72 and ((minTier >= 2 and p > 0.55 and rng() < 0.25) or rng() < mythOdd) then
                 rough.phenom = "primordial_jade"
                 rough.hue = "green"
@@ -717,13 +733,13 @@ function M.MakeFloorRough(seed, depthOrFloor, rareBonus, opts)
             rough.originId = oid
             rough.originName = (orig and orig.name) or zone.name
         else
-            local zMin = clamp(lerp(0.04, 0.50, pCurve) + (minTier >= 2 and 0.26 or (minTier >= 1 and 0.14 or 0)), 0.03, 0.88)
-            local zCeil = clamp(lerp(0.68, 0.98, p ^ 0.52) + (minTier >= 2 and 0.14 or 0), 0.68, 0.98)
+            local zMin = clamp(lerp(0.08, 0.52, p ^ 0.85) + (minTier >= 2 and 0.16 or (minTier >= 1 and 0.08 or 0)) * dLift, 0.06, 0.88)
+            local zCeil = clamp(lerp(0.58, 0.98, p ^ 0.45) + (minTier >= 2 and 0.08 or 0) * dLift, 0.58, 0.98)
             local z = min(zCeil, zMin + (zCeil - zMin) * (rng() ^ lerp(2.8, 1.30, p)))
             local tierName = (rng() < (1.0 - p ^ 0.65)) and "entry" or "std"
             rough = JadeData.MakeJadeRough(seed, { stone = stone, zhong = z, stoneTier = tierName })
-            if stone == "tianhuang" and z >= 0.70 then
-                local thOdd = clamp((p ^ 3.2) * (0.04 + 0.16 * clamp((relicMul - 3.0) / 24.0, 0, 1)), 0, 0.25)
+            if stone == "tianhuang" and z >= 0.70 and depthM >= 160.0 then
+                local thOdd = clamp((p ^ 3.2) * (0.04 + 0.16 * clamp((relicMul - 3.0) / 24.0, 0, 1)) * depthUnlock(depthM, 160, 240, 1.60), 0, 0.25)
                 if (minTier >= 2 and p > 0.55 and rng() < 0.22) or rng() < thOdd then
                     rough.phenom = "imperial_tianhuang"
                 end
@@ -738,14 +754,14 @@ function M.MakeFloorRough(seed, depthOrFloor, rareBonus, opts)
         if relicMul > 1.0 then
             rough.ask = max(rough.ask or 100, floor((rough.ask or 100) * relicMul))
         end
-        rough.shapeId = pickDepthShape(rng, prof.bigChance, minTier, p)
+        rough.shapeId = pickDepthShape(rng, prof.bigChance, minTier, depthM, p)
     else
-        local species = pickWeighted(buildGemPool(p, minTier), rng)
+        local species = pickWeighted(buildGemPool(depthM, p, minTier), rng)
         rough = Rough.MakeRough(seed, { force = species })
         rough.rare = nil
-        local caratMul, giantTag = rollGiantCaratScale(p, overTail, minTier, rng)
-        local galOdd = clamp(prof.galaxyChance + rb * 0.05, 0.004, 0.52)
-        local ph = rollGemPhenom(species, rng, p, overTail, galOdd, minTier, caratMul)
+        local caratMul, giantTag = rollGiantCaratScale(depthM, p, overTail, minTier, rng)
+        local galOdd = clamp(prof.galaxyChance + rb * 0.05 * depthUnlock(depthM, 18.0, 160.0, 1.35), 0.0, 0.52)
+        local ph = rollGemPhenom(species, rng, depthM, p, overTail, galOdd, minTier, caratMul)
         if ph then
             rough.phenom = ph
             if ph == "galaxy" then rough.rare = "galaxy" end
@@ -761,7 +777,7 @@ function M.MakeFloorRough(seed, depthOrFloor, rareBonus, opts)
         rough.giantTag = giantTag
         rough.originId = M.SINGLE_DISTRICT
         rough.originName = zone.name
-        rough.shapeId = pickDepthShape(rng, prof.bigChance, minTier, p)
+        rough.shapeId = pickDepthShape(rng, prof.bigChance, minTier, depthM, p)
     end
 
     rough.depthM = floor(depthM * 10 + 0.5) / 10
@@ -831,7 +847,7 @@ function M.ClassifyRough(rough)
 
     local ph = rough.phenom or rough.rare
     local bigMul = max(tonumber(rough.caratMul) or 1.0, tonumber(rough.relicMul) or 1.0)
-    if ph or rough.shapeId == "s2x3" or bigMul >= 4.0 then
+    if ph or bigMul >= 4.0 then
         tier = 2
     elseif rough.kind == "jade" then
         local z = tonumber(rough.zhong) or 0.3
@@ -881,10 +897,47 @@ function M.ClassifyRough(rough)
     }
 end
 
+M.STAR_MAX = 10
+M.STAR_TIERS = {
+    { stars = 1,  minVal = 0,         rTier = 1, ribbon = "获得原石", tag = "凡石" },
+    { stars = 2,  minVal = 800,       rTier = 1, ribbon = "获得原石", tag = "普料" },
+    { stars = 3,  minVal = 2500,      rTier = 2, ribbon = "获得佳料", tag = "佳料" },
+    { stars = 4,  minVal = 10000,     rTier = 2, ribbon = "佳料初现", tag = "良品" },
+    { stars = 5,  minVal = 40000,     rTier = 3, ribbon = "珍品现世", tag = "珍品" },
+    { stars = 6,  minVal = 200000,    rTier = 3, ribbon = "稀世珍宝", tag = "稀珍" },
+    { stars = 7,  minVal = 1000000,   rTier = 4, ribbon = "百万绝品", tag = "绝品" },
+    { stars = 8,  minVal = 5000000,   rTier = 4, ribbon = "镇馆老坑", tag = "镇馆" },
+    { stars = 9,  minVal = 25000000,  rTier = 4, ribbon = "传世石王", tag = "传世" },
+    { stars = 10, minVal = 100000000, rTier = 4, ribbon = "旷世圣品", tag = "满星" },
+}
+
+local MYTHIC_PHENOMS = {
+    cullinan_star = true,
+    primordial_jade = true,
+    imperial_tianhuang = true,
+}
+
+function M.RateRoughStars(rough, trueVal)
+    local v = max(0, floor(tonumber(trueVal) or 0))
+    local picked = M.STAR_TIERS[1]
+    for _, t in ipairs(M.STAR_TIERS) do
+        if v >= t.minVal then
+            picked = t
+        else
+            break
+        end
+    end
+    local ph = rough and (rough.phenom or rough.rare) or nil
+    if ph and MYTHIC_PHENOMS[ph] and v >= 50000000 then
+        picked = M.STAR_TIERS[10]
+    end
+    return picked.stars, picked.rTier, picked.ribbon, picked.tag
+end
+
 function M.OrderableJadeWeights(depthM)
     local d = max(0, tonumber(depthM) or 0)
     local prof = M.DepthProfile(d)
-    local pool = buildJadePool(prof.p or 0)
+    local pool = buildJadePool(d, prof.p or 0)
     local tot = 0
     for _, w in ipairs(pool) do tot = tot + (w[2] or 0) end
     local out = {}
@@ -910,7 +963,7 @@ end
 function M.OrderableGemWeights(depthM)
     local d = max(0, tonumber(depthM) or 0)
     local prof = M.DepthProfile(d)
-    local pool = buildGemPool(prof.p or 0, 0)
+    local pool = buildGemPool(d, prof.p or 0, 0)
     local tot = 0
     for _, w in ipairs(pool) do tot = tot + (w[2] or 0) end
     local out = {}

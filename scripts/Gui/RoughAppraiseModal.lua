@@ -4,6 +4,7 @@ local Theme = require("Gui/Theme")
 local Draw = require("Gui/Draw")
 local Kit = require("Gui/Kit")
 local PieceIcon2D = require("Gui/PieceIcon2D")
+local VaultCatalog = require("Core/VaultCatalog")
 local Store = require("Core/Store")
 local Pack = require("Core/Pack")
 local Species = require("Data/Species")
@@ -29,6 +30,7 @@ local state = {
     open = false,
     mode = "appraise", -- "appraise" | "reveal"
     rough = nil,
+    asset = nil,
     info = nil,
     offers = {},
     saleRes = nil,
@@ -196,7 +198,8 @@ local function refreshUI()
 
     if isRev then
         local res = state.saleRes
-        headerTitleLbl:SetText("当场解石 · 揭晓")
+        local isRoughCut = (res.isRoughCut ~= false and res.cutSpec ~= nil)
+        headerTitleLbl:SetText(isRoughCut and "当场解石 · 揭晓" or "坊市收购 · 成交")
         local col = (res.verdict == "big_win" or res.verdict == "win") and C.jade
             or ((res.verdict == "miss" or res.verdict == "slight_miss") and C.danger or C.gold)
         revTitleLbl:SetText(res.badge or "稳妥落袋")
@@ -210,28 +213,37 @@ local function refreshUI()
         if revMoodLineLbl then
             revMoodLineLbl:SetText(res.npcMoodLine or "")
         end
-        revDealLbl:SetText(string.format("%s实付 %s元 · 切出 %s元", res.buyer.client, Kit.FmtMoney(res.soldPrice), Kit.FmtMoney(res.trueVal)))
-        revTruthLbl:SetText(string.format("开底：%s（%s）", res.trueName, res.cutNote or ""))
+        if isRoughCut then
+            revDealLbl:SetText(string.format("%s实付 %s元 · 切出 %s元", res.buyer.client, Kit.FmtMoney(res.soldPrice), Kit.FmtMoney(res.trueVal)))
+            revTruthLbl:SetText(string.format("开底：%s（%s）", res.trueName, res.cutNote or ""))
+        else
+            revDealLbl:SetText(string.format("%s收购 %s元 · 市参考 %s元", res.buyer.client, Kit.FmtMoney(res.soldPrice), Kit.FmtMoney(res.trueVal)))
+            revTruthLbl:SetText(string.format("%s（%s）", res.trueName or "货品", res.cutNote or ""))
+        end
         revSummaryLbl:SetText(res.summary or "")
         revSummaryLbl:SetStyle({ fontColor = col })
         return
     end
 
-    headerTitleLbl:SetText("相石与卖料")
+    local asset = state.asset
     local r = state.rough
-    if not r then return end
-    local info = RoughTrade.InspectInfo(r)
-    local offers = RoughTrade.BuildBuyerOffers(r)
+    if not asset and not r then return end
+    local activeAsset = asset or { kind = "rough", rough = r }
+    local isRoughMode = (activeAsset.kind == "rough" and activeAsset.rough ~= nil)
+    headerTitleLbl:SetText(isRoughMode and "相石与收购" or "坊市收购 · 询价")
+    local info = isRoughMode and RoughTrade.InspectInfo(activeAsset.rough) or RoughTrade.AssetBaseValue(activeAsset)
+    local offers = RoughTrade.BuildAssetOffers(activeAsset)
+    if not info then return end
     state.info = info
     state.offers = offers
 
     nameLbl:SetText(info.label)
     familyLbl:SetText(info.family)
     colorLbl:SetText(info.colorHint)
-    colorLbl:SetStyle({ fontColor = info.hasWin and C.jade or C.gold })
+    colorLbl:SetStyle({ fontColor = (info.hasWin or not isRoughMode) and C.jade or C.gold })
     physLbl:SetText(info.physHint)
     if inspectNoteLbl then
-        inspectNoteLbl:SetText("两位行家已按皮相打灯估价，售出后当场切开揭晓")
+        inspectNoteLbl:SetText(isRoughMode and "打灯估价完成，售出当场切开揭晓" or "两位买家已出价，均低于委托但即时变现")
     end
 
     for i = 1, 2 do
@@ -246,19 +258,30 @@ local function refreshUI()
         end
     end
 
-    local openTxt = "自己开石"
-    if info.cat == "ore" then
-        openTxt = "去提纯"
-    elseif info.cat == "crystal" then
-        openTxt = "设计切工"
+    if backBtn then
+        backBtn:SetText(state.asset and "返回列表" or "返回仓库")
     end
-    selfBtn:SetText(openTxt)
+    if isRoughMode then
+        local openTxt = "自己开石"
+        if info.cat == "ore" then
+            openTxt = "去提纯"
+        elseif info.cat == "crystal" then
+            openTxt = "设计切工"
+        end
+        selfBtn:SetText(openTxt)
+        selfBtn:SetVisible(true)
+    elseif state.onSelfOpen then
+        selfBtn:SetText(activeAsset.kind == "slab" and "去取料" or (activeAsset.kind == "loose_gem" and "去镶嵌" or "去加工"))
+        selfBtn:SetVisible(true)
+    else
+        selfBtn:SetVisible(false)
+    end
 end
 
 local function onSellClick(idx)
-    local r = state.rough
-    if not r then return end
-    local ok, res = RoughTrade.ExecuteSale(r, idx)
+    local activeAsset = state.asset or (state.rough and { kind = "rough", rough = state.rough } or nil)
+    if not activeAsset then return end
+    local ok, res = RoughTrade.ExecuteAssetSale(activeAsset, idx)
     if not ok then
         Kit.ShowToast(res or "出售失败", true)
         return
@@ -273,11 +296,11 @@ local function onSellClick(idx)
 end
 
 local function onSelfOpenClick()
-    local r = state.rough
-    if not r then return end
+    local target = state.rough or state.asset
+    if not target then return end
     local cb = state.onSelfOpen
     closeModal()
-    if cb then cb(r) end
+    if cb then cb(target) end
 end
 
 function M.EnsureBuilt()
@@ -319,7 +342,11 @@ function M.EnsureBuilt()
         flexShrink = 0,
         pointerEvents = "none",
         onDraw = function(vg, _, _, cw, ch)
-            local r = state.rough
+            if state.asset and state.asset.thumb and not (state.asset.kind == "rough" and state.asset.rough) then
+                VaultCatalog.DrawItemThumb(vg, state.asset.thumb, cw * 0.5, ch * 0.5, 106)
+                return
+            end
+            local r = state.rough or (state.asset and state.asset.rough)
             if not r then return end
             drawRoughHero(vg, cw * 0.5, ch * 0.5, 114, r, Pack.RoughGlowRgb(r), Pack.RoughSprite(r))
         end,
@@ -416,9 +443,9 @@ function M.EnsureBuilt()
             whiteSpace = "nowrap",
         }
         c.lineLbl = UI.Label {
-            text = "带皮看缘分",
-            fontSize = 11.5,
-            height = 19,
+            text = "带瑕看缘分",
+            fontSize = 11,
+            height = 20,
             fontColor = { 82, 66, 48, 255 },
             textAlign = "center",
             whiteSpace = "nowrap",
@@ -532,7 +559,11 @@ function M.EnsureBuilt()
             local res = state.saleRes
             if not res then return end
             Draw.RoundRect(vg, 1, 1, cw - 2, ch - 2, 10, nvgRGBA(12, 18, 16, 224), nvgRGBA(176, 148, 98, 160), 1.0)
-            drawCutStoneVisual(vg, cw * 0.5, ch * 0.5, 96, res)
+            if res.isRoughCut == false and res.thumb then
+                VaultCatalog.DrawItemThumb(vg, res.thumb, cw * 0.5, ch * 0.5, 92)
+            else
+                drawCutStoneVisual(vg, cw * 0.5, ch * 0.5, 96, res)
+            end
         end,
     }
     local revNpcCanvas = Kit.Canvas {
@@ -725,7 +756,8 @@ function M.Open(opts)
     M.EnsureBuilt()
     state.open = true
     state.mode = "appraise"
-    state.rough = opts.rough
+    state.asset = opts.asset
+    state.rough = opts.rough or (opts.asset and opts.asset.rough) or nil
     state.saleRes = nil
     state.onSelfOpen = opts.onSelfOpen
     state.onSold = opts.onSold

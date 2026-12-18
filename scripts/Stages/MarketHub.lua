@@ -1,12 +1,16 @@
--- 珠宝坊市中心（可扩展配置表驱动架构）：原石公盘 / 公开解石 / 原石收购 / 金银料行 / 配石辅料
+-- 珠宝坊市中心（可扩展配置表驱动架构）：原石公盘 / 公开解石 / 收购 / 金银料行 / 配石辅料
 local UI = require("urhox-libs/UI")
 local Theme = require("Gui/Theme")
 local Draw = require("Gui/Draw")
 local Kit = require("Gui/Kit")
 local PieceIcon2D = require("Gui/PieceIcon2D")
 local PieceDetailModal = require("Gui/PieceDetailModal")
+local RoughAppraiseModal = require("Gui/RoughAppraiseModal")
 local Warehouse = require("Gui/Warehouse")
+local VaultCatalog = require("Core/VaultCatalog")
+local RoughTrade = require("Core/RoughTrade")
 local CertData = require("Data/CertData")
+local Judge = require("Core/Judge")
 local Store = require("Core/Store")
 local Economy = require("Core/Economy")
 local Config = require("Config")
@@ -28,6 +32,30 @@ local floor, max, min, ceil, sqrt, sin = math.floor, math.max, math.min, math.ce
 local refreshAll
 
 -- 数据驱动摊位注册表：各街区节点与二级店铺共用
+local function countBuybackSellable()
+    local st = Store.state
+    if not st then return 0 end
+    local cnt = 0
+    for _, p in ipairs(st.pieces or {}) do
+        if type(p) == "table" and not p.master then cnt = cnt + 1 end
+    end
+    for _, r in ipairs(st.warehouse or {}) do
+        if type(r) == "table" and r.kind ~= "curio" then cnt = cnt + 1 end
+    end
+    cnt = cnt + #(st.jadeSlabs or {}) + #(st.looseGems or {}) + #(st.rawOres or {})
+    cnt = cnt + Store.TotalIngots() + #(st.beads or {})
+    for _, cid in ipairs(BeadData.CORD_ORDER or {}) do
+        if cid ~= "elastic" and Store.CordCount(cid) > 0 then cnt = cnt + 1 end
+    end
+    for _, spk in ipairs(MultiData.ORDER or {}) do
+        if MultiData.Count(st, spk) > 0 then cnt = cnt + 1 end
+    end
+    for _, aid in ipairs(MultiData.ACCESSORY_ORDER or {}) do
+        if (st.accessories and (st.accessories[aid] or 0) > 0) then cnt = cnt + 1 end
+    end
+    return cnt
+end
+
 local STALLS = {
     {
         id = "auction",
@@ -104,46 +132,14 @@ local STALLS = {
     },
     {
         id = "rough_sell",
-        title = "原石收购",
-        sub = "相石估价 · 行家买断",
+        title = "收购",
+        sub = "全品收购 · 行家议价",
         icon = "Textures/Rough/stall_gem_matrix.png",
         badge = function()
-            local cnt = 0
-            for _, r in ipairs(Store.state.warehouse or {}) do
-                if type(r) == "table" and r.kind ~= "curio" then cnt = cnt + 1 end
-            end
+            local cnt = countBuybackSellable()
             return cnt > 0 and (tostring(cnt) .. "待售") or nil
         end,
-        onOpen = function()
-            Store.DepositHaulToWarehouse()
-            local cnt = 0
-            for _, r in ipairs(Store.state.warehouse or {}) do
-                if type(r) == "table" and r.kind ~= "curio" then cnt = cnt + 1 end
-            end
-            if cnt == 0 then
-                Kit.ShowToast("仓库暂无可售原石，可下矿采石", true)
-                return
-            end
-            Warehouse.Open({
-                sellMode = true,
-                titleText = "原石收购 · 选料出手",
-                onOpenStone = function(r)
-                    if not r then return end
-                    if r.kind == "ore" then
-                        Store.AddRawOreChunk(r)
-                        Store.MarkDirty()
-                        App.Goto("refinery", {})
-                    elseif r.preStripped then
-                        App.Goto("plan", { rough = r })
-                    elseif r.kind == "jade" then
-                        App.Goto("jadecut", { rough = r, publicMode = false })
-                    else
-                        App.Goto("strip", { rough = r })
-                    end
-                end,
-                onChanged = refreshAll,
-            })
-        end,
+        view = "buyback_shop",
     },
     {
         id = "melee_shop",
@@ -251,7 +247,7 @@ local MAP_SCENES = {
             },
             {
                 id = "rough_sell",
-                label = "原石收购",
+                label = "收购",
                 stallId = "rough_sell",
                 u = 0.56, v = 0.57, uw = 0.36, vh = 0.20,
                 pu = 0.73, pv = 0.545, tu = 0.73, tv = 0.61,
@@ -305,12 +301,14 @@ local VALID_VIEWS = {
     melee_shop = true,
     mold_shop = true,
     cert_agency = true,
+    buyback_shop = true,
 }
 
 local PARENT_VIEW = {
     district_jade = "hub",
     district_craft = "hub",
     cert_agency = "hub",
+    buyback_shop = "district_jade",
     metal_shop = "district_craft",
     melee_shop = "district_craft",
     mold_shop = "district_craft",
@@ -321,12 +319,14 @@ local TOP_BACK_TEXT = {
     district_jade = "回总图",
     district_craft = "回总图",
     cert_agency = "回总图",
+    buyback_shop = "回玉市",
     metal_shop = "回匠街",
     melee_shop = "回匠街",
     mold_shop = "回匠街",
 }
 
 local SUB_BACK_TEXT = {
+    buyback_shop = "返回玉市",
     metal_shop = "返回匠街",
     melee_shop = "返回匠街",
     mold_shop = "返回匠街",
@@ -334,6 +334,7 @@ local SUB_BACK_TEXT = {
 }
 
 local SUB_BG = {
+    buyback_shop = "Textures/Scenes/market_jade_yard_bg.png",
     metal_shop = "Textures/Scenes/market_craft_lane_bg.png",
     melee_shop = "Textures/Scenes/market_craft_lane_bg.png",
     mold_shop = "Textures/Scenes/market_craft_lane_bg.png",
@@ -346,6 +347,8 @@ local S = nil
 local page, topbar, subContainer, backHubBtn, backHubInnerBtn
 local shopTitleLbl, shopCountLbl, shopMetaLbl
 local meleeTabRow, meleeTabMeleeBtn, meleeTabAccBtn, meleeTabBeadBtn
+local buybackTabRow
+local buybackTabBtns = {}
 local shopPrevBtn, shopPageLbl, shopNextBtn
 local shopDetailTitleLbl, shopDetailSubLbl, shopAct1Btn, shopAct2Btn
 
@@ -416,6 +419,8 @@ local function drawShopItemVisual(vg, it, cx, cy, sz)
         Draw.ImageBox(vg, mld.icon, cx, cy, sz, sz, 0, 1.0)
     elseif it.kind == "cert" and it.piece then
         PieceIcon2D.Draw(vg, it.piece, cx, cy, sz * 0.96, sz * 0.96)
+    elseif it.kind == "buyback" and it.vaultEntry then
+        VaultCatalog.DrawItemThumb(vg, it.vaultEntry, cx, cy, sz * 0.96)
     end
 end
 
@@ -669,6 +674,230 @@ local function buildShopItems(v)
                 act2Fn = act2Fn,
             }
         end
+    elseif v == "buyback_shop" then
+        Store.DepositHaulToWarehouse()
+        local tab = (S and S.buybackTab) or "pieces"
+        local st = Store.state or {}
+        local function addBuybackEntry(asset, thumb, badge, subTxt, onSelfOpenFn)
+            local info = RoughTrade.AssetBaseValue(asset)
+            if not info then return end
+            asset.thumb = thumb
+            out[#out + 1] = {
+                kind = "buyback",
+                vaultEntry = thumb,
+                badge = badge,
+                seal = (asset.kind == "piece" and asset.piece and thumb.certAuth) or nil,
+                title = info.label,
+                sub = subTxt or info.colorHint,
+                act2Text = "询价出手",
+                act2Variant = "gold",
+                act2Disabled = false,
+                act2Fn = function()
+                    Audio.Play("click", 0.65)
+                    RoughAppraiseModal.Open({
+                        asset = asset,
+                        rough = asset.rough,
+                        onSelfOpen = onSelfOpenFn,
+                        onSold = refreshAll,
+                        onChanged = refreshAll,
+                    })
+                end,
+            }
+        end
+
+        if tab == "pieces" then
+            for _, p in ipairs(st.pieces or {}) do
+                if type(p) == "table" and not p.master and Store.CanDisplayInCabinet(p) then
+                    local g = Judge.GRADES[p.grade or 2] or Judge.GRADES[2]
+                    local inCab = Store.IsInCabinet(p)
+                    local thumb = {
+                        kind = "piece",
+                        piece = p,
+                        certAuth = CertData.IsAuthentic(p) and "gold" or (type(p.cert) == "table" and p.cert.authentic == false and "red" or nil),
+                    }
+                    addBuybackEntry(
+                        { kind = "piece", piece = p },
+                        thumb,
+                        inCab and "在展" or g.seal,
+                        string.format("%s · 参考 %s元", g.name, Kit.FmtMoney(p.price or 0))
+                    )
+                end
+            end
+        elseif tab == "semi" then
+            for _, sl in ipairs(st.jadeSlabs or {}) do
+                if type(sl) == "table" and sl.rough then
+                    local thumb = {
+                        kind = "slab",
+                        slab = sl,
+                        sprite = Pack.SlabSprite(sl.rough),
+                        glowRgb = Pack.RoughGlowRgb(sl.rough),
+                    }
+                    addBuybackEntry(
+                        { kind = "slab", slab = sl },
+                        thumb,
+                        "片",
+                        nil,
+                        function()
+                            App.Goto("jadeplan", {
+                                slabId = sl.id, rough = sl.rough, cut = sl.cut, usedB = sl.usedB, usedA = sl.usedA,
+                                returnStage = "market_hub", returnView = "buyback_shop",
+                            })
+                        end
+                    )
+                end
+            end
+            for _, lg in ipairs(st.looseGems or {}) do
+                if type(lg) == "table" and lg.rough then
+                    local thumb = {
+                        kind = "loose_gem",
+                        looseGem = lg,
+                    }
+                    addBuybackEntry(
+                        { kind = "loose_gem", looseGem = lg },
+                        thumb,
+                        "裸",
+                        nil,
+                        function()
+                            if Store.TotalIngots() > 0 then
+                                App.session = Store.BuildSessionFromLooseGem(lg)
+                                App.Goto("setting", { looseGemId = lg.id, metal = Store.BestOwnedMetal(1), returnStage = "market_hub" })
+                            else
+                                Kit.ShowToast("暂无金银锭，先备锭镶嵌")
+                                App.Goto("crafthub", { tab = "mount" })
+                            end
+                        end
+                    )
+                end
+            end
+            for _, p in ipairs(st.pieces or {}) do
+                if type(p) == "table" and not p.master and not Store.CanDisplayInCabinet(p) then
+                    local thumb = { kind = "piece", piece = p }
+                    addBuybackEntry(
+                        { kind = "piece", piece = p },
+                        thumb,
+                        "坯",
+                        string.format("半成品 · 参考 %s元", Kit.FmtMoney(p.price or 0))
+                    )
+                end
+            end
+        elseif tab == "rough" then
+            for _, r in ipairs(st.warehouse or {}) do
+                if type(r) == "table" and r.kind ~= "curio" then
+                    Pack.InitRoughShape(r)
+                    local cat = Pack.CategoryOf(r)
+                    local hasWin = (r.form == "window" or r.form == "bright" or (type(r.preWindows) == "table" and #r.preWindows > 0))
+                    local badge = (cat == "ore") and "矿" or ((cat == "crystal") and "晶" or (hasWin and "窗" or nil))
+                    local thumb = {
+                        kind = "rough",
+                        rough = r,
+                        sprite = Pack.RoughSprite(r),
+                        glowRgb = Pack.RoughGlowRgb(r),
+                    }
+                    addBuybackEntry(
+                        { kind = "rough", rough = r },
+                        thumb,
+                        badge,
+                        Pack.ClueLine(r),
+                        function(targetR)
+                            local wh = Store.state and Store.state.warehouse
+                            if type(wh) == "table" then
+                                for i = #wh, 1, -1 do
+                                    if wh[i] == targetR or (targetR.id and wh[i] and wh[i].id == targetR.id) then
+                                        table.remove(wh, i)
+                                        break
+                                    end
+                                end
+                                Store.DepositHaulToWarehouse()
+                                Store.MarkDirty()
+                            end
+                            if targetR.kind == "ore" then
+                                Store.AddRawOreChunk(targetR)
+                                Store.MarkDirty()
+                                App.Goto("refinery", {})
+                            elseif targetR.preStripped then
+                                App.Goto("plan", { rough = targetR })
+                            elseif targetR.kind == "jade" then
+                                App.Goto("jadecut", { rough = targetR, publicMode = false })
+                            else
+                                App.Goto("strip", { rough = targetR })
+                            end
+                        end
+                    )
+                end
+            end
+        else
+            for _, o in ipairs(st.rawOres or {}) do
+                if type(o) == "table" then
+                    Pack.InitRoughShape(o)
+                    local thumb = {
+                        kind = "raw_ore",
+                        ore = o,
+                        sprite = Pack.RoughSprite(o),
+                        glowRgb = Pack.RoughGlowRgb(o),
+                    }
+                    addBuybackEntry({ kind = "raw_ore", ore = o }, thumb, "矿")
+                end
+            end
+            for _, mk in ipairs(MetalData.INGOT_ORDER) do
+                local cnt = Store.IngotCount(mk)
+                if cnt > 0 then
+                    local def = MetalData.IngotDef(mk)
+                    local thumb = {
+                        kind = "ingot",
+                        metalKey = mk,
+                        sprite = def.icon,
+                        tint = (mk == "rose" or mk == "platinum") and def.tint or nil,
+                        glowRgb = def.tint,
+                    }
+                    addBuybackEntry({ kind = "ingot", metalKey = mk }, thumb, "×" .. tostring(cnt))
+                end
+            end
+            for _, b in ipairs(st.beads or {}) do
+                local qty = floor(tonumber(b.qty) or 0)
+                if qty > 0 then
+                    local thumb = { kind = "bead", bead = b }
+                    addBuybackEntry({ kind = "bead", bead = b, beadId = b.id }, thumb, "×" .. tostring(qty))
+                end
+            end
+            for _, cid in ipairs(BeadData.CORD_ORDER or {}) do
+                if cid ~= "elastic" then
+                    local cnt = Store.CordCount(cid)
+                    if cnt > 0 then
+                        local cdef = BeadData.CordDef(cid)
+                        local thumb = {
+                            kind = "cord",
+                            cordId = cid,
+                            sprite = cdef.icon,
+                            tint = (cid ~= "red_silk") and cdef.rgb or nil,
+                        }
+                        addBuybackEntry({ kind = "cord", cordId = cid }, thumb, "×" .. tostring(cnt))
+                    end
+                end
+            end
+            for _, spk in ipairs(MultiData.ORDER or {}) do
+                local cnt = MultiData.Count(st, spk)
+                if cnt > 0 then
+                    local spDef = Species.SPECIES[spk]
+                    local thumb = {
+                        kind = "melee",
+                        species = spk,
+                        tint = spDef and spDef.tint or { 0.85, 0.85, 0.95 },
+                    }
+                    addBuybackEntry({ kind = "melee", species = spk }, thumb, "×" .. tostring(cnt))
+                end
+            end
+            local accMap = type(st.accessories) == "table" and st.accessories or {}
+            for _, aid in ipairs(MultiData.ACCESSORY_ORDER or {}) do
+                local cnt = floor(tonumber(accMap[aid]) or 0)
+                if cnt > 0 then
+                    local def = MultiData.AccessoryDef(aid)
+                    if def then
+                        local thumb = { kind = "accessory", accId = aid, sprite = def.icon }
+                        addBuybackEntry({ kind = "accessory", accId = aid }, thumb, "×" .. tostring(cnt))
+                    end
+                end
+            end
+        end
     end
     return out
 end
@@ -720,6 +949,7 @@ local function openNode(nodeId)
 end
 
 local SHOP_TITLES = {
+    buyback_shop = "坊市收购 · 全品变现",
     metal_shop = "金银料行 · 购金银锭",
     melee_shop = "配石辅料 · 碎钻绳珠",
     mold_shop = "金工模具 · 浇铸定型",
@@ -753,8 +983,8 @@ local function refreshShopDock()
             shopAct2Btn:SetVisible(false)
         end
     else
-        shopDetailTitleLbl:SetText(S.view == "cert_agency" and "暂无可送检藏品" or "暂无商品")
-        shopDetailSubLbl:SetText(S.view == "cert_agency" and "制作成品后可来此出证定级" or "")
+        shopDetailTitleLbl:SetText(S.view == "cert_agency" and "暂无可送检藏品" or (S.view == "buyback_shop" and "该类暂无可售藏品" or "暂无商品"))
+        shopDetailSubLbl:SetText(S.view == "cert_agency" and "制作成品后可来此出证定级" or (S.view == "buyback_shop" and "可切换上方分类或下矿制作后再来" or ""))
         shopAct1Btn:SetVisible(false)
         shopAct2Btn:SetVisible(false)
     end
@@ -792,6 +1022,18 @@ refreshAll = function()
         end
     end
 
+    if buybackTabRow then
+        local showB = (v == "buyback_shop")
+        buybackTabRow:SetVisible(showB)
+        buybackTabRow:SetStyle({ height = showB and 30 or 0, marginBottom = showB and 2 or 0 })
+        if showB then
+            local btab = S.buybackTab or "pieces"
+            for bk, btn in pairs(buybackTabBtns) do
+                btn:SetActive(btab == bk, "gold", false)
+            end
+        end
+    end
+
     local items = buildShopItems(v)
     S.shopItems = items
     local n = #items
@@ -822,6 +1064,8 @@ refreshAll = function()
             if Store.HasMold(mid) then ownCnt = ownCnt + 1 end
         end
         shopMetaLbl:SetText(string.format("已解锁 %d/%d 套模具 · 可无限浇铸", ownCnt, #MetalData.MOLD_ORDER))
+    elseif v == "buyback_shop" then
+        shopMetaLbl:SetText("买家看眼缘出价 · 均价远低于委托")
     else
         shopMetaLbl:SetText("出证定级 · 若为处理货将大幅贬值")
     end
@@ -908,6 +1152,46 @@ function M.Build()
         overflow = "hidden",
         visible = false,
         children = { meleeTabMeleeBtn, meleeTabAccBtn, meleeTabBeadBtn },
+    }
+
+    local BUYBACK_TABS = {
+        { key = "pieces", label = "成品" },
+        { key = "semi",   label = "半料" },
+        { key = "rough",  label = "原石" },
+        { key = "mat",    label = "杂料" },
+    }
+    buybackTabBtns = {}
+    local bbTabChildren = {}
+    for _, bt in ipairs(BUYBACK_TABS) do
+        local btn = Kit.Btn {
+            text = bt.label,
+            variant = "secondary",
+            flexGrow = 1,
+            flexBasis = 0,
+            height = 30,
+            fontSize = 11.5,
+            paddingHorizontal = 2,
+            onClick = function()
+                if S then
+                    S.buybackTab = bt.key
+                    S.shopPage = 1
+                    S.shopSelIdx = 1
+                    Audio.Play("click", 0.6)
+                    refreshAll()
+                end
+            end,
+        }
+        buybackTabBtns[bt.key] = btn
+        bbTabChildren[#bbTabChildren + 1] = btn
+    end
+    buybackTabRow = UI.Panel {
+        width = "100%",
+        height = 30,
+        flexDirection = "row",
+        gap = 5,
+        overflow = "hidden",
+        visible = false,
+        children = bbTabChildren,
     }
 
     local gridTap = nil
@@ -1123,6 +1407,7 @@ function M.Build()
             },
             shopMetaLbl,
             meleeTabRow,
+            buybackTabRow,
             shopGridCanvas,
             UI.Panel {
                 width = "100%", height = 30, flexDirection = "row", justifyContent = "space-between", alignItems = "center",
@@ -1437,6 +1722,7 @@ function M.Enter(data)
     S = {
         view = initView,
         meleeTab = data.meleeTab or "melee",
+        buybackTab = data.buybackTab or "pieces",
         shopPage = initPage,
         shopSelIdx = initSel,
         shopItems = {},
@@ -1478,6 +1764,7 @@ function M._GetQa()
         meleeTabMeleeBtn = meleeTabMeleeBtn,
         meleeTabAccBtn = meleeTabAccBtn,
         meleeTabBeadBtn = meleeTabBeadBtn,
+        buybackTabBtns = buybackTabBtns,
         shopItemCount = function() return (S and S.shopItems) and #S.shopItems or 0 end,
         shopSelectIdx = function(i)
             if not S then return false end

@@ -73,7 +73,7 @@ local function buildRoughItems()
             Pack.InitRoughShape(r)
             local cat = Pack.CategoryOf(r)
             local act1 = (r.kind == "ore") and "去提纯" or (r.preStripped and "设计切工" or "去开石")
-            local act2 = (r.kind ~= "curio") and "玉市卖" or nil
+            local act2 = (r.kind ~= "curio") and "去收购" or nil
             local hasWin = (r.form == "window" or r.form == "bright" or (type(r.preWindows) == "table" and #r.preWindows > 0))
             local badge = (cat == "ore") and "矿" or ((cat == "crystal") and "晶" or (hasWin and "窗" or nil))
             out[#out + 1] = {

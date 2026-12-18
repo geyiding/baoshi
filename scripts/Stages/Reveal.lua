@@ -21,7 +21,7 @@ local min, max, floor = math.min, math.max, math.floor
 ---@type table|nil
 local S = nil
 ---@type table|nil
-local page, topbar, sellBtn, collectBtn, carveNowBtn, vipBtn, nameBtn, lightBtn, toolTopBar, actionRow, prevPieceBtn, nextPieceBtn, navRow
+local page, topbar, collectBtn, carveNowBtn, vipBtn, nameBtn, lightBtn, toolTopBar, actionRow, prevPieceBtn, nextPieceBtn, navRow
 ---@type table|nil
 local nameMask, nameInput
 
@@ -263,37 +263,6 @@ function M.Build()
         end,
     }
 
-    sellBtn = Kit.Btn {
-        text = "售出",
-        variant = "primary",
-        flexGrow = 1,
-        flexBasis = 0,
-        height = 46,
-        paddingHorizontal = 4,
-        fontSize = 13,
-        onClick = function()
-            if not S or not S.pieces or #S.pieces == 0 or S.resolved then return end
-            if Store.state and Store.state.tutorialDone ~= true and Economy.HasDeliverableOrder() then
-                Kit.ShowToast("引导中：请先上架并交付首单", true)
-                return
-            end
-            S.resolved = true
-            local price = floor(S.totalPrice or 0)
-            Store.state.stats.sold = (Store.state.stats.sold or 0) + #S.pieces
-            for _, p in ipairs(S.pieces) do
-                Store.RemovePiece(p.id)
-                Economy.RecordPieceSold(p, floor(p.price or 0), "直接售出")
-            end
-            Economy.AddMoney(price, "鉴宝直售")
-            Store.MarkDirty()
-            Store.Flush()
-            Audio.Play("coin")
-            Kit.RefreshChrome()
-            Kit.ShowToast("售得 " .. Kit.FmtMoney(price, true))
-            App.Goto("home", {})
-        end,
-    }
-
     nameBtn = Kit.Btn {
         text = "题名入谱",
         variant = "gold",
@@ -404,7 +373,7 @@ function M.Build()
         flexDirection = "row",
         gap = 8,
         visible = false,
-        children = { collectBtn, carveNowBtn, vipBtn, sellBtn },
+        children = { collectBtn, carveNowBtn, vipBtn },
     }
 
     local canvas = Kit.Canvas {
@@ -598,7 +567,6 @@ function M.Enter(data)
     local multi = #pieces > 1
     if navRow then navRow:SetVisible(multi) end
     if nameMask then nameMask:SetVisible(false) end
-    sellBtn:SetText(multi and "全部售出" or "直接售出")
     refreshPieceButtons()
     actionRow:SetVisible(false)
     Audio.Play("reveal")
@@ -653,7 +621,6 @@ function M._GetQa()
         collectBtn = collectBtn,
         carveNowBtn = carveNowBtn,
         vipBtn = vipBtn,
-        sellBtn = sellBtn,
         lightBtn = lightBtn,
         nameBtn = nameBtn,
         toolTopBar = toolTopBar,

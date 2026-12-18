@@ -34,7 +34,7 @@ local MM = Config.MM
 ---@type table|nil
 local S = nil
 ---@type table|nil
-local page, topbar, choosePanel, chooseBtnRow, setBtn, saveLooseBtn, finishRow, collectBtn, sellBtn, paveBtn, paveRow
+local page, topbar, choosePanel, chooseBtnRow, setBtn, saveLooseBtn, finishRow, collectBtn, paveBtn, paveRow
 ---@type table|nil
 local tray, trigKind, trigMetal, trigCraft, trigDecor = nil, nil, nil, nil, nil
 
@@ -716,24 +716,6 @@ function M.Build()
         end,
     }
 
-    sellBtn = Kit.Btn {
-        text = "售出",
-        variant = "primary",
-        flexGrow = 1,
-        onClick = function()
-            if not S or not S.pieceRecord then return end
-            Store.state.stats.sold = (Store.state.stats.sold or 0) + 1
-            Economy.RecordPieceSold(S.pieceRecord, math.floor(S.pieceRecord.price or 0), "起版直售")
-            Economy.AddMoney(math.floor(S.pieceRecord.price), "起版直售：" .. (S.pieceRecord.name or ""))
-            Store.MarkDirty()
-            Store.Flush()
-            Audio.Play("coin")
-            Kit.RefreshChrome()
-            Kit.ShowToast("售得 " .. Kit.FmtMoney(S.pieceRecord.price, true))
-            App.Goto("cabinet", {})
-        end,
-    }
-
     finishRow = UI.Panel {
         position = "absolute",
         left = 18,
@@ -742,7 +724,7 @@ function M.Build()
         flexDirection = "row",
         gap = 10,
         visible = false,
-        children = { collectBtn, sellBtn },
+        children = { collectBtn },
     }
 
     local canvas = Kit.Canvas {

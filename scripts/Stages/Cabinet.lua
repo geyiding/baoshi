@@ -40,7 +40,7 @@ local vaultCatBtns = {}
 ---@type table|nil
 local chrBar, chrPageLbl, chrPrevBtn, chrNextBtn
 ---@type table|nil
-local certTitleLbl, certSubLbl, certQuoteLbl, certSellBtn, certDeliverBtn, certVipBtn, certCarveBtn, certMountBtn, certMoveBtn, certShowcaseBtn, certViewBtn, lightBtn
+local certTitleLbl, certSubLbl, certQuoteLbl, certDeliverBtn, certVipBtn, certCarveBtn, certMountBtn, certMoveBtn, certShowcaseBtn, certViewBtn, lightBtn, certActRow1
 ---@type table|nil
 local qaMountHooks = nil
 ---@type table|nil
@@ -334,17 +334,14 @@ local function openInspect(piece)
     end
     certQuoteLbl:SetText(info.quote)
     local inCab = Store.IsInCabinet(piece)
+    local canVip = false
     if piece.master then
-        certSellBtn:SetText("赠藏")
-        certSellBtn:SetDisabled(true)
         if certVipBtn then certVipBtn:SetVisible(false) end
         if certShowcaseBtn then certShowcaseBtn:SetVisible(false) end
         if certMoveBtn then certMoveBtn:SetVisible(false) end
     else
-        certSellBtn:SetText("售出")
-        certSellBtn:SetDisabled(false)
         local canDisp = Store.CanDisplayInCabinet(piece)
-        local canVip = canDisp and ((piece.grade or 0) >= 3 or piece.unique == true or piece.phenomName ~= nil)
+        canVip = canDisp and ((piece.grade or 0) >= 3 or piece.unique == true or piece.phenomName ~= nil)
         if certVipBtn then certVipBtn:SetVisible(canVip) end
         if certMoveBtn then
             if inCab then
@@ -377,11 +374,18 @@ local function openInspect(piece)
         certDeliverBtn:SetVisible(false)
         S.matchOrderIdx = nil
     end
+    local canCarve = Store.CanCarvePiece(piece)
+    local canMount = Store.CanMountPiece(piece)
     if certCarveBtn then
-        certCarveBtn:SetVisible(Store.CanCarvePiece(piece))
+        certCarveBtn:SetVisible(canCarve)
     end
     if certMountBtn then
-        certMountBtn:SetVisible(Store.CanMountPiece(piece))
+        certMountBtn:SetVisible(canMount)
+    end
+    if certActRow1 then
+        local hasRow1 = (not piece.master) and ((ordIdx ~= nil) or canCarve or canMount or canVip)
+        certActRow1:SetVisible(hasRow1)
+        certActRow1:SetStyle({ height = hasRow1 and 40 or 0, marginTop = hasRow1 and 2 or 0 })
     end
     if certViewBtn then
         local hasCert = type(piece.cert) == "table"
@@ -516,7 +520,7 @@ function M.Build()
         if sel.kind == "rough" and sel.rough then
             local r = sel.rough
             if slotNo == 2 then
-                App.Goto("market_hub", { view = "district_jade" })
+                App.Goto("market_hub", { view = "buyback_shop", buybackTab = "rough" })
                 return
             end
             removeWarehouseRough(r)
@@ -656,25 +660,6 @@ function M.Build()
         certFactLabels[i] = { k = kLbl, v = vLbl }
         factCols[i] = UI.Panel { flexGrow = 1, alignItems = "center", gap = 2, children = { vLbl, kLbl } }
     end
-
-    certSellBtn = Kit.Btn {
-        text = "售出", variant = "primary", flexGrow = 1, flexBasis = 0, height = 40, paddingHorizontal = 2, fontSize = 11.5,
-        onClick = function()
-            if not S or not S.inspectPiece or S.inspectPiece.master then return end
-            local p = S.inspectPiece
-            local price = floor(p.price or 0)
-            Economy.RecordPieceSold(p, price, "展柜直售")
-            Store.RemovePiece(p.id)
-            Economy.AddMoney(price, "展柜直售：" .. (p.name or ""))
-            Store.state.stats.sold = (Store.state.stats.sold or 0) + 1
-            Store.MarkDirty()
-            Store.Flush()
-            Audio.Play("coin")
-            closeInspect()
-            Kit.RefreshChrome()
-            Kit.ShowToast("售得 " .. Kit.FmtMoney(price, true))
-        end,
-    }
 
     certVipBtn = Kit.Btn {
         text = "抢拍", variant = "jade", flexGrow = 1, flexBasis = 0, height = 40, paddingHorizontal = 2, fontSize = 11.5, visible = false,
@@ -880,6 +865,8 @@ function M.Build()
 
     qaMountHooks = { openInspect = openInspect, openMountModal = openMountModal, setMountOpt = MountHelper.SetOpt, confirmMount = MountHelper.Confirm }
 
+    certActRow1 = UI.Panel { width = "100%", height = 40, flexDirection = "row", gap = 4, marginTop = 2, overflow = "hidden", children = { certDeliverBtn, certCarveBtn, certMountBtn, certVipBtn } }
+
     inspectPanel = Kit.SkinPanel {
         skin = "paper",
         position = "absolute", left = 12, right = 12, bottom = 18,
@@ -890,7 +877,7 @@ function M.Build()
             certSubLbl,
             UI.Panel { width = "100%", flexDirection = "row", paddingVertical = 2, children = factCols },
             certQuoteLbl,
-            UI.Panel { width = "100%", flexDirection = "row", gap = 4, marginTop = 2, children = { certDeliverBtn, certCarveBtn, certMountBtn, certVipBtn, certSellBtn } },
+            certActRow1,
             UI.Panel { width = "100%", flexDirection = "row", gap = 4, children = { putBackBtn, certMoveBtn, certViewBtn, certShowcaseBtn } },
         },
     }
@@ -1326,7 +1313,7 @@ function M._GetQa()
         certCarveBtn = certCarveBtn,
         certMoveBtn = certMoveBtn,
         certVipBtn = certVipBtn,
-        certSellBtn = certSellBtn,
+        certActRow1 = certActRow1,
         certShowcaseBtn = certShowcaseBtn,
         mountMask = MountHelper.GetMask(),
         deliverCfmMask = deliverCfmMask,

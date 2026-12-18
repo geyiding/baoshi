@@ -696,23 +696,37 @@ function M:Draw(vg, x, y, w, h)
             local nameCol = { floor(nameRgb[1] + 0.5), floor(nameRgb[2] + 0.5), floor(nameRgb[3] + 0.5), 255 }
             outlineText(vg, cx, by + rh * 1.25, info.name or "", w - 44, unit * 0.088, nameCol, "serif", "bold", 0.8, max(1.6, unit * 0.008), nAlpha)
 
-            local stars = clamp(floor(tonumber(info.stars) or tier), 1, 5)
-            local sr = unit * 0.038
-            local starY = by + rh * 2.15
-            for i = 1, stars do
-                local sk = outBack(seg(t, tm.intro + 0.08 + i * 0.08, tm.intro + 0.26 + i * 0.08), 3.0)
-                if sk > 0.01 then
-                    nvgSave(vg)
-                    nvgTranslate(vg, cx + (i - (stars + 1) * 0.5) * sr * 2.55, starY)
-                    nvgScale(vg, sk, sk)
-                    drawGlow(vg, 0, 0, sr * 2.1, glow, 92 * na * closeK)
-                    drawStar5(vg, 0, 0, sr, { 255, 214, 96 }, 255 * na * closeK)
-                    nvgRestore(vg)
+            local maxStars = clamp(floor(tonumber(info.maxStars) or 10), 1, 10)
+            local stars = clamp(floor(tonumber(info.stars) or tier), 1, maxStars)
+            local sr = (maxStars > 5) and min(unit * 0.025, (w - 48) / (maxStars * 2.55)) or (unit * 0.038)
+            local stepX = sr * 2.40
+            local starY = by + rh * 2.02
+            for i = 1, maxStars do
+                local sx = cx + (i - (maxStars + 1) * 0.5) * stepX
+                drawStar5(vg, sx, starY, sr * 0.88, { 62, 56, 48 }, 145 * na * closeK)
+                if i <= stars then
+                    local delay = (maxStars > 5) and (i * 0.036) or (i * 0.055)
+                    local dur = (maxStars > 5) and 0.14 or 0.16
+                    local sk = outBack(seg(t, tm.intro + 0.04 + delay, tm.intro + 0.04 + delay + dur), 2.8)
+                    if sk > 0.01 then
+                        nvgSave(vg)
+                        nvgTranslate(vg, sx, starY)
+                        nvgScale(vg, sk, sk)
+                        local gRad = (stars == maxStars and maxStars >= 10) and (sr * 2.5) or (sr * 2.0)
+                        drawGlow(vg, 0, 0, gRad, glow, 96 * na * closeK)
+                        drawStar5(vg, 0, 0, sr, { 255, 214, 96 }, 255 * na * closeK)
+                        nvgRestore(vg)
+                    end
                 end
             end
 
-            if info.note and info.note ~= "" then
-                outlineText(vg, cx, by + rh * 2.96, info.note, w - 48, unit * 0.048, { 226, 216, 196, 255 }, "sans", "normal", 0.4, max(1.0, unit * 0.004), nAlpha)
+            local subText = info.note or ""
+            if maxStars >= 10 then
+                local rankStr = string.format("%d/%d星", stars, maxStars)
+                subText = (subText ~= "") and (rankStr .. " · " .. subText) or rankStr
+            end
+            if subText ~= "" then
+                outlineText(vg, cx, by + rh * 2.90, subText, w - 40, unit * 0.045, { 226, 216, 196, 255 }, "sans", "normal", 0.4, max(1.0, unit * 0.004), nAlpha)
             end
         end
     end

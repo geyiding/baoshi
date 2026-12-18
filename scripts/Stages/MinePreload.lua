@@ -629,7 +629,8 @@ local function createJob(floorNum, rareBonus, districtId, forcedSeed, seamIdx, b
             Vector3(0.20, 0.06, 0.04),
         }
         local k1 = (dId == "local_pit") and ((seed % 2 == 0) and "jade" or "gem") or nil
-        local nd1 = addNoduleObj(pk1.pos + offList[1], ((seed * 41 + 911 + 17) % 99991) + 1, 2, 2, k1, false, pk1.id)
+        local pkMinT = ((baseM or 0) >= 25) and 2 or (((baseM or 0) >= 8) and 1 or 0)
+        local nd1 = addNoduleObj(pk1.pos + offList[1], ((seed * 41 + 911 + 17) % 99991) + 1, 2, pkMinT, k1, false, pk1.id)
         local prof = MineData.DepthProfile(baseM or 0)
         local curioOdd = ((baseM or 0) >= 20.0) and clampVal(0.06 + 0.28 * (prof and prof.p or 0), 0.06, 0.36) or 0.0
         local sp2 = nil
@@ -667,10 +668,11 @@ local function createJob(floorNum, rareBonus, districtId, forcedSeed, seamIdx, b
     end
 
     -- 3 枚独立矿瘤沿矿脉伴生（浅、中、深各1处，连同晶洞共约1/3原密度）
+    local deepNodMinT = ((baseM or 0) >= 20) and 1 or 0
     local nodSpecs = {
         { vein = veins[1], t0 = 0.20, t1 = 0.38, dMin = 0.48, dMax = 0.85, tier = 1, minT = 0, kind = "gem",  peek = false },
         { vein = veins[2], t0 = 0.26, t1 = 0.52, dMin = 0.65, dMax = 1.45, tier = 2, minT = 0, kind = "jade", peek = false },
-        { vein = veins[3], t0 = 0.38, t1 = 0.86, dMin = 1.35, dMax = 2.60, tier = 3, minT = 1, kind = veins[3].kind, peek = false },
+        { vein = veins[3], t0 = 0.38, t1 = 0.86, dMin = 1.35, dMax = 2.60, tier = 3, minT = deepNodMinT, kind = veins[3].kind, peek = false },
     }
     for i, ns in ipairs(nodSpecs) do
         if i == 1 and floorNum == 1 and Store.state and Store.state.tutorialDone ~= true and Store.state.tutorialStoneMined ~= true then

@@ -276,35 +276,20 @@ local function collectNodule(nd)
         Pack.InitRoughShape(nd.rough)
         local meta = nd.meta or MineData.ClassifyRough(nd.rough)
         local rgb = meta.glowRgb or MineData.RoughGlowRgb(nd.rough) or { 1.0, 0.80, 0.44 }
-        local cells = Pack.CellCount(nd.rough.shapeId)
-        local isTop = (nd.rough.phenom ~= nil) or (nd.rough.rare ~= nil) or (meta.tier >= 2 and (
-            (nd.rough.kind == "jade" and (tonumber(nd.rough.zhong) or 0) >= 0.86)
-            or nd.rough.species == "diamond"
-            or nd.rough.species == "demantoid"
-            or nd.rough.shapeId == "s2x3"
-        ))
-        local rTier, stars
-        if isTop then
-            rTier, stars = 4, 5
-        elseif meta.tier >= 2 then
-            rTier, stars = 3, 4
-        elseif meta.tier == 1 then
-            rTier, stars = 2, 3
-        else
-            rTier, stars = 1, (cells >= 4 and 2 or 1)
-        end
+        local trueVal = RoughTrade.TrueOpenedValue(nd.rough)
+        local stars, rTier, ribbonTxt = MineData.RateRoughStars(nd.rough, trueVal)
 
-        if rTier >= 4 then
+        if stars >= 7 then
             Audio.Play("reveal", 0.95)
             Audio.Play("stamp", 0.72)
             Audio.Play("sparkle", 0.90)
-        elseif rTier == 3 then
+        elseif stars >= 5 then
             Audio.Play("reveal", 0.90)
             Audio.Play("sparkle", 0.80)
-        elseif rTier == 2 then
-            Audio.Play("pop", 0.95)
+        elseif stars >= 4 then
+            Audio.Play("reveal", 0.86)
         else
-            Audio.Play("pop", 0.92)
+            Audio.Play("pop", 0.94)
         end
 
         if savedPos then S.lampTarget = savedPos end
@@ -320,13 +305,14 @@ local function collectNodule(nd)
         markShaftDirty(true)
         refreshMineButtons()
 
-        local trueVal = RoughTrade.TrueOpenedValue(nd.rough)
         Achievements.CheckRoughMined(nd.rough, trueVal)
 
-        if rTier >= 3 then
+        if stars >= 4 then
             openReveal({
                 tier = rTier,
                 stars = stars,
+                maxStars = MineData.STAR_MAX or 10,
+                ribbon = ribbonTxt,
                 image = nd.rough.sprite,
                 name = Pack.DisplayLabel(nd.rough),
                 note = Pack.ClueLine(nd.rough),
@@ -785,8 +771,9 @@ local function collectSpecial(sp)
 
         if isBigReveal then
             openReveal({
-                tier = 3,
-                stars = 4,
+                tier = 2,
+                stars = 3,
+                maxStars = MineData.STAR_MAX or 10,
                 ribbon = (sp.kind == "gold") and "获得金矿" or "获得银矿",
                 image = ore.sprite,
                 name = string.format("%s·%s", Pack.DisplayLabel(ore), MetalData.FormatWeight(addedG)),
@@ -846,8 +833,9 @@ local function collectSpecial(sp)
         Audio.Play("stamp", 0.75)
         if savedPos then S.lampTarget = savedPos end
         openReveal({
-            tier = 4,
-            stars = 5,
+            tier = 3,
+            stars = 6,
+            maxStars = MineData.STAR_MAX or 10,
             ribbon = "发现奇物",
             image = def.sprite,
             name = def.name,
