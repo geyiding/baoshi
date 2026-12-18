@@ -117,7 +117,12 @@ local function freshState()
         seenRefineryGuide = false,
         seenAuctionGuide = false,
         tutorialDone = false,
+        tutorialStoneMined = false,
         tutorialOrderId = nil,
+        achievements = {
+            unlocked = {},
+            records = { maxRoughVal = 0, maxPieceVal = 0, maxDealVal = 0, maxProfitVal = 0, originCerts = 0, mythicCount = 0 },
+        },
         ingots = { silver = 2, gold = 1, rose = 0, platinum = 0 },
         molds = { band_mold = true },
         beads = {},
@@ -717,6 +722,35 @@ local function normalizeState(d)
     else
         st.tutorialDone = (st.day > 1 or (st.stats.sold or 0) > 0 or (st.stats.mined or 0) > 0 or #st.pieces > 0)
     end
+    st.tutorialStoneMined = (d.tutorialStoneMined == true) or (st.tutorialDone == true)
+    do
+        local rawAch = type(d.achievements) == "table" and d.achievements or {}
+        local rawUnl = type(rawAch.unlocked) == "table" and rawAch.unlocked or {}
+        local cleanUnl = {}
+        for k, v in pairs(rawUnl) do
+            if type(k) == "string" and type(v) == "table" then
+                cleanUnl[k] = {
+                    day = math.max(1, math.floor(tonumber(v.day) or st.day)),
+                    val = tonumber(v.val) or 0,
+                    seen = (v.seen ~= false),
+                }
+            elseif type(k) == "string" and v == true then
+                cleanUnl[k] = { day = st.day, val = 0, seen = true }
+            end
+        end
+        local rawRec = type(rawAch.records) == "table" and rawAch.records or {}
+        st.achievements = {
+            unlocked = cleanUnl,
+            records = {
+                maxRoughVal = math.max(0, math.floor(tonumber(rawRec.maxRoughVal) or 0)),
+                maxPieceVal = math.max(0, math.floor(tonumber(rawRec.maxPieceVal) or 0)),
+                maxDealVal = math.max(0, math.floor(tonumber(rawRec.maxDealVal) or 0)),
+                maxProfitVal = math.max(0, math.floor(tonumber(rawRec.maxProfitVal) or 0)),
+                originCerts = math.max(0, math.floor(tonumber(rawRec.originCerts) or 0)),
+                mythicCount = math.max(0, math.floor(tonumber(rawRec.mythicCount) or 0)),
+            },
+        }
+    end
     st.mineShaft = sanitizeMineShaft(d.mineShaft, st.day)
     st.mineShafts = {}
     local bestSh = st.mineShaft
@@ -939,7 +973,9 @@ local function packCloudData()
         seenRefineryGuide = st.seenRefineryGuide,
         seenAuctionGuide = st.seenAuctionGuide,
         tutorialDone = st.tutorialDone,
+        tutorialStoneMined = st.tutorialStoneMined,
         tutorialOrderId = st.tutorialOrderId,
+        achievements = st.achievements,
         ingots = st.ingots,
         molds = st.molds,
         beads = st.beads,
@@ -1119,7 +1155,9 @@ function M.FetchCloud(cb)
                             seenRefineryGuide = cProg and cProg.seenRefineryGuide,
                             seenAuctionGuide = cProg and cProg.seenAuctionGuide,
                             tutorialDone = cProg and cProg.tutorialDone,
+                            tutorialStoneMined = cProg and cProg.tutorialStoneMined,
                             tutorialOrderId = cProg and cProg.tutorialOrderId,
+                            achievements = cProg and cProg.achievements,
                             ingots = cProg and cProg.ingots,
                             molds = cProg and cProg.molds,
                             beads = cProg and cProg.beads,

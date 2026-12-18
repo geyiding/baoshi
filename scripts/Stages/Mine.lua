@@ -17,6 +17,8 @@ local MetalData = require("Data/MetalData")
 local MineFx = require("Stages/MineFx")
 local MinePreload = require("Stages/MinePreload")
 local LootReveal = require("Gui/LootReveal")
+local RoughTrade = require("Core/RoughTrade")
+local Achievements = require("Core/Achievements")
 local App = require("App")
 
 local M = {}
@@ -256,8 +258,19 @@ local function collectNodule(nd)
     Store.state.haul = Store.state.haul or {}
     Pack.EnsurePacked(Store.state.haul, cols, rows)
 
+    if Store.state and Store.state.tutorialDone ~= true and Store.state.tutorialStoneMined ~= true and nd.rough then
+        local cat = Pack.CategoryOf(nd.rough)
+        if cat ~= "ore" and cat ~= "curio" and not nd.rough.tutorialRough then
+            nd.rough = MinePreload.MakeTutorialRough((tonumber(nd.rough.seed) or 101) + 17)
+            nd.meta = MineData.ClassifyRough(nd.rough)
+        end
+    end
+
     local function finishTake()
         nd.taken = true
+        if nd.rough and nd.rough.tutorialRough and Store.state then
+            Store.state.tutorialStoneMined = true
+        end
         local savedPos = nd.pos
         disposeMineItem(nd)
         Pack.InitRoughShape(nd.rough)
@@ -308,6 +321,9 @@ local function collectNodule(nd)
         end
         markShaftDirty(true)
         refreshMineButtons()
+
+        local trueVal = RoughTrade.TrueOpenedValue(nd.rough)
+        Achievements.CheckRoughMined(nd.rough, trueVal)
 
         if rTier >= 3 then
             openReveal({
@@ -508,6 +524,7 @@ local function syncTotalDepth(depthM)
         if Store.state.stats then
             Store.state.stats.deepestM = max(Store.state.stats.deepestM or 0, sh.totalM)
         end
+        Achievements.CheckDepth(sh.totalM)
         checkMilestones(sh)
     else
         S.totalDepthM = round1((S.baseDepthM or 0) + max(S.maxDepthM or 0, dM))
@@ -924,6 +941,7 @@ local function strikeAt(wPos, wNorm, forceCrit)
             if Store.state.stats then
                 Store.state.stats.deepestM = max(Store.state.stats.deepestM or 0, sh.totalM)
             end
+            Achievements.CheckDepth(sh.totalM)
             checkMilestones(sh)
             if advanceBtnWrap then advanceBtnWrap:SetVisible(true) end
             markShaftDirty(true)
@@ -1175,22 +1193,7 @@ buildFloor = function(floorNum)
 
     refreshExposures(true)
     S.guideNodule = nil
-    if Store.state and Store.state.tutorialDone ~= true then
-        for _, nd in ipairs(S.nodules or {}) do
-            if not nd.taken and nd.rough and nd.rough.tutorialRough then
-                S.guideNodule = nd
-                break
-            end
-        end
-        if not S.guideNodule then
-            for _, nd in ipairs(S.nodules or {}) do
-                if not nd.taken and nd.rough and nd.rough.kind == "jade" then
-                    S.guideNodule = nd
-                    break
-                end
-            end
-        end
-    elseif Config.HasAbility(Store.state, "license") and (Store.state.minerGuideDay or 0) ~= (Store.state.day or 1) then
+    if Config.HasAbility(Store.state, "license") and (Store.state.minerGuideDay or 0) ~= (Store.state.day or 1) then
         local bestNd, bestTier = nil, -1
         for _, nd in ipairs(S.nodules or {}) do
             if not nd.taken and not nd.inPocket then
@@ -1231,6 +1234,7 @@ local function advanceSeam()
         Store.state.stats.deepestFloor = max(Store.state.stats.deepestFloor or 1, sh.seam + 1)
         Store.state.stats.deepestM = max(Store.state.stats.deepestM or 0, sh.totalM)
     end
+    Achievements.CheckDepth(sh.totalM)
     checkMilestones(sh)
     MinePreload.Invalidate()
     Store.Flush()

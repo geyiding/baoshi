@@ -7,6 +7,7 @@ local Species = require("Data/Species")
 local JadeData = require("Data/JadeData")
 local MetalData = require("Data/MetalData")
 local Judge = require("Core/Judge")
+local Achievements = require("Core/Achievements")
 
 local M = {}
 
@@ -391,6 +392,9 @@ function M.ExecuteSale(r, buyerIdx)
     Economy.AddMoney(offer.price, "转卖原石·" .. offer.client)
     Store.state.stats = Store.state.stats or {}
     Store.state.stats.roughSold = (Store.state.stats.roughSold or 0) + 1
+    local cost = floor(tonumber(r.boughtPrice) or 0)
+    local netProfit = max(0, floor((tonumber(offer.price) or 0) - cost))
+    Achievements.CheckRoughSale(offer.price, netProfit)
     Store.MarkDirty()
     Store.Flush()
 

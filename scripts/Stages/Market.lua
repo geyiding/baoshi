@@ -6,6 +6,7 @@ local Kit = require("Gui/Kit")
 local PieceIcon2D = require("Gui/PieceIcon2D")
 local PieceDetailModal = require("Gui/PieceDetailModal")
 local OwnedPicker = require("Gui/OwnedPicker")
+local CelebrateOverlay = require("Gui/CelebrateOverlay")
 local CertData = require("Data/CertData")
 local Pack = require("Core/Pack")
 local Store = require("Core/Store")
@@ -138,9 +139,17 @@ local function deliverCurrentOrder()
     if not g or g.guestType ~= "commission" then return end
     local ord, qIdx = g.order, g.queueIdx
     local cands = Economy.FindMatchingPieces(ord)
-    local function onDelivered(rew, fg, early, certed)
+    local function onDelivered(rew, fg, early, certed, deliveredPiece)
         Audio.Play("coin")
         refreshAll()
+        CelebrateOverlay.PlayOrderPayout({
+            payout = rew,
+            fame = fg,
+            piece = deliveredPiece,
+            ribbon = "委托成交",
+            title = ord.title or "定制委托",
+            tag = certed and "带证加成" or (early and "提前+10%" or "如约交付"),
+        })
         if certed then
             Kit.ShowToast(string.format("带证加成！+%s元 +%d声望", Kit.FmtMoney(rew), fg))
         elseif early then
@@ -153,13 +162,13 @@ local function deliverCurrentOrder()
         local targetPiece = cands[1]
         confirmAndDeliver(ord, targetPiece, function()
             local ok, rew, fg, early, certed = Economy.DeliverParlorOrder(qIdx, targetPiece.id)
-            if ok then onDelivered(rew, fg, early, certed) end
+            if ok then onDelivered(rew, fg, early, certed, targetPiece) end
         end)
     elseif #cands > 1 then
         openPiecePicker(cands, function(p)
             confirmAndDeliver(ord, p, function()
                 local ok, rew, fg, early, certed = Economy.DeliverParlorOrder(qIdx, p.id)
-                if ok then onDelivered(rew, fg, early, certed) end
+                if ok then onDelivered(rew, fg, early, certed, p) end
             end)
         end, ord)
     end
@@ -192,6 +201,7 @@ end
 local function runHaggle(action, pointId)
     local g = Economy.GetCurrentParlorGuest()
     if not g or g.guestType ~= "buyer" then return end
+    local soldPiece = g.piece
     local ok, outcome, info = Economy.HaggleAction(g.buyer.id, action, pointId)
     if not ok then
         Kit.ShowToast(type(outcome) == "string" and outcome or "操作无效", true)
@@ -202,7 +212,18 @@ local function runHaggle(action, pointId)
     if outcome == "sold" then
         Audio.Play("coin")
         Audio.Play("stamp")
-        Kit.ShowToast(string.format("成交 +%s元 +%d声望", Kit.FmtMoney(info.price or 0), floor(info.fame or 0)))
+        local dealP = floor(info.price or 0)
+        if dealP >= 5000 then
+            CelebrateOverlay.PlayOrderPayout({
+                payout = dealP,
+                fame = floor(info.fame or 0),
+                piece = soldPiece,
+                ribbon = "豪客成交",
+                title = (soldPiece and soldPiece.name) or "前厅珍品",
+                tag = "前厅议价",
+            })
+        end
+        Kit.ShowToast(string.format("成交 +%s元 +%d声望", Kit.FmtMoney(dealP), floor(info.fame or 0)))
     elseif outcome == "walked" then
         Audio.Play("drop", 0.7)
         Kit.ShowToast("客人拂袖离席，藏品留柜", true)
@@ -638,6 +659,14 @@ local function submitConsignWithReserve(tierIdx)
             Audio.Play("gavel")
             Audio.Play("coin")
             refreshAll()
+            CelebrateOverlay.PlayOrderPayout({
+                payout = res.netIncome or res.finalPrice or 0,
+                fame = res.fame or 0,
+                piece = p,
+                ribbon = "拍场落槌",
+                title = p.name or "夜市拍品",
+                tag = string.format("成交%s·佣%s", Kit.FmtMoney(res.finalPrice or 0), Kit.FmtMoney(res.commission or 0)),
+            })
             Kit.ShowToast(string.format("成交%s元 佣%s 实得+%s元", Kit.FmtMoney(res.finalPrice or 0), Kit.FmtMoney(res.commission or 0), Kit.FmtMoney(res.netIncome or 0)))
         end
     else
@@ -748,6 +777,7 @@ end
 
 local function runVipAction(action)
     if not st.vip then return end
+    local vipPiece = st.vip.piece
     local ok, outcome, info = Economy.VipBidAction(st.vip, action)
     if not ok then
         Kit.ShowToast(type(outcome) == "string" and outcome or "操作无效", true)
@@ -764,6 +794,15 @@ local function runVipAction(action)
         local p = info and info.price or 0
         local f = info and info.fame or 0
         Kit.RefreshChrome()
+        CelebrateOverlay.PlayOrderPayout({
+            payout = p,
+            fame = f,
+            piece = vipPiece,
+            ribbon = "落槌成交",
+            title = (vipPiece and vipPiece.name) or "包厢珍藏",
+            tag = "贵宾抢拍",
+            tier = (p >= 1000000) and 4 or 3,
+        })
         Kit.ShowToast(string.format("落槌成交 +%s元 +%d声望", Kit.FmtMoney(p), floor(f)))
         st.vip = nil
         App.Goto("cabinet", { tab = 3 })
@@ -1238,6 +1277,14 @@ function M.Build()
                         local ok, rew, fg, early, certed = Economy.DeliverOrder(targetIdx, p.id)
                         if ok then
                             Audio.Play("coin")
+                            CelebrateOverlay.PlayOrderPayout({
+                                payout = rew,
+                                fame = fg,
+                                piece = p,
+                                ribbon = "委托成交",
+                                title = ord.title or "定制委托",
+                                tag = certed and "带证加成" or (early and "提前+10%" or "如约交付"),
+                            })
                             if certed then
                                 Kit.ShowToast(string.format("带证！+%s元 +%d声望", Kit.FmtMoney(rew), fg))
                             elseif early then

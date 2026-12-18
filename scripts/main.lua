@@ -11,6 +11,9 @@ local OwnedPicker = require("Gui/OwnedPicker")
 local MountHelper = require("Gui/MountHelper")
 local PieceDetailModal = require("Gui/PieceDetailModal")
 local Tutorial = require("Gui/Tutorial")
+local AchievementModal = require("Gui/AchievementModal")
+local CelebrateOverlay = require("Gui/CelebrateOverlay")
+local Achievements = require("Core/Achievements")
 local MinePreload = require("Stages/MinePreload")
 local DevConsole = require("Gui/DevConsole")
 local App = require("App")
@@ -153,6 +156,8 @@ function Start()
         onResetDone = function()
             MinePreload.Invalidate()
             Tutorial.ResetRuntime()
+            CelebrateOverlay.Clear()
+            AchievementModal.Close()
             App.Goto("home", {}, true)
         end,
     })
@@ -167,6 +172,14 @@ function Start()
     pages[#pages + 1] = MountHelper.EnsureBuilt()
     pages[#pages + 1] = OwnedPicker.EnsureBuilt()
     pages[#pages + 1] = Tutorial.EnsureBuilt()
+    pages[#pages + 1] = AchievementModal.EnsureBuilt()
+    pages[#pages + 1] = CelebrateOverlay.EnsureBuilt()
+
+    Achievements.onUnlock = function(def, info)
+        CelebrateOverlay.PlayAchievement(def, info)
+    end
+    Achievements.onChanged = Kit.RefreshChrome
+    Kit.HasUnseenAchievements = Achievements.HasUnseen
 
     local devList = DevConsole.Build()
     for _, d in ipairs(devList) do
@@ -211,7 +224,7 @@ function Start()
     App.onEnter = function(name)
         Audio.OnStageEnter(name)
     end
-    _G.GameRuntime = { App = App, Audio = Audio, Gfx = Gfx, Modals = Modals, Task = Task, Kit = Kit, MinePreload = MinePreload, UI = UI, Store = Store, Backpack = Backpack, Warehouse = Warehouse, RoughAppraiseModal = RoughAppraiseModal, OwnedPicker = OwnedPicker, MountHelper = MountHelper, PieceDetailModal = PieceDetailModal, Tutorial = Tutorial, Require = require }
+    _G.GameRuntime = { App = App, Audio = Audio, Gfx = Gfx, Modals = Modals, Task = Task, Kit = Kit, MinePreload = MinePreload, UI = UI, Store = Store, Backpack = Backpack, Warehouse = Warehouse, RoughAppraiseModal = RoughAppraiseModal, OwnedPicker = OwnedPicker, MountHelper = MountHelper, PieceDetailModal = PieceDetailModal, Tutorial = Tutorial, Achievements = Achievements, AchievementModal = AchievementModal, CelebrateOverlay = CelebrateOverlay, Require = require }
     App.Goto(bootStage, bootData, true)
     print("=== 《宝匠：从矿工到珠宝大师》启动 -> " .. bootStage .. " ===")
 end
@@ -245,6 +258,7 @@ function HandleUpdate(_, eventData)
     safeCall("MinePreload", MinePreload.Tick, dt)
     safeCall("Audio", Audio.Update, dt)
     safeCall("Toast", Kit.UpdateToast, dt)
+    safeCall("Celebrate", CelebrateOverlay.Update, dt)
     safeCall("Tutorial", Tutorial.Update, dt)
     safeCall("Store", Store.Tick, dt)
 end

@@ -6,6 +6,7 @@ local Kit = require("Gui/Kit")
 local Store = require("Core/Store")
 local Config = require("Config")
 local Economy = require("Core/Economy")
+local Achievements = require("Core/Achievements")
 local Audio = require("Core/Audio")
 local Gfx = require("Core/Gfx")
 local Bench = require("Stages/Bench")
@@ -278,12 +279,12 @@ function M.Build()
             end
             S.resolved = true
             local price = floor(S.totalPrice or 0)
+            Store.state.stats.sold = (Store.state.stats.sold or 0) + #S.pieces
             for _, p in ipairs(S.pieces) do
                 Store.RemovePiece(p.id)
                 Economy.RecordPieceSold(p, floor(p.price or 0), "直接售出")
             end
             Economy.AddMoney(price, "鉴宝直售")
-            Store.state.stats.sold = (Store.state.stats.sold or 0) + #S.pieces
             Store.MarkDirty()
             Store.Flush()
             Audio.Play("coin")
@@ -545,6 +546,7 @@ function M.Enter(data)
             if not (p.id and Store.FindPiece(p.id)) then
                 Store.AddPiece(p, { toVault = true })
             end
+            Achievements.CheckPieceCrafted(p)
         end
     end
 

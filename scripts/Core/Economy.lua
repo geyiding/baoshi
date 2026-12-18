@@ -13,6 +13,7 @@ local Cuts = require("Data/Cuts")
 local MineData = require("Data/MineData")
 local CertData = require("Data/CertData")
 local Boulder = require("Jade/Boulder")
+local Achievements = require("Core/Achievements")
 
 local M = {}
 
@@ -41,6 +42,7 @@ function M.AddMoney(n, reason)
     if amt > 0 and Store.PushLedger then
         Store.PushLedger("money", amt, cur, reason or "收入")
     end
+    Achievements.CheckWealth(cur)
     Store.MarkDirty()
     return true, cur
 end
@@ -717,8 +719,8 @@ local function buildCustomOrder(seed, fame, rng, day)
 end
 
 local JADE_ORDER_TIERS = {
-    [1] = { stones = { "jade", "nanhong", "lapis" }, minG = 2, z = 0.46, g = 0.40, noBangle = true },
-    [2] = { stones = { "jade", "hetian", "nanhong", "lapis" }, minG = 2, z = 0.52, g = 0.44 },
+    [1] = { stones = { "jade", "nanhong", "lapis" }, minG = 2, z = 0.30, g = 0.38, noBangle = true },
+    [2] = { stones = { "jade", "hetian", "nanhong", "lapis" }, minG = 2, z = 0.46, g = 0.42 },
     [3] = { stones = { "jade", "hetian", "jixue", "nanhong" }, minG = 3, z = 0.66, g = 0.52 },
     [4] = { stones = { "jade", "hetian", "jixue", "nanhong" }, minG = 3, z = 0.69, g = 0.55 },
 }
@@ -737,10 +739,10 @@ local function buildOrder(seed, fame, forceFirst, day)
     if forceFirst then
         local est1 = Judge.JudgeJade({
             stone = "jade", product = "buckle",
-            zhong = 0.54, hue = "green", green = 0.52,
-            cotton = 0.06, polish = 0.92,
+            zhong = 0.28, hue = "green", green = 0.38,
+            cotton = 0.05, polish = 0.88,
         }).value
-        local rew1 = max(1400, Config.RoundPrice(est1 * saleMul * 1.25))
+        local rew1 = max(1200, Config.RoundPrice(est1 * saleMul * 1.22))
         return applyOrderUrgency({
             id = "ord_" .. tostring(seed),
             client = "南市玉器行",
@@ -1072,19 +1074,23 @@ end
 function M.RecordPieceSold(piece, price, soldVia)
     if not piece then return false end
     local cost = floor((piece.bought and piece.bought.price) or piece.costPaid or 0)
-    local mult = cost > 0 and (price / cost) or 0
-    return M.RecordChronicle({
+    local dealVal = floor(tonumber(price) or 0)
+    local netProfit = max(0, dealVal - cost)
+    local mult = cost > 0 and (dealVal / cost) or 0
+    local ok = M.RecordChronicle({
         id = piece.id,
         name = piece.name or "珍品珠宝",
         origin = (piece.bought and piece.bought.from) or piece.originName or "自采矿脉",
         phenomName = piece.phenomName,
         cost = cost,
-        price = price,
+        price = dealVal,
         multiple = mult,
         day = Store.state.day or 1,
         soldVia = soldVia or "成交",
         pieceSpec = pieceSpecSnapshot(piece),
     }, piece.unique == true or piece.phenomName ~= nil or (piece.grade or 0) >= 3)
+    Achievements.CheckSale(dealVal, netProfit, soldVia, piece)
+    return ok
 end
 
 function M.EstimateOrderPayout(ord, piece, day)
@@ -1121,11 +1127,11 @@ end
 
 local function settleOrderDelivery(ord, piece)
     local est = M.EstimateOrderPayout(ord, piece)
+    Store.state.stats.sold = (Store.state.stats.sold or 0) + 1
     M.RecordPieceSold(piece, est.payout, "委托交付")
     Store.RemovePiece(piece.id)
     M.AddMoney(est.payout, "委托交付：" .. (ord.title or ""))
     M.AddFame(est.fameGain, "委托交付：" .. (ord.title or ""))
-    Store.state.stats.sold = (Store.state.stats.sold or 0) + 1
     return est.payout, est.fameGain, est.earlyBonus, est.certed
 end
 
@@ -1517,11 +1523,11 @@ function M.ConsignAuction(pieceId, reserveTier)
     local commission = max(10, floor(topBid * 0.08 / 10) * 10)
     local netIncome = max(10, topBid - commission)
     local fameGain = max(4, (piece.grade or 1) * 6 + (piece.unique and 15 or 0))
+    Store.state.stats.sold = (Store.state.stats.sold or 0) + 1
     M.RecordPieceSold(piece, topBid, "夜市寄拍")
     Store.RemovePiece(pieceId)
     M.AddMoney(netIncome, "夜市寄拍实得：" .. (piece.name or ""))
     M.AddFame(fameGain, "夜市寄拍：" .. (piece.name or ""))
-    Store.state.stats.sold = (Store.state.stats.sold or 0) + 1
     auc.soldCount = (auc.soldCount or 0) + 1
     Store.MarkDirty()
     Store.Flush()
@@ -1971,11 +1977,11 @@ function M.HaggleAction(buyerId, action, pointId)
         local price = floor(b.offer or b.baseVal)
         local cb = CertData.GetBonus(p)
         local fameGain = max(4, floor((p.grade or 2) * 4 + (price > b.baseVal and 3 or 0) + (cb and cb.fameBonus or 0)))
+        Store.state.stats.sold = (Store.state.stats.sold or 0) + 1
         M.RecordPieceSold(p, price, "前厅议价")
         Store.RemovePiece(b.pieceId)
         M.AddMoney(price, "前厅议价：" .. (p.name or ""))
         M.AddFame(fameGain, "前厅议价：" .. (p.name or ""))
-        Store.state.stats.sold = (Store.state.stats.sold or 0) + 1
         b.state = "sold"
         b.moodLine = tr.lines.deal
         markQueueHandled("buyer", b.id)
@@ -2871,6 +2877,7 @@ function M.RefuseSeller(sellerId)
     local bonus = 0
     if p and p.treat and p.treat.known and p.treat.level == "处理" then
         Store.state.stats.fakesCaught = (Store.state.stats.fakesCaught or 0) + 1
+        Achievements.CheckFakes(Store.state.stats.fakesCaught)
         if (lab.caughtToday or 0) < 2 then
             lab.caughtToday = (lab.caughtToday or 0) + 1
             bonus = 3
@@ -2958,6 +2965,9 @@ function M.IssueCertificate(piece, tier)
     local cert = CertData.BuildCert(piece, req, Store.state.day or 1)
     piece.cert = cert
     M.RefreshPieceAppraisal(piece)
+    if cert.authentic then
+        Achievements.CheckCertificate(req, piece)
+    end
     if cert.authentic and piece.id then
         local cb = CertData.GetBonus(piece)
         local newBase = max(100, floor(piece.price or 400))

@@ -4,6 +4,8 @@ local Theme = require("Gui/Theme")
 local Draw = require("Gui/Draw")
 local Kit = require("Gui/Kit")
 local CanvasMetrics = require("Gui/Canvas")
+local Config = require("Config")
+local Pack = require("Core/Pack")
 local Store = require("Core/Store")
 local Economy = require("Core/Economy")
 local Audio = require("Core/Audio")
@@ -27,6 +29,21 @@ local qaMuted = false
 local lastSkipVis, lastSkipX, lastSkipY = nil, nil, nil
 
 local CARD_SLICE = { dstX = 20, dstY = 18, srcX = 46, srcY = 46 }
+
+local function safeMod(name)
+    local ok, mod = pcall(require, name)
+    return ok and mod or nil
+end
+
+local function isCelebrateBusy()
+    local cel = safeMod("Gui/CelebrateOverlay")
+    return cel ~= nil and type(cel.IsBusy) == "function" and cel.IsBusy() == true
+end
+
+local function isAchievementModalOpen()
+    local achM = safeMod("Gui/AchievementModal")
+    return achM ~= nil and type(achM.IsOpen) == "function" and achM.IsOpen() == true
+end
 
 local function safeQa(stageMod)
     if not stageMod or type(stageMod._GetQa) ~= "function" then return nil end
@@ -76,7 +93,7 @@ local function anyJadeInList(list)
     return false
 end
 
-local function backTargetStep(stepTag, title, body, icon, curQa, absX, absY)
+local function backTargetStep(stepTag, title, body, icon, curQa, absX, absY, lightScrim)
     local btn = curQa and curQa.topbar and curQa.topbar.backBtn
     local rc = widgetRect(btn, absX, absY)
     if not rc then return nil end
@@ -86,6 +103,7 @@ local function backTargetStep(stepTag, title, body, icon, curQa, absX, absY)
         body = body,
         icon = icon or "Textures/Clients/jade_boss.png",
         rect = rc,
+        lightScrim = lightScrim == true,
     }
 end
 
@@ -116,6 +134,7 @@ local function resolveStep(w, h, absX, absY)
     local st = Store.state
     if qaMuted or not st or st.tutorialDone == true then return nil end
     if doneMask and isWidgetShown(doneMask) then return nil end
+    if isCelebrateBusy() or isAchievementModalOpen() then return nil end
     if Modals.IsAnyOpen() or DevConsole.IsOpen() or OwnedPicker.IsOpen() or PieceDetailModal.IsOpen() or Backpack.IsOpen() then
         return nil
     end
@@ -154,12 +173,14 @@ local function resolveStep(w, h, absX, absY)
                 local rc = widgetRect(curQa.tabGuestBtn, absX, absY)
                 if rc then return { step = "1/7", title = "前厅来客", body = "切回前厅接待今日首位来客", icon = BOSS_ICO, rect = rc } end
             end
-            local rc = widgetRect(curQa.dockAcceptBtn, absX, absY)
-            if rc then return { step = "1/7", title = "确认委托", body = "确认规格后，点「接下委托」", icon = BOSS_ICO, rect = rc, cardY = 104 } end
+            local curGuest = Economy.GetCurrentParlorGuest()
+            if curGuest and curGuest.guestType == "commission" then
+                local rc = widgetRect(curQa.dockAcceptBtn, absX, absY)
+                if rc then return { step = "1/7", title = "确认委托", body = "确认规格后，点「接下委托」", icon = BOSS_ICO, rect = rc, cardY = 104 } end
+            end
             return nil
-        else
-            return backTargetStep("1/7", "返回大厅", "回大厅接下首笔客人委托", BOSS_ICO, curQa, absX, absY)
         end
+        return nil
     end
 
     if not tutOrd then return nil end
@@ -169,9 +190,9 @@ local function resolveStep(w, h, absX, absY)
         if curName == "reveal" and curQa then
             if not isWidgetShown(curQa.actionRow) then return nil end
             local rc = widgetRect(curQa.collectBtn, absX, absY)
-            if rc then return { step = "7/7", title = "成品出炉", body = "成品出炉，点「上架展柜」收好", icon = JADE_ICO, rect = rc } end
+            if rc then return { step = "7/7", title = "成品出炉", body = "成品出炉，点「上架展柜」收好", icon = JADE_ICO, rect = rc, lightScrim = true } end
         elseif curName == "cabinet" then
-            return backTargetStep("7/7", "回厅交单", "点「大厅」返回准备交单", JADE_ICO, curQa, absX, absY)
+            return backTargetStep("7/7", "回厅交单", "点「大厅」返回准备交单", JADE_ICO, curQa, absX, absY, true)
         elseif curName == "home" then
             local rc = curMod.GetTutorialRect and curMod.GetTutorialRect("commission")
             if not rc then return nil end
@@ -189,20 +210,20 @@ local function resolveStep(w, h, absX, absY)
                 end
             else
                 local rc = widgetRect(curQa.activeOrdBtn, absX, absY)
-                if rc then return { step = "7/7", title = "打开委托", body = "点「已接」打开首笔委托交付", icon = JADE_ICO, rect = rc } end
+                if rc then return { step = "7/7", title = "打开委托", body = "点「已接」打开首笔委托交付", icon = JADE_ICO, rect = rc, lightScrim = true } end
             end
             return nil
-        else
-            return backTargetStep("7/7", "回厅交付", "回大厅点「客人委托」交付首单", JADE_ICO, curQa, absX, absY)
         end
+        return nil
     end
 
-    -- Phase 2：前往矿洞挖出翡翠原石
+    -- Phase 2：前往矿洞挖出翡翠原石（不强催中途回坊，等体力耗尽或满包再引回）
     local inJadeCraft = (curName == "jadecut" or curName == "jadeplan" or curName == "jadeshape")
     if not hasJadeWh and not hasJadeSlab and not inJadeCraft then
         if curName == "market" then
             if curQa and curQa.activeOrdersMask and isWidgetShown(curQa.activeOrdersMask) then return nil end
-            return backTargetStep("2/7", "回厅准备", "首单已接，点「大厅」准备下矿", JADE_ICO, curQa, absX, absY)
+            if Economy.GetCurrentParlorGuest() ~= nil then return nil end
+            return backTargetStep("2/7", "回厅准备", "前厅已清空，点「大厅」下矿", JADE_ICO, curQa, absX, absY, true)
         elseif curName == "home" then
             local rc = curMod.GetTutorialRect and curMod.GetTutorialRect("nav_mine")
             if not rc then return nil end
@@ -217,36 +238,34 @@ local function resolveStep(w, h, absX, absY)
             end
             return nil
         elseif curName == "mine" and curQa then
-            if hasJadeHaul then
+            local ms = curQa.S
+            local stamina = (ms and tonumber(ms.stamina)) or 1
+            local hits = (ms and tonumber(ms.floorHits)) or 0
+            local haulList = st.haul or {}
+            local cols, rows = Config.BackpackGrid(st)
+            Pack.EnsurePacked(haulList, cols, rows)
+            local bagFull = Pack.UsedCells(haulList) >= (cols * rows)
+
+            if stamina <= 0 or bagFull then
                 local rc = widgetRect(curQa.doneBtn, absX, absY)
-                if rc then return { step = "4/7", title = "收工入仓", body = "原石到手，点「收工入仓」回坊", icon = JADE_ICO, rect = rc } end
-            elseif curQa.S and curQa.S.nodules then
-                local targetNd = nil
-                for _, nd in ipairs(curQa.S.nodules) do
-                    if not nd.taken and nd.rough and nd.rough.tutorialRough then targetNd = nd; break end
+                if rc then
+                    local msg = bagFull and "矿囊已满，点「收工入仓」回坊" or "体力已尽，点「收工入仓」回坊"
+                    return { step = "4/7", title = "收工入仓", body = msg, icon = JADE_ICO, rect = rc }
                 end
-                if not targetNd then
-                    for _, nd in ipairs(curQa.S.nodules) do
-                        if not nd.taken and nd.rough and nd.rough.kind == "jade" then targetNd = nd; break end
-                    end
-                end
-                if targetNd and targetNd.pos then
-                    local gx, gy = Kit.WorldToCanvas(targetNd.pos, w, h)
-                    if gx and gy then
-                        local bw = 76
-                        local rx = max(12, min(w - bw - 12, gx - bw * 0.5))
-                        local ry = max(72, min(h - bw - 82, gy - bw * 0.5))
-                        if targetNd.collectible then
-                            return { step = "4/7", title = "拾取原石", body = "翡翠已露，点击收入矿囊", icon = JADE_ICO, rect = { x = rx, y = ry, w = bw, h = bw }, lightScrim = true, cardTop = true }
-                        end
-                        return { step = "4/7", title = "凿出翡翠", body = "连点箭头岩壁凿出翡翠原石", icon = JADE_ICO, rect = { x = rx, y = ry, w = bw, h = bw }, lightScrim = true, cardTop = true }
-                    end
-                end
+            elseif hits == 0 and #haulList == 0 and stamina > 0 then
+                return {
+                    step = "4/7",
+                    title = "自由开采",
+                    body = "点任意岩壁开凿，尽兴后再收工",
+                    icon = JADE_ICO,
+                    rect = { x = floor(w * 0.5 - 56), y = floor(h * 0.44 - 56), w = 112, h = 112 },
+                    noScrim = true,
+                    cardTop = true,
+                }
             end
-            return backTargetStep("4/7", "返回大厅", "回大厅整备后再进矿洞", JADE_ICO, curQa, absX, absY)
-        else
-            return backTargetStep("2/7", "前往下矿", "点底栏「下矿」前往深渊矿洞", JADE_ICO, curQa, absX, absY)
+            return nil
         end
+        return nil
     end
 
     -- Phase 3：工坊选石切割、取料平安扣并抛光成型
@@ -259,7 +278,7 @@ local function resolveStep(w, h, absX, absY)
             local wi = Warehouse._GetTutorialInfo and Warehouse._GetTutorialInfo()
             if wi and wi.sel and wi.sel.kind == "jade" then
                 local rc = widgetRect(wi.openBtn, absX, absY)
-                if rc then return { step = "5/7", title = "私切开石", body = "点此选切刚才挖到的翡翠", icon = JADE_ICO, rect = rc } end
+                if rc then return { step = "5/7", title = "私切开石", body = "点此选切刚挖到的翡翠", icon = JADE_ICO, rect = rc } end
             else
                 local crc = warehouseJadeCellRect(wi, absX, absY)
                 if crc then return { step = "5/7", title = "选翡翠料", body = "点选格中刚挖到的翡翠原石", icon = JADE_ICO, rect = crc } end
@@ -274,11 +293,14 @@ local function resolveStep(w, h, absX, absY)
         end
     elseif curName == "jadecut" and curQa then
         if curQa.S and not curQa.S.sliced then
+            if curQa.S.tool == "torch" or curQa.S.tool == "window" or curQa.S.rubbing == true or (#(curQa.S.carvedWindows or {}) > 0) then
+                return nil
+            end
             local rc = widgetRect(curQa.sawBtn, absX, absY)
-            if rc then return { step = "6/7", title = "切开原石", body = "点「切石」一刀开料见翠", icon = JADE_ICO, rect = rc, lightScrim = true, cardTop = true } end
+            if rc then return { step = "6/7", title = "切开原石", body = "也可先打灯擦窗，或点「切石」", icon = JADE_ICO, rect = rc, lightScrim = true, cardTop = true } end
         elseif curQa.S and curQa.S.sliced then
             local rc = widgetRect(curQa.nextBtn, absX, absY)
-            if rc then return { step = "6/7", title = "进入取料", body = "开料见翠，点「去取料」定型", icon = JADE_ICO, rect = rc } end
+            if rc then return { step = "6/7", title = "进入取料", body = "开料见翠，点「去取料」定型", icon = JADE_ICO, rect = rc, lightScrim = true } end
         end
     elseif curName == "jadeplan" and curQa and curQa.S then
         local hasBuckle = false
@@ -287,12 +309,12 @@ local function resolveStep(w, h, absX, absY)
         end
         if hasBuckle then
             local rc = widgetRect(curQa.goBtn, absX, absY)
-            if rc then return { step = "6/7", title = "打磨成型", body = "平安扣就绪，点「去成型」抛光", icon = JADE_ICO, rect = rc } end
+            if rc then return { step = "6/7", title = "打磨成型", body = "平安扣就绪，点「去成型」抛光", icon = JADE_ICO, rect = rc, lightScrim = true } end
         else
             for idx, k in ipairs(curQa.S.prodOrder or {}) do
                 if k == "buckle" then
                     local rc = widgetRect(curQa.prodSlotBtns and curQa.prodSlotBtns[idx], absX, absY)
-                    if rc then return { step = "6/7", title = "选平安扣", body = "点「平安扣」按首单形制取料", icon = JADE_ICO, rect = rc } end
+                    if rc then return { step = "6/7", title = "选平安扣", body = "点「平安扣」按首单形制取料", icon = JADE_ICO, rect = rc, lightScrim = true } end
                     break
                 end
             end
@@ -301,8 +323,8 @@ local function resolveStep(w, h, absX, absY)
         local fb = curQa.finishBtn
         if fb and fb.props and not fb.props.disabled then
             local rc = widgetRect(fb, absX, absY)
-            if rc then return { step = "6/7", title = "完成定型", body = "玉光已现，点此定型出炉", icon = JADE_ICO, rect = rc } end
-        elseif curQa.S and curQa.S.phase == "polish" then
+            if rc then return { step = "6/7", title = "完成定型", body = "玉光已现，点此定型出炉", icon = JADE_ICO, rect = rc, lightScrim = true } end
+        elseif curQa.S and curQa.S.phase == "polish" and (curQa.S.polish or 0) < 0.04 then
             return {
                 step = "6/7",
                 title = "抛光成型",
@@ -313,8 +335,6 @@ local function resolveStep(w, h, absX, absY)
                 cardTop = true,
             }
         end
-    else
-        return backTargetStep("5/7", "回工坊开石", "回大厅去工坊切出平安扣", JADE_ICO, curQa, absX, absY)
     end
     return nil
 end
@@ -470,14 +490,16 @@ function M.EnsureBuilt()
             local rh = min(h - ry - 2, floor(r.h + 8))
             local scrimA = step.lightScrim and 58 or 112
 
-            -- 四片挖空暗幕，仅压暗目标外围且不拦截下层点击
-            nvgBeginPath(vg)
-            if ry > 0 then nvgRect(vg, 0, 0, w, ry) end
-            if ry + rh < h then nvgRect(vg, 0, ry + rh, w, h - (ry + rh)) end
-            if rx > 0 then nvgRect(vg, 0, ry, rx, rh) end
-            if rx + rw < w then nvgRect(vg, rx + rw, ry, w - (rx + rw), rh) end
-            nvgFillColor(vg, nvgRGBA(8, 10, 9, scrimA))
-            nvgFill(vg)
+            -- 四片挖空暗幕，仅压暗目标外围且不拦截下层点击（noScrim 模式彻底透亮）
+            if not step.noScrim then
+                nvgBeginPath(vg)
+                if ry > 0 then nvgRect(vg, 0, 0, w, ry) end
+                if ry + rh < h then nvgRect(vg, 0, ry + rh, w, h - (ry + rh)) end
+                if rx > 0 then nvgRect(vg, 0, ry, rx, rh) end
+                if rx + rw < w then nvgRect(vg, rx + rw, ry, w - (rx + rw), rh) end
+                nvgFillColor(vg, nvgRGBA(8, 10, 9, scrimA))
+                nvgFill(vg)
+            end
 
             -- 目标呼吸高亮角框与翡翠金钉
             local pulse = 0.5 + 0.5 * sin(animT * 5.2)
@@ -634,6 +656,11 @@ function M.Update(dt)
     animT = animT + (dt or 0)
     local st = Store.state
     if st and st._tutorialJustCompleted == true then
+        if isCelebrateBusy() then
+            activeStep = nil
+            syncSkipButton(false)
+            return
+        end
         st._tutorialJustCompleted = nil
         activeStep = nil
         syncSkipButton(false)

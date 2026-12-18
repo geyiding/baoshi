@@ -11,6 +11,7 @@ local Theme = require("Gui/Theme")
 local Kit = require("Gui/Kit")
 local App = require("App")
 local Modals = require("Gui/Modals")
+local Achievements = require("Core/Achievements")
 
 local M = {}
 local C = Theme.C
@@ -230,6 +231,7 @@ function M.Build()
             actionBtn("强制存本地", function() Store.SaveLocal(false) end, "本地已保存"),
             actionBtn("强制存云端", function() Store.SaveCloud("admin") end, "已发起云保存"),
             actionBtn("模拟云错框", function() M.Toggle(); Modals.ShowCloudError() end),
+            actionBtn("模拟成就", function() M.Toggle(); Achievements.DebugUnlock("rough_2000w") end),
             actionBtn("清空重开", function() Store.Reset(); App.Goto("home", {}, true) end, "已清档重开"),
         },
     }

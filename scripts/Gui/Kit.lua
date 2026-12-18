@@ -205,6 +205,12 @@ end
 local moneyLabels = {}
 ---@type table[]
 local redDots = {}
+---@type table[]
+local gearDots = {}
+---@type table[]
+local achDots = {}
+
+M.HasUnseenAchievements = nil
 
 function M.RefreshChrome()
     local mStr = M.FmtMoney(Store.state.money or 0, true)
@@ -212,13 +218,24 @@ function M.RefreshChrome()
         lbl:SetText(mStr)
     end
     local unread = UpdateNotes.HasUnread(Store.prefs)
+    local achUnseen = (M.HasUnseenAchievements and M.HasUnseenAchievements()) == true
     for _, dot in ipairs(redDots) do
         dot:SetVisible(unread)
+    end
+    for _, dot in ipairs(gearDots) do
+        dot:SetVisible(unread or achUnseen)
+    end
+    for _, dot in ipairs(achDots) do
+        dot:SetVisible(achUnseen)
     end
 end
 
 function M.RegisterRedDot(w)
     redDots[#redDots + 1] = w
+end
+
+function M.RegisterAchRedDot(w)
+    achDots[#achDots + 1] = w
 end
 
 function M.Topbar(opts)
@@ -263,10 +280,10 @@ function M.Topbar(opts)
         position = "absolute",
         right = -2,
         top = -2,
-        visible = UpdateNotes.HasUnread(Store.prefs),
+        visible = UpdateNotes.HasUnread(Store.prefs) or ((M.HasUnseenAchievements and M.HasUnseenAchievements()) == true),
         pointerEvents = "none",
     }
-    redDots[#redDots + 1] = gearDot
+    gearDots[#gearDots + 1] = gearDot
 
     local gearBtn = UI.Panel {
         position = "relative",

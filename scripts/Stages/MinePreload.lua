@@ -413,6 +413,24 @@ local function buildVeins(seed)
     return veins, flatSegs, outcrops
 end
 
+function M.MakeTutorialRough(seed)
+    local rough = JadeData.MakeJadeRough(tonumber(seed) or 101, {
+        stone = "jade", rind = "huangsha", songhua = true,
+        zhong = 0.28, hue = "green", colorAmt = 0.38,
+    })
+    rough.cracks = {}
+    rough.crack = nil
+    rough.J = rough.J or {}
+    rough.J.cotton = 0.05
+    rough.J.dirt = 0
+    rough.J.moss = 0
+    rough.size = 1.02
+    rough.shapeId = "s2x2"
+    rough.surfaceZhong = rough.zhong
+    rough.tutorialRough = true
+    return rough
+end
+
 local function createJob(floorNum, rareBonus, districtId, forcedSeed, seamIdx, baseDepthM)
     local h = ensureHolder()
     if not h then return nil end
@@ -654,22 +672,9 @@ local function createJob(floorNum, rareBonus, districtId, forcedSeed, seamIdx, b
         { vein = veins[3], t0 = 0.38, t1 = 0.86, dMin = 1.35, dMax = 2.60, tier = 3, minT = 1, kind = veins[3].kind, peek = false },
     }
     for i, ns in ipairs(nodSpecs) do
-        if i == 1 and floorNum == 1 and Store.state and Store.state.tutorialDone ~= true then
-            local tPos = Vector3(0.0, -0.10, M.SurfZ(0.0, -0.10) + 0.32)
-            local rough = JadeData.MakeJadeRough(seed + 101, {
-                stone = "jade", rind = "huangsha", songhua = true,
-                zhong = 0.54, hue = "green", colorAmt = 0.52,
-            })
-            rough.cracks = {}
-            rough.crack = nil
-            rough.J = rough.J or {}
-            rough.J.cotton = 0.06
-            rough.J.dirt = 0
-            rough.J.moss = 0
-            rough.size = 1.04
-            rough.shapeId = "s2x2"
-            rough.surfaceZhong = rough.zhong
-            rough.tutorialRough = true
+        if i == 1 and floorNum == 1 and Store.state and Store.state.tutorialDone ~= true and Store.state.tutorialStoneMined ~= true then
+            local tPos = Vector3(0.0, -0.10, M.SurfZ(0.0, -0.10) + 0.62)
+            local rough = M.MakeTutorialRough(seed + 101)
             local nr = Pack.NoduleRadius(rough)
             placed[#placed + 1] = { pos = tPos, r = nr }
             local meta = MineData.ClassifyRough(rough)
@@ -679,7 +684,7 @@ local function createJob(floorNum, rareBonus, districtId, forcedSeed, seamIdx, b
                 r = nr,
                 rough = rough,
                 meta = meta,
-                starterPeek = true,
+                starterPeek = false,
                 inPocket = false,
                 pocketId = nil,
                 exp = 0,

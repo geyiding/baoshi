@@ -5,13 +5,15 @@ local Kit = require("Gui/Kit")
 local Audio = require("Core/Audio")
 local Store = require("Core/Store")
 local UpdateNotes = require("Core/UpdateNotes")
+local Achievements = require("Core/Achievements")
+local AchievementModal = require("Gui/AchievementModal")
 
 local M = {}
 local C = Theme.C
 
 local settingsMask, notesMask, cloudMask, reset1Mask, reset2Mask
-local musicToggle, soundToggle, localStatLbl, cloudStatLbl, codeInput, codeFeedbackLbl
-local noteRedDot, notesListPanel
+local musicToggle, soundToggle, localStatLbl, cloudStatLbl, achStatLbl, codeInput, codeFeedbackLbl
+local noteRedDot, achRedDot, notesListPanel
 local onResetDoneCb
 
 local function closeAll()
@@ -20,6 +22,7 @@ local function closeAll()
     if cloudMask then cloudMask:SetVisible(false) end
     if reset1Mask then reset1Mask:SetVisible(false) end
     if reset2Mask then reset2Mask:SetVisible(false) end
+    AchievementModal.Close()
 end
 
 local function refreshSaveLabels()
@@ -28,6 +31,13 @@ local function refreshSaveLabels()
     local ct = Store.FormatTime(Store.cloudSavedAt)
     localStatLbl:SetText("本地：" .. Store.localStatus .. " " .. lt)
     cloudStatLbl:SetText("云端：" .. Store.cloudStatus .. " " .. ct)
+    if achStatLbl then
+        local done, total = Achievements.Summary()
+        achStatLbl:SetText(string.format("里程成就：已达成 %d/%d", math.floor(done), math.floor(total)))
+    end
+    if achRedDot then
+        achRedDot:SetVisible(Achievements.HasUnseen())
+    end
 end
 
 local function openUpdateNotes()
@@ -183,6 +193,7 @@ function M.Build(opts)
 
     localStatLbl = UI.Label { text = "本地：就绪", fontSize = 12, fontColor = C.text2 }
     cloudStatLbl = UI.Label { text = "云端：本地模式", fontSize = 12, fontColor = C.text2 }
+    achStatLbl = UI.Label { text = "里程成就：已达成 0/36", fontSize = 12, fontColor = C.jade }
 
     codeInput = UI.TextField {
         flexGrow = 1,
@@ -209,6 +220,38 @@ function M.Build(opts)
         pointerEvents = "none",
     }
     Kit.RegisterRedDot(noteRedDot)
+
+    achRedDot = UI.Panel {
+        width = 8,
+        height = 8,
+        borderRadius = 4,
+        backgroundColor = C.danger,
+        position = "absolute",
+        right = -2,
+        top = -2,
+        visible = Achievements.HasUnseen(),
+        pointerEvents = "none",
+    }
+    Kit.RegisterAchRedDot(achRedDot)
+
+    local achWrapBtn = UI.Panel {
+        flexGrow = 1,
+        overflow = "visible",
+        children = {
+            Kit.Btn {
+                text = "里程成就",
+                variant = "gold",
+                width = "100%",
+                height = 42,
+                onClick = function()
+                    Audio.Play("click")
+                    settingsMask:SetVisible(false)
+                    AchievementModal.Open()
+                end,
+            },
+            achRedDot,
+        },
+    }
 
     local notesWrapBtn = UI.Panel {
         flexGrow = 1,
@@ -258,7 +301,14 @@ function M.Build(opts)
                         UI.Label { text = "自动存档：本地30秒 · 云120秒", fontSize = 11, fontColor = C.text3 },
                         localStatLbl,
                         cloudStatLbl,
+                        achStatLbl,
                     },
+                },
+                UI.Panel {
+                    width = "100%",
+                    flexDirection = "row",
+                    gap = 8,
+                    children = { achWrapBtn, notesWrapBtn },
                 },
                 UI.Panel {
                     width = "100%",
@@ -267,7 +317,7 @@ function M.Build(opts)
                     children = {
                         Kit.Btn {
                             text = "立即保存",
-                            variant = "gold",
+                            variant = "secondary",
                             flexGrow = 1,
                             height = 42,
                             onClick = function()
@@ -283,7 +333,16 @@ function M.Build(opts)
                                 end
                             end,
                         },
-                        notesWrapBtn,
+                        Kit.Btn {
+                            text = "重置存档",
+                            variant = "danger",
+                            flexGrow = 1,
+                            height = 42,
+                            onClick = function()
+                                settingsMask:SetVisible(false)
+                                reset1Mask:SetVisible(true)
+                            end,
+                        },
                     },
                 },
                 UI.Panel {
@@ -311,24 +370,13 @@ function M.Build(opts)
                 codeFeedbackLbl,
                 UI.Panel {
                     width = "100%",
-                    flexDirection = "row",
-                    gap = 8,
+                    alignItems = "center",
                     children = {
-                        Kit.Btn {
-                            text = "重置存档",
-                            variant = "danger",
-                            flexGrow = 1,
-                            height = 42,
-                            onClick = function()
-                                settingsMask:SetVisible(false)
-                                reset1Mask:SetVisible(true)
-                            end,
-                        },
                         Kit.Btn {
                             text = "关闭",
                             variant = "secondary",
-                            flexGrow = 1,
-                            height = 42,
+                            width = 180,
+                            height = 40,
                             onClick = function() settingsMask:SetVisible(false) end,
                         },
                     },
@@ -561,6 +609,8 @@ function M._GetQa()
         settingsMask = settingsMask,
         musicToggle = musicToggle,
         soundToggle = soundToggle,
+        achStatLbl = achStatLbl,
+        achRedDot = achRedDot,
     }
 end
 

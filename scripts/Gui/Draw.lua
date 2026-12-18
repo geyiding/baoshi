@@ -336,6 +336,47 @@ function M.NineSlice(vg, path, x, y, w, h, spec, alpha)
     drawSlicePatch(vg, handle, iw, ih, 0, ih - syB, sxL, ih, x, y + h - dyB, dxL, dyB, false, false, a)
     drawSlicePatch(vg, handle, iw, ih, iw - sxR, ih - syB, iw, ih, x + w - dxR, y + h - dyB, dxR, dyB, false, false, a)
     nvgRestore(vg)
+
+    if type(path) == "string" and (path:find("panel_jade_modal", 1, true) or path:find("card_jade_item", 1, true)) then
+        local isModal = path:find("panel_jade_modal", 1, true) ~= nil
+        local ins = isModal and 9 or 6
+        local gx, gy = x + ins, y + ins
+        local gw, gh = max(0, w - ins * 2), max(0, h - ins * 2)
+        if gw > 12 and gh > 12 then
+            local aTop = floor((isModal and 56 or 46) * a + 0.5)
+            local aBot = floor((isModal and 34 or 28) * a + 0.5)
+            local aRad = floor((isModal and 48 or 38) * a + 0.5)
+            local aLine = floor((isModal and 44 or 36) * a + 0.5)
+            nvgSave(vg)
+            if nvgLinearGradient then
+                local lg = nvgLinearGradient(vg, gx, gy, gx, gy + gh,
+                    nvgRGBA(48, 108, 96, aTop),
+                    nvgRGBA(12, 26, 26, aBot))
+                nvgBeginPath(vg)
+                nvgRoundedRect(vg, gx, gy, gw, gh, isModal and 6 or 4)
+                nvgFillPaint(vg, lg)
+                nvgFill(vg)
+            end
+            if nvgRadialGradient then
+                local rx, ry = gx + gw * 0.5, gy + gh * 0.14
+                local rr = max(gw * 0.65, gh * 0.55)
+                local rg = nvgRadialGradient(vg, rx, ry, 8, rr,
+                    nvgRGBA(74, 168, 138, aRad),
+                    nvgRGBA(34, 88, 76, 0))
+                nvgBeginPath(vg)
+                nvgRoundedRect(vg, gx, gy, gw, gh, isModal and 6 or 4)
+                nvgFillPaint(vg, rg)
+                nvgFill(vg)
+            end
+            if gw > dxL + dxR + 8 then
+                nvgBeginPath(vg)
+                nvgRect(vg, x + dxL, gy + 1, gw - max(0, (dxL + dxR) - ins * 2), 1.5)
+                nvgFillColor(vg, nvgRGBA(122, 214, 184, aLine))
+                nvgFill(vg)
+            end
+            nvgRestore(vg)
+        end
+    end
     return true
 end
 

@@ -722,8 +722,9 @@ function M.Build()
         flexGrow = 1,
         onClick = function()
             if not S or not S.pieceRecord then return end
-            Economy.AddMoney(math.floor(S.pieceRecord.price), "起版直售：" .. (S.pieceRecord.name or ""))
             Store.state.stats.sold = (Store.state.stats.sold or 0) + 1
+            Economy.RecordPieceSold(S.pieceRecord, math.floor(S.pieceRecord.price or 0), "起版直售")
+            Economy.AddMoney(math.floor(S.pieceRecord.price), "起版直售：" .. (S.pieceRecord.name or ""))
             Store.MarkDirty()
             Store.Flush()
             Audio.Play("coin")
