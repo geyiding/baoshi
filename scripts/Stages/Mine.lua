@@ -28,7 +28,7 @@ local min, max, floor, sin, cos, abs, sqrt, PI =
 ---@type table|nil
 local S = nil
 ---@type table|nil
-local page, doneBtn, bagBtn, zoomOutBtn, zoomOutWrap, advanceBtn, advanceBtnWrap, revealCanvas
+local page, topbar, doneBtn, bagBtn, zoomOutBtn, zoomOutWrap, advanceBtn, advanceBtnWrap, revealCanvas
 local revealVis = false
 
 local LANTERN_ART = {
@@ -1175,7 +1175,22 @@ buildFloor = function(floorNum)
 
     refreshExposures(true)
     S.guideNodule = nil
-    if Config.HasAbility(Store.state, "license") and (Store.state.minerGuideDay or 0) ~= (Store.state.day or 1) then
+    if Store.state and Store.state.tutorialDone ~= true then
+        for _, nd in ipairs(S.nodules or {}) do
+            if not nd.taken and nd.rough and nd.rough.tutorialRough then
+                S.guideNodule = nd
+                break
+            end
+        end
+        if not S.guideNodule then
+            for _, nd in ipairs(S.nodules or {}) do
+                if not nd.taken and nd.rough and nd.rough.kind == "jade" then
+                    S.guideNodule = nd
+                    break
+                end
+            end
+        end
+    elseif Config.HasAbility(Store.state, "license") and (Store.state.minerGuideDay or 0) ~= (Store.state.day or 1) then
         local bestNd, bestTier = nil, -1
         for _, nd in ipairs(S.nodules or {}) do
             if not nd.taken and not nd.inPocket then
@@ -1239,7 +1254,7 @@ local function advanceSeam()
 end
 
 function M.Build()
-    local topbar = Kit.Topbar {
+    topbar = Kit.Topbar {
         backText = "大厅",
         onBack = function()
             flushTripToWarehouse()
@@ -2065,6 +2080,15 @@ function M.DebugSyncCameraPos()
     local zCam = (S.camZBase or cfg.z) + (S.camFocusZ or 0) * dMul
     Gfx.cameraNode.position = Vector3(S.panX or 0, (S.panY or 0) + 0.02, zCam)
     Gfx.cameraNode:LookAt(Vector3((S.panX or 0) * 0.96, (S.panY or 0) * 0.96 - 0.06, (S.camFocusZ or 0) * dMul * 0.45))
+end
+
+function M._GetQa()
+    return {
+        S = S,
+        topbar = topbar,
+        doneBtn = doneBtn,
+        revealVisible = revealVis,
+    }
 end
 
 return M

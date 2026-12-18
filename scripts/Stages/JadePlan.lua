@@ -1005,6 +1005,7 @@ end
 function M._GetQa()
     return {
         S = S,
+        topbar = topbar,
         goBtn = goBtn,
         clearBtn = clearBtn,
         saveBtn = saveBtn,

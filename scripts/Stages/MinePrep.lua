@@ -28,7 +28,7 @@ local ACTIVE_ROW_SLICE = { dstX = 15, dstY = 13, srcX = 40, srcY = 36 }
 ---@type table|nil
 local S = nil
 ---@type table|nil
-local page, viewBagWrap, viewBagBtn, startBtnWrap, startBtn
+local page, topbar, viewBagWrap, viewBagBtn, startBtnWrap, startBtn
 ---@type table|nil
 local permitOverlay, permitCancelWrap, permitCancelBtn, permitBuyWrap, permitBuyBtn
 
@@ -348,7 +348,7 @@ local function openBackpackPreview()
 end
 
 function M.Build()
-    local topbar = Kit.Topbar {
+    topbar = Kit.Topbar {
         backText = "返回",
         onBack = function()
             local dst = (S and S.returnStage) or "home"
@@ -753,6 +753,7 @@ end
 function M._GetQa()
     return {
         S = function() return S end,
+        topbar = topbar,
         viewBagBtn = viewBagBtn,
         startBtn = startBtn,
         permitOverlay = permitOverlay,

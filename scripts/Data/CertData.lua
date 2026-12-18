@@ -19,14 +19,15 @@ M.TIERS = {
         maxFee = 500,
         rate = 0.015,
         bg = "Textures/UI/cert_bg_std.png",
-        buyerInitBonus = 0.06,
-        buyerMaxBonus = 0.10,
+        valMul = 1.10,
+        buyerInitBonus = 0.03,
+        buyerMaxBonus = 0.0,
         fameBonus = 2,
         pitchBonus = 0.08,
         pitchLabel = "权威证书",
-        vipBonus = 0.10,
-        aucMul = 1.10,
-        orderBonus = 0.10,
+        vipBonus = 0.02,
+        aucMul = 1.0,
+        orderBonus = 0.0,
     },
     origin = {
         id = "origin",
@@ -37,14 +38,15 @@ M.TIERS = {
         maxFee = 1400,
         rate = 0.03,
         bg = "Textures/UI/cert_bg_origin.png",
-        buyerInitBonus = 0.10,
-        buyerMaxBonus = 0.16,
+        valMul = 1.18,
+        buyerInitBonus = 0.05,
+        buyerMaxBonus = 0.0,
         fameBonus = 4,
         pitchBonus = 0.12,
         pitchLabel = "产地大证",
-        vipBonus = 0.18,
-        aucMul = 1.18,
-        orderBonus = 0.16,
+        vipBonus = 0.04,
+        aucMul = 1.0,
+        orderBonus = 0.0,
     },
 }
 
@@ -120,6 +122,11 @@ function M.GetBonus(piece)
     return M.TIERS[piece.cert.tier or "std"] or M.TIERS.std
 end
 
+function M.ValMul(piece)
+    local cfg = M.GetBonus(piece)
+    return (cfg and cfg.valMul) or 1.0
+end
+
 function M.CanIssueOrigin(piece)
     if type(piece) ~= "table" or piece.master then return false end
     if piece.kind ~= "gem" and piece.kind ~= "jade" then return false end
@@ -131,7 +138,7 @@ function M.Fee(piece, tier)
     if type(piece) ~= "table" then return 200 end
     local req = (tier == "origin") and "origin" or "std"
     local cfg = M.TIERS[req]
-    local base = max(100, floor(piece.apparentPrice or piece.price or 400))
+    local base = max(100, floor(piece.basePrice or piece.apparentPrice or piece.price or 400))
     local fee = floor(base * cfg.rate / 10 + 0.5) * 10
     fee = max(cfg.minFee, min(cfg.maxFee, fee))
     if req == "origin" and M.IsAuthentic(piece) and piece.cert.tier == "std" then

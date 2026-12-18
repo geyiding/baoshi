@@ -33,7 +33,7 @@ local CLIENT_PROFILES = {
 }
 
 ---@type table|nil
-local page, tabRow, tabGuestBtn, tabAucBtn, activeOrdBtn, reserveMask, activeOrdersMask, ordEmptyLbl, confirmMask
+local page, topbar, tabRow, tabGuestBtn, tabAucBtn, activeOrdBtn, reserveMask, activeOrdersMask, ordEmptyLbl, confirmMask
 ---@type table|nil
 local cfmTitleLbl, cfmBodyLbl, cfmCancelBtn, cfmOkBtn, confirmOkCb
 ---@type table|nil
@@ -833,33 +833,9 @@ refreshAll = function()
 end
 
 function M.Build()
-    local topbar = Kit.Topbar {
+    topbar = Kit.Topbar {
         backText = "大厅",
         onBack = function() App.Goto("home", {}) end,
-    }
-
-    local dayBtn = makeUnderlineTab {
-        text = "明日",
-        flexGrow = 0.60,
-        flexBasis = 0,
-        height = 34,
-        fontSize = 12,
-        paddingHorizontal = 2,
-        onClick = function()
-            local d, delivered, expired, returns, totalFine = Economy.AdvanceDay()
-            Audio.Play("click")
-            refreshAll()
-            if type(returns) == "table" and #returns > 0 then
-                local r0 = returns[1]
-                Kit.ShowToast(string.format("售假退赔！退%s元 声望-%d", Kit.FmtMoney(r0.refund or 0), #returns * 25), true)
-            elseif (expired or 0) > 0 then
-                Kit.ShowToast(string.format("第%d天 · %d单违约扣%s元", d, expired, Kit.FmtMoney(totalFine or 0)), true)
-            elseif (delivered or 0) > 0 then
-                Kit.ShowToast(string.format("第%d天 · 矿队送%d石", d, delivered))
-            else
-                Kit.ShowToast(string.format("来到第 %d 天", d))
-            end
-        end,
     }
 
     -- 客人委托桌面底座（单向顺序接待，不可任意跳过）
@@ -1168,11 +1144,19 @@ function M.Build()
         fontSize = 13.5,
         onClick = function()
             local rem = max(1, Economy.DaysToAuction())
-            for _ = 1, rem do Economy.AdvanceDay() end
-            st.aucLotIdx = 1
-            Audio.Play("whoosh")
-            refreshAll()
-            Kit.ShowToast(string.format("第 %d 天夜市拍卖开场", Store.state.day or 7))
+            openConfirm(
+                "歇业待拍",
+                string.format("跳过%d天直达夜市开拍\n未接来客将离开，确定？", rem),
+                "取消",
+                "确认跳天",
+                function()
+                    for _ = 1, rem do Economy.AdvanceDay() end
+                    st.aucLotIdx = 1
+                    Audio.Play("whoosh")
+                    refreshAll()
+                    Kit.ShowToast(string.format("第 %d 天夜市拍卖开场", Store.state.day or 7))
+                end
+            )
         end,
     }
 
@@ -1800,7 +1784,7 @@ function M.Build()
                     Draw.RoundRect(vg, ex + 3, ey + 4, ew - 6, eh - 4, 8, nvgRGBA(0, 0, 0, 115))
                     Draw.NineSlice(vg, "Textures/UI/panel_jade_modal.png", ex, ey, ew, eh, { dstX = 20, dstY = 18, srcX = 46, srcY = 46 }, 0.96)
                     Draw.TextFit(vg, w * 0.5, ey + 24, "今日来客已毕", ew - 24, 14, C.gold, "c", "m", "serif", "bold")
-                    Draw.TextFit(vg, w * 0.5, ey + 46, "可点右上「明日」迎新客与新委托", ew - 24, 11.5, C.text2, "c", "m", "serif")
+                    Draw.TextFit(vg, w * 0.5, ey + 46, "回大厅点「进入下一天」迎新客", ew - 24, 11.5, C.text2, "c", "m", "serif")
                 end
             else
                 st.deskHit = nil
@@ -1904,7 +1888,7 @@ function M.Build()
 
     tabGuestBtn = makeUnderlineTab {
         text = "前厅来客",
-        flexGrow = 1.08,
+        flexGrow = 1.15,
         flexBasis = 0,
         height = 34,
         paddingHorizontal = 2,
@@ -1918,7 +1902,7 @@ function M.Build()
     }
     tabAucBtn = makeUnderlineTab {
         text = "夜市拍卖",
-        flexGrow = 1.08,
+        flexGrow = 1.15,
         flexBasis = 0,
         height = 34,
         paddingHorizontal = 2,
@@ -1933,7 +1917,7 @@ function M.Build()
     }
     activeOrdBtn = makeUnderlineTab {
         text = "已接(0)",
-        flexGrow = 0.88,
+        flexGrow = 0.95,
         flexBasis = 0,
         height = 34,
         paddingHorizontal = 2,
@@ -1948,7 +1932,7 @@ function M.Build()
         position = "absolute", left = 10, right = 10, top = 54, height = 34,
         flexDirection = "row", alignItems = "center", gap = 2,
         pointerEvents = "box-none",
-        children = { tabGuestBtn, tabAucBtn, activeOrdBtn, dayBtn },
+        children = { tabGuestBtn, tabAucBtn, activeOrdBtn },
     }
 
     page = UI.Panel {
@@ -2029,6 +2013,13 @@ end
 function M._GetQa()
     return {
         st = st,
+        topbar = topbar,
+        tabGuestBtn = tabGuestBtn,
+        activeOrdBtn = activeOrdBtn,
+        dockAcceptBtn = dockAcceptBtn,
+        dockPrimaryBtn = dockPrimaryBtn,
+        ordCardRows = ordCardRows,
+        cfmOkBtn = cfmOkBtn,
         openConfirm = openConfirm,
         confirmMask = confirmMask,
         activeOrdersMask = activeOrdersMask,

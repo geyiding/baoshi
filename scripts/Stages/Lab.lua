@@ -307,7 +307,7 @@ function M.Build()
                 local target = S.piece
                 PieceDetailModal.OpenCertConfirm(target, "std", function()
                     if not S or S.piece ~= target then return end
-                    local ok, res, cert = Economy.SendToLab(target, true)
+                    local ok, res, cert, oldP, newP = Economy.SendToLab(target, true)
                     if not ok then
                         Kit.ShowToast(tostring(res), true)
                         return
@@ -322,7 +322,12 @@ function M.Build()
                     applyEnvironment()
                     refreshButtons()
                     if cert then
-                        Kit.ShowToast(cert.authentic and ("出证！-" .. Kit.FmtMoney(res, "元")) or ("检出处理货！-" .. Kit.FmtMoney(res, "元")), not cert.authentic)
+                        local msg = (not cert.authentic)
+                            and ("检出处理货！-" .. Kit.FmtMoney(res, "元"))
+                            or (((newP or 0) > (oldP or 0))
+                                and string.format("出证！估价%s→%s元", Kit.FmtMoney(oldP), Kit.FmtMoney(newP))
+                                or ("出证！-" .. Kit.FmtMoney(res, "元")))
+                        Kit.ShowToast(msg, not cert.authentic)
                         PieceDetailModal.Open(S.piece, {})
                     end
                 end)

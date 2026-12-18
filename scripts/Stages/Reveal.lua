@@ -272,6 +272,10 @@ function M.Build()
         fontSize = 13,
         onClick = function()
             if not S or not S.pieces or #S.pieces == 0 or S.resolved then return end
+            if Store.state and Store.state.tutorialDone ~= true and Economy.HasDeliverableOrder() then
+                Kit.ShowToast("引导中：请先上架并交付首单", true)
+                return
+            end
             S.resolved = true
             local price = floor(S.totalPrice or 0)
             for _, p in ipairs(S.pieces) do
@@ -643,6 +647,7 @@ function M._GetQa()
     return {
         S = S,
         topbar = topbar,
+        actionRow = actionRow,
         collectBtn = collectBtn,
         carveNowBtn = carveNowBtn,
         vipBtn = vipBtn,

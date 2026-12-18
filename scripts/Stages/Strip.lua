@@ -19,7 +19,6 @@ local Poly = require("Gem/Poly")
 local Species = require("Data/Species")
 local Judge = require("Core/Judge")
 local Pack = require("Core/Pack")
-local RoughTrade = require("Core/RoughTrade")
 local Bench = require("Stages/Bench")
 local App = require("App")
 
@@ -557,12 +556,8 @@ function M.Enter(data)
     local info = Rough.CrystalInfo(planes)
     local rockMat = RockMat.Create({ scale = 6.5, bump = 0.28, rough = 0.86, sparkle = 0.45 })
     local spDef = Species.SPECIES[rough.species] or Species.SPECIES.sapphire
-    local ap = RoughTrade.AppraiseInfo(rough)
-    local isAppraised = (rough.appraised == true)
-    local defPower = (isAppraised and ap and ap.brittle) and 1 or 2
-    local initSub = isAppraised and ap
-        and string.format("透检：%s · %s", ap.colorHint:gsub("^疑", ""), ap.physHint)
-        or string.format("%s · 未知硬韧 · 慎用重击", Pack.DisplayLabel(rough))
+    local defPower = 2
+    local initSub = string.format("%s · 可先透光察看 · 慎用重击", Pack.DisplayLabel(rough))
 
     S = {
         root = root,

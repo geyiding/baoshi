@@ -31,6 +31,50 @@ local NAV_ITEMS = {
 local S = nil
 ---@type table|nil
 local page, shopTitleLbl, nameMask, nameInput
+---@type table|nil
+local dayConfirmMask, dayCfmLine1, dayCfmLine2, dayCfmOkBtn
+
+local function advanceToNextDay()
+    local d, delivered, expired, returns, totalFine = Economy.AdvanceDay()
+    Audio.Play("click")
+    Kit.RefreshChrome()
+    if type(returns) == "table" and #returns > 0 then
+        local r0 = returns[1]
+        Kit.ShowToast(string.format("售假退赔！退%s元 声望-%d", Kit.FmtMoney(r0.refund or 0), #returns * 25), true)
+    elseif (expired or 0) > 0 then
+        Kit.ShowToast(string.format("第%d天 · %d单违约扣%s元", d, expired, Kit.FmtMoney(totalFine or 0)), true)
+    elseif (delivered or 0) > 0 then
+        Kit.ShowToast(string.format("第%d天 · 矿队送%d石", d, delivered))
+    else
+        Kit.ShowToast(string.format("来到第 %d 天", d))
+    end
+end
+
+local function openDayConfirm()
+    if not dayConfirmMask then return end
+    local _, _, _, rem = Economy.GetCurrentParlorGuest()
+    rem = floor(tonumber(rem) or 0)
+    local curDay = Store.state.day or 1
+    local expSoon = 0
+    for _, ord in ipairs(Store.state.orders or {}) do
+        if ord.due and ord.due <= curDay then
+            expSoon = expSoon + 1
+        end
+    end
+    dayCfmLine1:SetText(rem > 0 and string.format("今日尚有 %d 位来客未接待", rem) or "今日来客已全部接待")
+    if expSoon > 0 then
+        dayCfmLine2:SetText(string.format("有 %d 笔已接委托今日到期！", expSoon))
+        dayCfmLine2:SetStyle({ fontColor = C.danger })
+    elseif rem > 0 then
+        dayCfmLine2:SetText("确认后未接来客将离开并换新客")
+        dayCfmLine2:SetStyle({ fontColor = C.text2 })
+    else
+        dayCfmLine2:SetText(string.format("确认后进入第 %d 天并迎新客", curDay + 1))
+        dayCfmLine2:SetStyle({ fontColor = C.text2 })
+    end
+    Audio.Play("click", 0.65)
+    dayConfirmMask:SetVisible(true)
+end
 
 local function triggerNav(key)
     Audio.Play("nav_tab", 0.75)
@@ -107,6 +151,51 @@ function M.Build()
         },
     }
 
+    dayCfmLine1 = UI.Label {
+        text = "今日来客已全部接待",
+        width = "100%", minHeight = 20, fontSize = 13, fontColor = C.paper,
+        whiteSpace = "normal", textAlign = "center",
+    }
+    dayCfmLine2 = UI.Label {
+        text = "确认后将进入下一天",
+        width = "100%", minHeight = 20, fontSize = 12, fontColor = C.text2,
+        whiteSpace = "normal", textAlign = "center",
+    }
+    dayCfmOkBtn = Kit.Btn {
+        text = "进入明日", variant = "gold", flexGrow = 1, flexBasis = 0, height = 42, fontSize = 13,
+        onClick = function()
+            dayConfirmMask:SetVisible(false)
+            advanceToNextDay()
+        end,
+    }
+    dayConfirmMask = UI.Panel {
+        position = "absolute", left = 0, top = 0, width = "100%", height = "100%",
+        backgroundColor = { 8, 10, 9, 138 },
+        justifyContent = "center", alignItems = "center",
+        visible = false, zIndex = 65, pointerEvents = "auto",
+        onClick = function() dayConfirmMask:SetVisible(false) end,
+        children = {
+            Kit.SkinPanel {
+                skin = "modal",
+                width = "90%", maxWidth = 390, padding = 18, gap = 10,
+                pointerEvents = "auto",
+                onClick = function() end,
+                children = {
+                    UI.Label { text = "进入下一天", fontSize = 16, fontFamily = "serif", fontWeight = "bold", fontColor = C.gold, alignSelf = "center", whiteSpace = "nowrap" },
+                    dayCfmLine1,
+                    dayCfmLine2,
+                    UI.Panel {
+                        width = "100%", flexDirection = "row", gap = 8,
+                        children = {
+                            Kit.Btn { text = "取消", variant = "secondary", flexGrow = 1, flexBasis = 0, height = 42, fontSize = 13, onClick = function() dayConfirmMask:SetVisible(false) end },
+                            dayCfmOkBtn,
+                        },
+                    },
+                },
+            },
+        },
+    }
+
     local canvas = Kit.Canvas {
         onDraw = function(vg, _, _, w, h)
             if not S then return end
@@ -159,26 +248,38 @@ function M.Build()
                 dotColor = C.jade,
             })
 
-            -- 3. 前景红绒主桌（保留客户定制与拍卖入口）
-            local tx3, ty3 = w * 0.50, oy + dh * 0.735
-            local px3 = clampPlaqueX(w * 0.50, pw, w)
-            local py3 = floor(min(h - DOCK_H - 12 - ph, oy + dh * 0.795))
+            -- 3. 前景红绒主桌双并列牌匾：客人委托 + 进入下一天（等宽同高）
+            local bpw, bph, bgap = 120, 46, 12
+            local px3 = floor(w * 0.5 - bgap * 0.5 - bpw)
+            local py3 = floor(min(h - DOCK_H - 12 - bph, oy + dh * 0.795))
+            local tx3, ty3 = ox + dw * 0.36, oy + dh * 0.725
             local deskSub = Economy.IsAuctionDay() and "夜市开拍中" or (Economy.IsCatalogDay() and "明日夜市图录" or "定制·议价")
             local r3 = Draw.CalloutPlaque(vg, {
-                x = px3, y = py3, w = pw, h = ph,
+                x = px3, y = py3, w = bpw, h = bph,
                 tx = tx3, ty = ty3,
-                title = "接待客人",
+                title = "客人委托",
                 sub = deskSub,
                 showDot = needMarketDot,
             })
 
+            local curDay = Store.state.day or 1
+            local r4 = Draw.CalloutPlaque(vg, {
+                x = px3 + bpw + bgap, y = py3, w = bpw, h = bph,
+                title = "进入下一天",
+                sub = string.format("第%d天 · 换新客", curDay + 1),
+                showDot = false,
+            })
+
+            S.plaqueRects = { cabinet = r1, workshop = r2, commission = r3, nextDay = r4, w = w, h = h }
+
             S.hotspots = {
-                { stage = "cabinet",  x = r1.x, y = r1.y, w = r1.w, h = r1.h },
-                { stage = "cabinet",  x = max(0, ox), y = oy + dh * 0.27, w = max(w * 0.34, dw * 0.30), h = dh * 0.40 },
-                { stage = "workshop", x = r2.x, y = r2.y, w = r2.w, h = r2.h },
-                { stage = "workshop", x = min(w * 0.66, ox + dw * 0.66), y = oy + dh * 0.43, w = max(w * 0.34, dw * 0.34), h = dh * 0.25 },
-                { stage = "market",   x = r3.x, y = r3.y, w = r3.w, h = r3.h },
-                { stage = "market",   x = w * 0.16, y = oy + dh * 0.66, w = w * 0.68, h = dh * 0.12 },
+                { action = "next_day", x = r4.x, y = r4.y, w = r4.w, h = r4.h },
+                { stage = "cabinet",   x = r1.x, y = r1.y, w = r1.w, h = r1.h },
+                { stage = "cabinet",   x = max(0, ox), y = oy + dh * 0.27, w = max(w * 0.34, dw * 0.30), h = dh * 0.40 },
+                { stage = "workshop",  x = r2.x, y = r2.y, w = r2.w, h = r2.h },
+                { stage = "workshop",  x = min(w * 0.66, ox + dw * 0.66), y = oy + dh * 0.43, w = max(w * 0.34, dw * 0.34), h = dh * 0.25 },
+                { stage = "market",    x = r3.x, y = r3.y, w = r3.w, h = r3.h },
+                { stage = "market",    x = w * 0.16, y = oy + dh * 0.66, w = w * 0.68, h = dh * 0.12 },
             }
         end,
         onDown = function(x, y)
@@ -192,6 +293,10 @@ function M.Build()
             if not tp or sqrt((x - tp.x) ^ 2 + (y - tp.y) ^ 2) > 16 then return end
             for _, hs in ipairs(S.hotspots or {}) do
                 if x >= hs.x and x <= hs.x + hs.w and y >= hs.y and y <= hs.y + hs.h then
+                    if hs.action == "next_day" then
+                        openDayConfirm()
+                        return
+                    end
                     Audio.Play("click", 0.75)
                     if hs.stage == "market" then
                         App.Goto("market", { tab = 1 })
@@ -304,6 +409,7 @@ function M.Build()
             topbar,
             dockBar,
             nameMask,
+            dayConfirmMask,
         },
     }
     M.page = page
@@ -315,7 +421,9 @@ function M.Enter(data)
     Economy.EnsureDaily()
     Gfx.Set3DActive(false)
     Gfx.SetBgColor(0.024, 0.016, 0.014)
-    S = { hotspots = {}, navPress = nil }
+    if nameMask then nameMask:SetVisible(false) end
+    if dayConfirmMask then dayConfirmMask:SetVisible(false) end
+    S = { plaqueRects = nil, hotspots = {}, navPress = nil }
     if shopTitleLbl then shopTitleLbl:SetText(Store.ShopName() .. "珠宝") end
     Kit.RefreshChrome()
 
@@ -328,7 +436,24 @@ end
 
 function M.Exit()
     if nameMask then nameMask:SetVisible(false) end
+    if dayConfirmMask then dayConfirmMask:SetVisible(false) end
     S = nil
+end
+
+function M.IsModalOpen()
+    return (nameMask ~= nil and nameMask:IsVisible() == true)
+        or (dayConfirmMask ~= nil and dayConfirmMask:IsVisible() == true)
+end
+
+function M.GetTutorialRect(key)
+    if not S then return nil end
+    local pr = S.plaqueRects
+    if not pr then return nil end
+    if key == "nav_mine" then
+        local nw = (pr.w or 390) / #NAV_ITEMS
+        return { x = 2, y = (pr.h or 844) - DOCK_H + 4, w = nw - 4, h = DOCK_H - 6 }
+    end
+    return pr[key]
 end
 
 function M._GetQa()
@@ -336,6 +461,10 @@ function M._GetQa()
         navItems = NAV_ITEMS,
         clickNav = triggerNav,
         dockH = DOCK_H,
+        openDayConfirm = openDayConfirm,
+        dayConfirmMask = dayConfirmMask,
+        dayCfmOkBtn = dayCfmOkBtn,
+        plaqueRects = function() return S and S.plaqueRects or nil end,
         hotspots = function() return S and S.hotspots or {} end,
     }
 end

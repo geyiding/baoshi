@@ -548,6 +548,14 @@ function M.ShowCloudError()
     if cloudMask then cloudMask:SetVisible(true) end
 end
 
+function M.IsAnyOpen()
+    return (settingsMask ~= nil and settingsMask:IsVisible() == true)
+        or (notesMask ~= nil and notesMask:IsVisible() == true)
+        or (cloudMask ~= nil and cloudMask:IsVisible() == true)
+        or (reset1Mask ~= nil and reset1Mask:IsVisible() == true)
+        or (reset2Mask ~= nil and reset2Mask:IsVisible() == true)
+end
+
 function M._GetQa()
     return {
         settingsMask = settingsMask,

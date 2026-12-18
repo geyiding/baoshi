@@ -36,18 +36,20 @@ end
 function M.EnsureSession(day)
     day = day or (Store.state and Store.state.day) or 1
     local cur = Store.state.pubAuction
-    if type(cur) == "table" and cur.version == 9 and cur.day == day and type(cur.lots) == "table" and #cur.lots >= 6 and cur.lampSecLeft ~= nil then
+    if type(cur) == "table" and cur.version == 10 and cur.day == day and type(cur.lots) == "table" and #cur.lots >= 6 and cur.lampSecLeft ~= nil then
         return cur
     end
 
     local fame = (Store.state and Store.state.fame) or 0
+    local sh = Store.GetMineShaft and Store.GetMineShaft("local_pit") or (Store.state and Store.state.mineShaft)
+    local deepM = max((sh and sh.totalM) or 0, (Store.state and Store.state.stats and Store.state.stats.deepestM) or 0)
     local rng = Judge.Rng((day * 887 + fame * 13 + 73) & 0xFFFFFFFF)
     for _ = 1, 4 do rng() end
 
     local isGrand = (day % 7) == 0
     local lots = {}
 
-    -- #1 合并原「毛料早市」亲民练手料（含破产0元兜底，确保起步资金可买）
+    -- #1 合并原「毛料早市」亲民练手料（含破产0元兜底；付费料同样遵循高风险切开亏多赢少）
     if (Store.state.money or 0) < 600 and #(Store.state.warehouse or {}) == 0 and #(Store.state.haul or {}) == 0 then
         local rescue = JadeData.MakeJadeRough(day * 43 + 7, {
             stone = "jade", originId = "xinchang", zhong = 0.44, hue = "green", colorAmt = 0.36,
@@ -58,91 +60,107 @@ function M.EnsureSession(day)
         rescue.rescue = true
         lots[1] = buildLotFromRough(1, "学徒试手料", "新场口", "免费救济", rescue, 0, "windowed", 0)
     elseif rng() < 0.45 then
-        local nonJade = (fame < 20) and { "lapis", "nanhong" } or { "lapis", "nanhong", "hetian" }
+        local nonJade = (fame < 20 and deepM < 25) and { "lapis", "nanhong" } or { "lapis", "nanhong", "hetian" }
         local nonJadeOrig = { lapis = "青金原石", nanhong = "南红联合料", hetian = "和田山流水" }
         local st = nonJade[floor(rng() * #nonJade) + 1]
+        local roll1 = rng()
         local r1 = JadeData.MakeJadeRough(day * 977 + 150, {
             stone = st, stoneTier = "entry", originName = nonJadeOrig[st], form = "raw",
+            zhong = roll1 < 0.50 and (0.14 + rng() * 0.14) or (roll1 < 0.78 and (0.46 + rng() * 0.16) or (0.64 + rng() * 0.16)),
+            surfaceZhong = roll1 < 0.50 and (0.34 + rng() * 0.14) or nil,
+            colorAmt = roll1 < 0.50 and (0.14 + rng() * 0.16) or (0.44 + rng() * 0.28),
+            minCracks = (roll1 < 0.50) and 1 or 0,
+            maxCracks = (roll1 >= 0.50) and 0 or 2,
         })
         r1.shapeId = "s2x2"
         JadeData.RepriceRough(r1)
-        local p1 = max(550, min(2600, Config.RoundPrice((r1.ask or 1100) * (0.90 + rng() * 0.18))))
-        lots[1] = buildLotFromRough(1, nonJadeOrig[st], nonJadeOrig[st], "早市亲民料", r1, p1, "classic", 550)
+        local p1 = max(650, min(2800, Config.RoundPrice((r1.ask or 1100) * (1.02 + rng() * 0.18))))
+        lots[1] = buildLotFromRough(1, nonJadeOrig[st], nonJadeOrig[st], "早市亲民料", r1, p1, "classic", 650)
     else
         local oidPool1 = (fame < 20) and { { "xinchang", 88 }, { "houjiang", 12 } } or { { "xinchang", 70 }, { "houjiang", 30 } }
         local o1Id = JadeData.PickJadeOrigin(rng, oidPool1)
         local o1 = JadeData.OriginDef(o1Id) or JadeData.ORIGINS.xinchang
+        local roll1 = rng()
+        local hasWin1 = rng() < 0.45
         local r1 = JadeData.MakeJadeRough(day * 101 + 11, {
-            stone = "jade", originId = o1Id, form = (rng() < 0.45) and "window" or "raw", songhua = (rng() < 0.50),
+            stone = "jade", originId = o1Id, form = hasWin1 and "window" or "raw", songhua = (rng() < 0.50),
+            zhong = roll1 < 0.50 and (0.14 + rng() * 0.14) or (roll1 < 0.78 and (0.46 + rng() * 0.16) or (0.66 + rng() * 0.16)),
+            surfaceZhong = (roll1 < 0.50 and hasWin1) and (0.38 + rng() * 0.14) or nil,
+            colorAmt = roll1 < 0.50 and (0.12 + rng() * 0.16) or (0.48 + rng() * 0.28),
+            minCracks = (roll1 < 0.50) and 1 or 0,
+            maxCracks = (roll1 >= 0.50) and 0 or 2,
         })
         r1.shapeId = "s2x2"
         if r1.form == "window" then
             r1.preWindows = { Boulder.PickBestWindow(r1, 0.24) }
         end
         JadeData.RepriceRough(r1)
-        local p1 = max(650, min(2800, Config.RoundPrice((r1.ask or 1400) * (0.86 + rng() * 0.18))))
-        lots[1] = buildLotFromRough(1, o1.name .. (r1.form == "window" and "明窗料" or "练手料"), o1.name, "早市亲民料", r1, p1, r1.form == "window" and "windowed" or "classic", 650)
+        local p1 = max(700, min(2800, Config.RoundPrice((r1.ask or 1400) * (1.02 + rng() * 0.20))))
+        lots[1] = buildLotFromRough(1, o1.name .. (r1.form == "window" and "明窗料" or "练手料"), o1.name, "早市亲民料", r1, p1, r1.form == "window" and "windowed" or "classic", 700)
     end
 
-    -- #2/#3 之一：场内冷门全皮料（平庸/小涨/12%真捡漏三档混合，定价严格按皮壳不剧透）
+    -- #2/#3 之一：场内冷门暗皮料（52%切垮砖头裂料 / 26%小赚 / 22%内化大涨；定价仅看皮壳不剧透）
     local slIds = { "nanqi", "huika", "mowanji" }
     local slId = slIds[floor(rng() * #slIds) + 1]
     local slOrig = JadeData.OriginDef(slId) or JadeData.ORIGINS.mowanji
     local slRoll = rng()
     local rSl
-    if slRoll < 0.55 then
+    if slRoll < 0.52 then
         rSl = JadeData.MakeJadeRough(day * 157 + 29, {
             stone = "jade", originId = slId, form = "raw", songhua = false, mang = false,
-            zhong = 0.28 + rng() * 0.20, colorAmt = 0.14 + rng() * 0.26, minCracks = 1, phenom = false,
+            zhong = 0.12 + rng() * 0.16, surfaceZhong = 0.24 + rng() * 0.14,
+            colorAmt = 0.10 + rng() * 0.16, cotton = 0.36 + rng() * 0.20, dirt = 0.42, minCracks = 1, phenom = false,
         })
-    elseif slRoll < 0.88 then
+    elseif slRoll < 0.78 then
         rSl = JadeData.MakeJadeRough(day * 157 + 29, {
             stone = "jade", originId = slId, form = "raw", songhua = false, mang = false,
-            zhong = 0.54 + rng() * 0.20, colorAmt = 0.36 + rng() * 0.32, phenom = false,
+            zhong = 0.58 + rng() * 0.14, surfaceZhong = 0.36 + rng() * 0.14,
+            colorAmt = 0.52 + rng() * 0.24, cotton = 0.08, dirt = 0.0, moss = 0.0, maxCracks = 0, phenom = false,
         })
     else
-        local zHi = 0.78 + rng() * 0.14
-        local cHi = 0.62 + rng() * 0.24
-        local ph = (zHi >= 0.84 and cHi >= 0.74 and rng() < 0.25)
+        local zHi = 0.78 + rng() * 0.16
+        local cHi = 0.64 + rng() * 0.24
+        local ph = (zHi >= 0.84 and cHi >= 0.74 and rng() < 0.30)
             and (rng() < 0.45 and "dragon_stone" or "imperial_green") or false
         rSl = JadeData.MakeJadeRough(day * 157 + 29, {
             stone = "jade", originId = slId, form = "raw", songhua = false, mang = false,
-            zhong = zHi, colorAmt = cHi, maxCracks = 1, phenom = ph,
+            zhong = zHi, surfaceZhong = 0.44 + rng() * 0.16, colorAmt = cHi, cotton = 0.06, dirt = 0.0, moss = 0.0, maxCracks = 0, phenom = ph,
         })
     end
     rSl.preWindows = nil
     rSl.shapeId = "s2x2"
     JadeData.RepriceRough(rSl)
-    local resSl = max(4500, Config.RoundPrice((rSl.ask or 8000) * (0.85 + rng() * 0.20)))
+    local resSl = max(4800, Config.RoundPrice((rSl.ask or 8500) * (0.94 + rng() * 0.18)))
     local lotSleeper = buildLotFromRough(2, slOrig.name .. "暗皮", slOrig.name, "低调暗皮", rSl, resSl, "sleeper")
 
-    -- #2/#3 之一：外显表现料（65%外强暗裂做局 / 35%真好料）
+    -- #2/#3 之一：外显高表现料（64%皮花内垮含裂做局 / 36%表里如一真大涨；表面3D忠实呈现高表现）
     local cueIds = { "huika", "muna", "mowanji" }
     local cueId = cueIds[floor(rng() * #cueIds) + 1]
     local cueOrig = JadeData.OriginDef(cueId) or JadeData.ORIGINS.huika
-    local isTrap = rng() < 0.65
+    local isTrap = rng() < 0.64
     local rCu
     if isTrap then
         rCu = JadeData.MakeJadeRough(day * 211 + 43, {
             stone = "jade", originId = cueId, form = "raw", songhua = true, mang = true,
-            zhong = 0.28 + rng() * 0.16, surfaceZhong = 0.62 + rng() * 0.14, colorAmt = 0.22 + rng() * 0.18,
-            cotton = 0.34, dirt = 0.48, moss = 0.40, phenom = false,
+            zhong = 0.14 + rng() * 0.16, surfaceZhong = 0.60 + rng() * 0.14, colorAmt = 0.18 + rng() * 0.16,
+            cotton = 0.42, dirt = 0.52, moss = 0.42, phenom = false,
             cracks = {
-                { n = { 0.8987, 0.2197, 0.3795 }, d = 0.24, r = 1.22, kind = "major" },
+                { n = { 0.8987, 0.2197, 0.3795 }, d = 0.24, r = 1.22, kind = "major", deep = false },
                 { n = { -0.3511, 0.8225, 0.4514 }, d = -0.22, r = 0.64, kind = "minor", deep = true },
             },
         })
     else
         rCu = JadeData.MakeJadeRough(day * 211 + 43, {
             stone = "jade", originId = cueId, form = "raw", songhua = true, mang = true,
-            zhong = 0.64 + rng() * 0.20, colorAmt = 0.52 + rng() * 0.30, maxCracks = 1,
+            zhong = 0.72 + rng() * 0.18, surfaceZhong = 0.62 + rng() * 0.14, colorAmt = 0.62 + rng() * 0.26,
+            cotton = 0.06, dirt = 0.0, moss = 0.0, maxCracks = 0,
         })
     end
     rCu.preWindows = nil
     rCu.shapeId = "s2x2"
     JadeData.RepriceRough(rCu)
     local rindName = (JadeData.RINDS[rCu.rind] and JadeData.RINDS[rCu.rind].name) or "黄沙皮"
-    local resCu = max(12000, Config.RoundPrice((rCu.ask or 16000) * (1.10 + rng() * 0.22)))
+    local resCu = max(13000, Config.RoundPrice((rCu.ask or 16000) * (1.16 + rng() * 0.22)))
     local lotCue = buildLotFromRough(3, "满花" .. rindName .. "料", cueOrig.name, "皮面显花", rCu, resCu, isTrap and "trap" or "hype")
 
     if rng() < 0.5 then
@@ -152,93 +170,112 @@ function M.EnsureSession(day)
     end
     lots[2].idx, lots[3].idx = 2, 3
 
-    -- #4 名贵异象原晶（真实 3D 围岩 + 内部光学多面体原晶，压灯透视可见晶体轮廓与异象）
-    local gemDist = fame >= 120 and "kimberlite" or (fame >= 40 and "muzo" or "mogok")
+    -- #4 围岩原晶（52%绵杂震裂小晶大亏 / 28%中品小盈 / 20%极品异象暴涨；价格按场口围岩盲定）
+    local gemDist = (fame >= 120 or deepM >= 200) and "kimberlite" or ((fame >= 40 or deepM >= 70) and "muzo" or "mogok")
     local gemPool = gemDist == "kimberlite" and { "diamond", "ruby" } or (gemDist == "muzo" and { "emerald", "aquamarine" } or { "ruby", "sapphire" })
     local spk = gemPool[floor(rng() * #gemPool) + 1]
     local r4 = Rough.MakeRough(day * 269 + 59, { force = spk })
-    if spk == "ruby" then
-        r4.phenom = rng() < 0.55 and "star" or "pigeon_blood"
-    elseif spk == "sapphire" then
-        r4.phenom = rng() < 0.55 and "star" or "cornflower"
-    elseif spk == "emerald" then
-        r4.phenom = rng() < 0.55 and "trapiche" or "catseye"
-    elseif spk == "aquamarine" then
-        r4.phenom = "paraiba"
+    local roll4 = rng()
+    if roll4 < 0.52 then
+        r4.phenom = nil
+        r4.rare = nil
+        r4.clarity = 0.46 + rng() * 0.30
+        r4.sat = 0.36 + rng() * 0.26
+        r4.size = 0.52 + rng() * 0.14
+        r4.crackInside = (rng() < 0.48)
+    elseif roll4 < 0.80 then
+        r4.phenom = nil
+        r4.rare = nil
+        r4.clarity = 0.08 + rng() * 0.12
+        r4.sat = 0.80 + rng() * 0.14
+        r4.size = 0.80 + rng() * 0.14
+        r4.crackInside = false
     else
-        r4.phenom = rng() < 0.55 and "fancy_pink" or "fancy_blue"
+        if spk == "ruby" then
+            r4.phenom = rng() < 0.55 and "star" or "pigeon_blood"
+        elseif spk == "sapphire" then
+            r4.phenom = rng() < 0.55 and "star" or "cornflower"
+        elseif spk == "emerald" then
+            r4.phenom = rng() < 0.55 and "trapiche" or "catseye"
+        elseif spk == "aquamarine" then
+            r4.phenom = "paraiba"
+        else
+            r4.phenom = rng() < 0.55 and "fancy_pink" or "fancy_blue"
+        end
+        r4.clarity = min(0.12, 0.05 + rng() * 0.07)
+        r4.sat = 0.90 + rng() * 0.10
+        r4.size = 0.86 + rng() * 0.14
+        r4.crackInside = false
     end
-    r4.clarity = min(0.18, r4.clarity or 0.12)
-    r4.sat = max(0.88, r4.sat or 0.96)
-    r4.size = 0.78 + rng() * 0.22
     r4.shapeId = "s2x2"
     local dObj = MineData.GetDistrict(gemDist)
     local spName = Species.SPECIES[spk] and Species.SPECIES[spk].name or "名贵"
-    local res4 = (gemDist == "kimberlite") and (65000 + rng() * 55000) or ((gemDist == "muzo") and (28000 + rng() * 24000) or (22000 + rng() * 20000))
+    local res4 = (gemDist == "kimberlite") and (48000 + rng() * 32000) or ((gemDist == "muzo") and (18000 + rng() * 16000) or (16000 + rng() * 14000))
     lots[4] = buildLotFromRough(4, dObj.name .. spName, dObj.name, "原晶毛料", r4, res4, "gem_lot")
 
-    -- #5 特色名石（木那雪花 / 鸡血 / 和田或田黄开窗）
+    -- #5 特色名石开窗（54%外窗好看内里变种带深裂 / 24%稳赚 / 22%内化大涨）
     local stonePick = rng()
+    local roll5 = rng()
+    local winOpts = {}
+    if roll5 < 0.54 then
+        winOpts = { zhong = 0.18 + rng() * 0.16, surfaceZhong = 0.62 + rng() * 0.14, colorAmt = 0.24 + rng() * 0.16, cotton = 0.36, minCracks = 2, phenom = false }
+    elseif roll5 < 0.78 then
+        winOpts = { zhong = 0.64 + rng() * 0.12, surfaceZhong = 0.56 + rng() * 0.12, colorAmt = 0.54 + rng() * 0.20, cotton = 0.06, dirt = 0.0, moss = 0.0, maxCracks = 0 }
+    else
+        winOpts = { zhong = 0.78 + rng() * 0.16, surfaceZhong = 0.62 + rng() * 0.12, colorAmt = 0.64 + rng() * 0.24, cotton = 0.05, dirt = 0.0, moss = 0.0, maxCracks = 0 }
+    end
     local r5, title5, origin5
     if stonePick < 0.45 then
-        r5 = JadeData.MakeJadeRough(day * 317 + 71, {
-            stone = "jade", originId = "muna", form = "window",
-            zhong = 0.58 + rng() * 0.22, hue = "green", colorAmt = 0.46 + rng() * 0.28,
-        })
+        winOpts.stone, winOpts.originId, winOpts.form, winOpts.hue = "jade", "muna", "window", "green"
+        r5 = JadeData.MakeJadeRough(day * 317 + 71, winOpts)
         if r5.zhong >= 0.62 and rng() < 0.55 then r5.phenom = "snow_cotton" end
         title5, origin5 = "木那飘花料", "帕敢·木那"
     elseif stonePick < 0.75 then
-        r5 = JadeData.MakeJadeRough(day * 317 + 71, {
-            stone = "jixue", form = "window", zhong = 0.58 + rng() * 0.28, hue = "dahong",
-            colorAmt = 0.52 + rng() * 0.26,
-        })
+        winOpts.stone, winOpts.form, winOpts.hue = "jixue", "window", "dahong"
+        r5 = JadeData.MakeJadeRough(day * 317 + 71, winOpts)
         title5, origin5 = "昌化冻地料", "昌化玉岩山"
-    elseif fame >= 120 then
-        r5 = JadeData.MakeJadeRough(day * 317 + 71, {
-            stone = "tianhuang", form = "window", zhong = 0.62 + rng() * 0.24, hue = "juhuang",
-            colorAmt = 0.54 + rng() * 0.24,
-        })
+    elseif fame >= 120 or deepM >= 220 then
+        winOpts.stone, winOpts.form, winOpts.hue = "tianhuang", "window", "juhuang"
+        r5 = JadeData.MakeJadeRough(day * 317 + 71, winOpts)
         title5, origin5 = "寿山乌鸦皮", "寿山溪坂坑"
     else
-        r5 = JadeData.MakeJadeRough(day * 317 + 71, {
-            stone = "hetian", form = "window", zhong = 0.60 + rng() * 0.26, hue = "yangzhi",
-            colorAmt = 0.52 + rng() * 0.24,
-        })
+        winOpts.stone, winOpts.form, winOpts.hue = "hetian", "window", "yangzhi"
+        r5 = JadeData.MakeJadeRough(day * 317 + 71, winOpts)
         title5, origin5 = "和田籽料窗", "和田玉龙河"
     end
     r5.shapeId = "sL3"
     r5.preWindows = { Boulder.PickBestWindow(r5, 0.22) }
     JadeData.RepriceRough(r5)
-    local res5 = max(6000, Config.RoundPrice((r5.ask or 12000) * (0.95 + rng() * 0.18)))
+    local res5 = max(6800, Config.RoundPrice((r5.ask or 12000) * (1.02 + rng() * 0.16)))
     lots[5] = buildLotFromRough(5, title5, origin5, "精品明窗", r5, res5, "classic")
 
-    -- #6 标王巨料（大块头明窗高货，保留 0~1 裂与变种博弈）
-    local grandGood = isGrand and (rng() < 0.62) or (rng() < 0.48)
+    -- #6 标王巨料（大块头明窗高货：58%常规 / 52%标王切垮变种深裂 vs 42%~48%真高冰帝王绿）
+    local grandGood = isGrand and (rng() < 0.48) or (rng() < 0.42)
     local o6Id = rng() < 0.55 and "mowanji" or "moxisha"
     local o6 = JadeData.OriginDef(o6Id) or JadeData.ORIGINS.mowanji
     local r6
     if grandGood then
-        local z6 = 0.78 + rng() * 0.17
-        local c6 = 0.62 + rng() * 0.28
-        local ph6 = (z6 >= 0.85 and c6 >= 0.72 and rng() < 0.40)
+        local z6 = 0.80 + rng() * 0.15
+        local c6 = 0.66 + rng() * 0.24
+        local ph6 = (z6 >= 0.85 and c6 >= 0.72 and rng() < 0.45)
             and (isGrand and "dragon_stone" or (rng() < 0.60 and "imperial_green" or "tricolor")) or false
         r6 = JadeData.MakeJadeRough(day * 401 + 97, {
             stone = "jade", originId = o6Id, form = "bright", songhua = true, mang = true,
-            zhong = z6, hue = "green", colorAmt = c6, cotton = 0.08, maxCracks = 1,
+            zhong = z6, hue = "green", colorAmt = c6, cotton = 0.05, dirt = 0.0, moss = 0.0, maxCracks = 0,
             phenom = ph6,
         })
     else
         r6 = JadeData.MakeJadeRough(day * 401 + 97, {
             stone = "jade", originId = o6Id, form = "bright", songhua = true, mang = true,
-            zhong = 0.34 + rng() * 0.20, surfaceZhong = 0.58 + rng() * 0.14, hue = "green",
-            colorAmt = 0.24 + rng() * 0.22, cotton = 0.30,
-            minCracks = 1, phenom = false,
+            zhong = 0.20 + rng() * 0.18, surfaceZhong = 0.64 + rng() * 0.14, hue = "green",
+            colorAmt = 0.22 + rng() * 0.16, cotton = 0.38, dirt = 0.40,
+            minCracks = 2, phenom = false,
         })
     end
     r6.shapeId = "s2x3"
     r6.preWindows = { Boulder.PickBestWindow(r6, 0.28) }
     JadeData.RepriceRough(r6)
-    local res6 = max(isGrand and 260000 or 110000, Config.RoundPrice((r6.ask or 120000) * (isGrand and 1.12 or 0.96)))
+    local res6 = max(isGrand and 220000 or 98000, Config.RoundPrice((r6.ask or 110000) * (isGrand and 1.02 or 0.96)))
     lots[6] = buildLotFromRough(6, isGrand and "七日标王巨料" or "压轴大巨料", o6.name, isGrand and "七日镇摊" or "镇摊巨料", r6, res6, "grand")
 
     local wcCnt = (Store.state and Store.state.curios and min(2, max(0, floor(tonumber(Store.state.curios.water_crystal) or 0)))) or 0
@@ -254,7 +291,7 @@ function M.EnsureSession(day)
     end
 
     Store.state.pubAuction = {
-        version = 8,
+        version = 10,
         day = day,
         isGrand = isGrand,
         perLotLamp = perLotLamp,

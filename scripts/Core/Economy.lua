@@ -562,14 +562,74 @@ local DEFAULT_STONE_HUE = {
     lapis = "diwanglan",
 }
 
+local function currentMineDepthM(st)
+    st = st or Store.state or {}
+    local sh = Store.GetMineShaft and Store.GetMineShaft("local_pit") or (st.mineShaft)
+    return max((sh and sh.totalM) or 0, (st.stats and st.stats.deepestM) or 0)
+end
+
+local function playerOwnedStoneSets(st)
+    st = st or Store.state or {}
+    local jOwned, gOwned = {}, {}
+    for _, p in ipairs(st.pieces or {}) do
+        if type(p) == "table" then
+            if p.kind == "jade" and p.stone then jOwned[p.stone] = true end
+            if p.kind == "gem" and p.species then gOwned[p.species] = true end
+        end
+    end
+    for _, r in ipairs(st.warehouse or {}) do
+        if type(r) == "table" then
+            if r.kind == "jade" and r.stone then jOwned[r.stone] = true end
+            if r.kind ~= "jade" and r.species then gOwned[r.species] = true end
+        end
+    end
+    for _, sl in ipairs(st.jadeSlabs or {}) do
+        if type(sl) == "table" and sl.rough and sl.rough.stone then
+            jOwned[sl.rough.stone] = true
+        end
+    end
+    for _, lg in ipairs(st.looseGems or {}) do
+        if type(lg) == "table" and lg.rough and lg.rough.species then
+            gOwned[lg.rough.species] = true
+        end
+    end
+    return jOwned, gOwned
+end
+
+local function pickWeightedKey(weights, rng)
+    local tot = 0
+    for _, w in ipairs(weights) do tot = tot + (w[2] or 0) end
+    if tot <= 0 then return weights[1] and weights[1][1] end
+    local x = rng() * tot
+    for _, w in ipairs(weights) do
+        x = x - (w[2] or 0)
+        if x <= 0 then return w[1] end
+    end
+    return weights[#weights][1]
+end
+
+local function mergeOwnedWeights(baseWeights, ownedMap, extraWeight)
+    local out, seen = {}, {}
+    for _, w in ipairs(baseWeights or {}) do
+        out[#out + 1] = { w[1], w[2] }
+        seen[w[1]] = true
+    end
+    for k, has in pairs(ownedMap or {}) do
+        if has and not seen[k] then
+            out[#out + 1] = { k, extraWeight or 6 }
+            seen[k] = true
+        end
+    end
+    return out
+end
+
 function M.GetProgressTier(st)
     st = st or Store.state or {}
     local fame = st.fame or 0
-    local sh = Store.GetMineShaft and Store.GetMineShaft("local_pit") or (st.mineShaft)
-    local deepM = max((sh and sh.totalM) or 0, (st.stats and st.stats.deepestM) or 0)
-    if fame >= 140 or deepM >= 240 then return 4 end
-    if fame >= 65 or deepM >= 100 then return 3 end
-    if fame >= 20 or deepM >= 25 then return 2 end
+    local deepM = currentMineDepthM(st)
+    if deepM >= 240 or (deepM >= 180 and fame >= 140) then return 4 end
+    if deepM >= 95 or (deepM >= 60 and fame >= 65) then return 3 end
+    if deepM >= 25 or (deepM >= 12 and fame >= 25) then return 2 end
     return 1
 end
 
@@ -577,9 +637,11 @@ local function buildCustomOrder(seed, fame, rng, day)
     day = day or (Store.state and Store.state.day) or 1
     local saleMul = Config.SaleMultiplier(Store.state)
     local client = VIP_POOL[floor(rng() * #VIP_POOL) + 1]
+    local deepM = currentMineDepthM(Store.state)
+    local ownedJade, ownedGem = playerOwnedStoneSets(Store.state)
     local minG = fame >= 120 and 3 or 2
     local gWord = minG >= 3 and "珍品" or "良品"
-    if fame >= 180 and rng() < 0.20 then
+    if fame >= 180 and (deepM >= 220 or ownedJade.tianhuang) and rng() < 0.20 then
         local prod = rng() < 0.55 and "seal" or "plaque"
         local pName = prod == "seal" and "方章" or "无事牌"
         local est = Judge.JudgeJade({
@@ -602,8 +664,8 @@ local function buildCustomOrder(seed, fame, rng, day)
         }, rng, day, true, false)
     end
     if rng() < 0.55 then
-        local pool = fame >= 80 and { "ruby", "sapphire", "emerald", "diamond" } or { "amethyst", "aquamarine", "topaz", "tourmaline", "sapphire", "emerald" }
-        local spk = pool[floor(rng() * #pool) + 1]
+        local gWeights = mergeOwnedWeights(MineData.OrderableGemWeights(deepM), ownedGem, 8)
+        local spk = pickWeightedKey(gWeights, rng) or "amethyst"
         local sp = Species.SPECIES[spk]
         local mount = rng() < 0.7 and "ring" or "pendant"
         local metal = (spk == "diamond") and "platinum" or ((spk == "amethyst" or spk == "aquamarine") and "silver" or "gold")
@@ -630,7 +692,9 @@ local function buildCustomOrder(seed, fame, rng, day)
             fame = minG * 8 + 12,
         }, rng, day, true, false)
     end
-    local pool = fame >= 80 and { "diamond", "ruby", "sapphire", "emerald" } or { "diamond", "sapphire", "amethyst", "aquamarine", "tourmaline" }
+    local pool = (fame >= 120 or deepM >= 160)
+        and { "diamond", "ruby", "sapphire", "emerald" }
+        or { "amethyst", "aquamarine", "tourmaline", "sapphire" }
     local mel = pool[floor(rng() * #pool) + 1]
     local word = mel == "diamond" and "满钻" or (MultiData.SHORT[mel] .. "排")
     local seats, nSeats = MultiData.DecodeSeats(MultiData.UniformSeats(mel, MultiData.TENNIS.n))
@@ -671,23 +735,24 @@ local function buildOrder(seed, fame, forceFirst, day)
     local tier = M.GetProgressTier()
     local saleMul = Config.SaleMultiplier(Store.state)
     if forceFirst then
-        local est1 = Judge.JudgeGem({
-            species = "amethyst", cut = "round", mount = "ring", kind = "ring", metal = "silver",
-            carat = 0.95, sat = 0.95, clarity = 0.20, polish = 0.92, tierErr = { t = 0.015 },
+        local est1 = Judge.JudgeJade({
+            stone = "jade", product = "buckle",
+            zhong = 0.54, hue = "green", green = 0.52,
+            cotton = 0.06, polish = 0.92,
         }).value
+        local rew1 = max(1400, Config.RoundPrice(est1 * saleMul * 1.25))
         return applyOrderUrgency({
             id = "ord_" .. tostring(seed),
-            client = "街口银楼",
-            title = "良品圆形紫水晶银戒",
-            kind = "gem",
-            species = "amethyst",
-            cut = "round",
-            mount = "ring",
-            metal = "silver",
+            client = "南市玉器行",
+            title = "良品翡翠平安扣",
+            kind = "jade",
+            stone = "jade",
+            product = "buckle",
             minGrade = 2,
             tier = 1,
-            reward = max(1200, Config.RoundPrice(est1 * saleMul * 1.22)),
+            reward = rew1,
             fame = 12,
+            tutorial = true,
         }, nil, day, false, true)
     end
     local rng = Judge.Rng((seed * 73 + 17) & 0xFFFFFFFF)
@@ -696,7 +761,7 @@ local function buildOrder(seed, fame, forceFirst, day)
         return buildCustomOrder(seed, fame, rng, day)
     end
     if rng() < 0.22 then
-        local mKeys = { "gold", "silver", "rose" }
+        local mKeys = (tier <= 1) and { "silver" } or ((tier == 2) and { "silver", "rose", "gold" } or { "gold", "silver", "rose" })
         local mk = mKeys[floor(rng() * #mKeys) + 1]
         local pk = MetalData.PRODUCT_ORDER[floor(rng() * #MetalData.PRODUCT_ORDER) + 1]
         local minG = tier >= 3 and 3 or 2
@@ -716,9 +781,12 @@ local function buildOrder(seed, fame, forceFirst, day)
             fame = minG * 7,
         }, rng, day, false, false)
     end
+    local deepM = currentMineDepthM(Store.state)
+    local ownedJade, ownedGem = playerOwnedStoneSets(Store.state)
     if rng() < 0.48 then
         local jt = JADE_ORDER_TIERS[tier] or JADE_ORDER_TIERS[1]
-        local stone = jt.stones[floor(rng() * #jt.stones) + 1]
+        local jWeights = mergeOwnedWeights(MineData.OrderableJadeWeights(deepM), ownedJade, 7)
+        local stone = pickWeightedKey(jWeights, rng) or "jade"
         local prods = JadeData.ProductsForStone(stone)
         local prod = prods[floor(rng() * #prods) + 1]
         if jt.noBangle and prod == "bangle" then prod = prods[2] or "buckle" end
@@ -750,7 +818,8 @@ local function buildOrder(seed, fame, forceFirst, day)
         }, rng, day, false, false)
     else
         local gt = GEM_ORDER_TIERS[tier] or GEM_ORDER_TIERS[1]
-        local spk = gt.pool[floor(rng() * #gt.pool) + 1]
+        local gWeights = mergeOwnedWeights(MineData.OrderableGemWeights(deepM), ownedGem, 8)
+        local spk = pickWeightedKey(gWeights, rng) or "amethyst"
         local sp = Species.SPECIES[spk]
         local cutId = M.GEM_CUT_ORDER[floor(rng() * #M.GEM_CUT_ORDER) + 1]
         local metal = (spk == "amethyst" or spk == "aquamarine" or spk == "garnet" or spk == "moonstone") and "silver" or (spk == "diamond" and "platinum" or "gold")
@@ -1024,17 +1093,18 @@ function M.EstimateOrderPayout(ord, piece, day)
     local rem = (ord.due or (day + 7)) - day
     local earlyBonus = (rem >= span * 0.5)
     local contract = max(100, floor(ord.reward or 1000))
-    local budgetCap = Config.RoundPrice(contract * 1.15)
+    local cb = piece and CertData.GetBonus(piece) or nil
+    local certValMul = (cb and cb.valMul) or 1.0
+    local certContract = Config.RoundPrice(contract * certValMul)
+    local budgetCap = Config.RoundPrice(contract * 1.15 * certValMul)
     local piecePrice = floor((piece and piece.price) or 0)
-    local basePay = min(budgetCap, max(contract, floor(piecePrice * 1.05)))
+    local basePay = min(budgetCap, max(certContract, floor(piecePrice * 1.05)))
     local pay = basePay
     if earlyBonus then
         pay = floor(pay * 1.10 / 10 + 0.5) * 10
     end
-    local cb = piece and CertData.GetBonus(piece) or nil
     local fameGain = ord.fame or 12
     if cb then
-        pay = floor(pay * (1 + cb.orderBonus) / 10 + 0.5) * 10
         fameGain = fameGain + 2
     end
     return {
@@ -1067,6 +1137,11 @@ function M.DeliverOrder(orderIdx, pieceId)
     end
     local reward, fameGain, earlyBonus, certed = settleOrderDelivery(ord, piece)
     table.remove(Store.state.orders, orderIdx)
+    if not Store.state.tutorialDone and (ord.tutorial or ord.id == Store.state.tutorialOrderId or (Store.state.stats.sold or 0) >= 1) then
+        Store.state.tutorialDone = true
+        Store.state.tutorialOrderId = nil
+        Store.state._tutorialJustCompleted = true
+    end
     Store.MarkDirty()
     Store.Flush()
     return true, reward, fameGain, earlyBonus, certed
@@ -1090,6 +1165,9 @@ function M.AcceptParlorOrder(queueIdx)
     ord.due = day + (ord.span or 5)
     Store.state.orders[#Store.state.orders + 1] = ord
     q.handled = true
+    if not Store.state.tutorialDone and (ord.tutorial or not Store.state.tutorialOrderId) then
+        Store.state.tutorialOrderId = ord.id
+    end
     Store.MarkDirty()
     Store.Flush()
     return true, ord
@@ -1107,6 +1185,11 @@ function M.DeliverParlorOrder(queueIdx, pieceId)
     end
     local reward, fameGain, earlyBonus, certed = settleOrderDelivery(q.order, piece)
     q.handled = true
+    if not Store.state.tutorialDone and (q.order.tutorial or q.order.id == Store.state.tutorialOrderId or (Store.state.stats.sold or 0) >= 1) then
+        Store.state.tutorialDone = true
+        Store.state.tutorialOrderId = nil
+        Store.state._tutorialJustCompleted = true
+    end
     Store.MarkDirty()
     Store.Flush()
     return true, reward, fameGain, earlyBonus, certed
@@ -1135,6 +1218,10 @@ function M.DeclineOrder(orderIdx)
     end
     local famePen = max(1, floor(tonumber(ord.famePenalty) or 2))
     table.remove(Store.state.orders, orderIdx)
+    if ord.tutorial or ord.id == Store.state.tutorialOrderId then
+        Store.state.tutorialDone = true
+        Store.state.tutorialOrderId = nil
+    end
     M.AddFame(-famePen, "委托解约：" .. title)
     Store.state.ordersDay = Store.state.day or 1
     Store.MarkDirty()
@@ -2365,7 +2452,12 @@ function M.RefreshPieceAppraisal(piece)
         out = require("Data/BeadData").JudgeBracelet(piece)
     end
     if out then
-        piece.price = out.value
+        piece.basePrice = out.value
+        local vMul = CertData.ValMul(piece)
+        piece.price = (vMul > 1.0) and Config.RoundPrice(out.value * vMul) or out.value
+        if type(piece.cert) == "table" then
+            piece.cert.price = piece.price
+        end
         piece.grade = out.grade
         piece.score = out.q
         piece.unique = out.unique
@@ -2388,17 +2480,22 @@ local function makeSellerPiece(seed, isTreated, forceKind, tier, budgetCap)
         local r = JadeData.MakeJadeRough(seed, { stone = stKey })
         local prods = JadeData.ProductsForStone(stKey)
         local prod = prods[floor(rng() * #prods) + 1]
-        local zHi = tier <= 1 and 0.52 or (tier == 2 and 0.68 or (tier == 3 and 0.82 or 0.94))
-        local zLo = tier <= 1 and 0.24 or (tier == 2 and 0.36 or (tier == 3 and 0.50 or 0.55))
-        local z = min(zHi, max(zLo, (r.zhong or 0.5) + (tier <= 1 and 0.0 or 0.12)))
-        local greenAmt = min(tier <= 1 and 0.42 or 0.85, r.colorAmt or r.green or 0.45)
+        if tier <= 1 and prod == "bangle" then
+            prod = ({ "cabochon", "buckle", "plaque" })[floor(rng() * 3) + 1]
+        end
+        local zHi = tier <= 1 and 0.44 or (tier == 2 and 0.66 or (tier == 3 and 0.82 or 0.94))
+        local zLo = tier <= 1 and 0.20 or (tier == 2 and 0.34 or (tier == 3 and 0.50 or 0.55))
+        local z = min(zHi, max(zLo, (r.zhong or 0.45) + (tier <= 1 and -0.05 or 0.10)))
+        local greenAmt = min(tier <= 1 and 0.36 or 0.85, r.colorAmt or r.green or 0.42)
         local cotton = max(0.02, ((r.J and r.J.cotton) or 0.14) * 0.35)
         if isTreated then
             if stKey ~= "jade" and stKey ~= "nanhong" then
                 stKey = "jade"
                 r = JadeData.MakeJadeRough(seed, { stone = "jade" })
-                prod = ({ "buckle", "plaque", "bangle" })[floor(rng() * 3) + 1]
             end
+            prod = (tier <= 1)
+                and ({ "cabochon", "buckle", "plaque" })[floor(rng() * 3) + 1]
+                or ({ "buckle", "plaque", "bangle" })[floor(rng() * 3) + 1]
             z = min(zHi + 0.04, z + 0.10)
             cotton = max(0.01, cotton * 0.3)
             treat = {
@@ -2429,14 +2526,14 @@ local function makeSellerPiece(seed, isTreated, forceKind, tier, budgetCap)
             treat = treat,
         }
         local out
-        for _ = 1, 4 do
+        for _ = 1, 8 do
             out = Judge.JudgeJade(piece)
-            if not budgetCap or out.value * 0.65 <= budgetCap then break end
+            if not budgetCap or out.value * 0.80 <= budgetCap then break end
             if DOWNGRADE_PROD[piece.product] then
                 piece.product = DOWNGRADE_PROD[piece.product]
             else
-                piece.zhong = max(0.18, piece.zhong * 0.72)
-                piece.green = max(0.12, piece.green * 0.72)
+                piece.zhong = max(0.14, piece.zhong * 0.76)
+                piece.green = max(0.08, piece.green * 0.76)
             end
         end
         piece.name = JadeData.JadeName(piece)
@@ -2456,7 +2553,7 @@ local function makeSellerPiece(seed, isTreated, forceKind, tier, budgetCap)
         local treatPool = (tier <= 1) and { "topaz", "tourmaline", "tanzanite" } or { "ruby", "sapphire", "tourmaline" }
         local spId = isOil and "emerald" or (isTreated and treatPool[floor(rng() * #treatPool) + 1] or gemPool[floor(rng() * #gemPool) + 1])
         local r = Rough.MakeRough(seed, { force = spId })
-        local carat = (tier <= 1 and (0.75 + rng() * 0.75) or (0.85 + rng() * 1.25))
+        local carat = (tier <= 1 and (0.55 + rng() * 0.55) or (0.85 + rng() * 1.25))
         local clarity = max(0.02, (r.clarity or 0.14) * (isTreated and 0.25 or 0.55))
         local err = 0.02 + rng() * 0.04
         local cutId = rng() < 0.55 and "round" or "oval"
@@ -2501,15 +2598,19 @@ local function makeSellerPiece(seed, isTreated, forceKind, tier, budgetCap)
             treat = treat,
         }
         local out
-        for _ = 1, 4 do
+        for _ = 1, 8 do
             out = Judge.JudgeGem({
                 species = spId, sat = piece.sat, clarity = clarity, tierErr = piece.tierErr,
-                polish = piece.polish, carat = piece.carat, cut = cutId, kind = mountId, metal = metalId,
+                polish = piece.polish, carat = piece.carat, cut = cutId, kind = mountId, metal = piece.metal,
             })
-            if not budgetCap or out.value * 0.65 <= budgetCap then break end
-            piece.carat = max(0.35, floor(piece.carat * 0.68 * 100) / 100)
+            if not budgetCap or out.value * 0.80 <= budgetCap then break end
+            if piece.metal ~= "silver" then
+                piece.metal = "silver"
+            else
+                piece.carat = max(0.25, floor(piece.carat * 0.72 * 100) / 100)
+            end
         end
-        piece.name = Judge.PieceName({ species = spId, kind = mountId, metal = metalId })
+        piece.name = Judge.PieceName({ species = spId, kind = mountId, metal = piece.metal })
         apparentA = out.value
         piece.price = apparentA
         piece.apparentPrice = apparentA
@@ -2521,16 +2622,20 @@ end
 
 local function makeSellerEntry(day, seq, fame)
     fame = tonumber(fame) or (Store.state and Store.state.fame) or 0
-    local wealth = max((Store.state and Store.state.money) or 0, Config.START_MONEY)
+    local cash = max(800, floor((Store.state and Store.state.money) or Config.START_MONEY))
+    local progTier = M.GetProgressTier()
     local tier, budgetCap
-    if fame < 20 then
-        tier, budgetCap = 1, max(25000, floor(wealth * 0.90))
-    elseif fame < 60 then
-        tier, budgetCap = 2, max(85000, floor(wealth * 1.15))
-    elseif fame < 150 then
-        tier, budgetCap = 3, max(320000, floor(wealth * 1.25))
+    if day == 1 then
+        tier = 1
+        budgetCap = min(1600, max(700, floor(cash * 0.55)))
+    elseif progTier <= 1 and fame < 20 then
+        tier, budgetCap = 1, min(6000, max(1400, floor(cash * 0.68)))
+    elseif progTier <= 2 and fame < 60 then
+        tier, budgetCap = 2, min(24000, max(3500, floor(cash * 0.78)))
+    elseif progTier <= 3 and fame < 150 then
+        tier, budgetCap = 3, min(90000, max(12000, floor(cash * 0.85)))
     else
-        tier, budgetCap = 4, nil
+        tier, budgetCap = 4, min(350000, max(35000, floor(cash * 0.90)))
     end
     local treatRate = (fame >= 150) and 0.45 or 0.35
     local seed = (day * 733 + seq * 211 + fame * 7) & 0xFFFFFFFF
@@ -2540,6 +2645,9 @@ local function makeSellerEntry(day, seq, fame)
     local piece, A, pr = makeSellerPiece(seed, isTreated, forceKind, tier, budgetCap)
     local askMul = isTreated and (0.62 + pr() * 0.16) or (0.45 + pr() * 0.20)
     local ask = max(120, Config.RoundPrice(A * askMul))
+    if budgetCap and ask > budgetCap then
+        ask = max(120, Config.RoundPrice(budgetCap))
+    end
     local client = CLIENT_POOL[floor(pr() * #CLIENT_POOL) + 1]
     local trait = pickClientTrait(client, pr)
     local slObj = {
@@ -2841,14 +2949,15 @@ function M.IssueCertificate(piece, tier)
     if not M.SpendMoney(fee, "鉴证出证：" .. (piece.name or "")) then
         return false, string.format("出证费需 %s 元", Config.FmtMoney(fee))
     end
+    local oldPrice = floor(piece.price or 0)
     if type(piece.treat) == "table" then
         piece.treat.found = piece.treat.found or {}
         piece.treat.found.spec = true
         piece.treat.known = true
     end
-    M.RefreshPieceAppraisal(piece)
     local cert = CertData.BuildCert(piece, req, Store.state.day or 1)
     piece.cert = cert
+    M.RefreshPieceAppraisal(piece)
     if cert.authentic and piece.id then
         local cb = CertData.GetBonus(piece)
         local newBase = max(100, floor(piece.price or 400))
@@ -2868,15 +2977,15 @@ function M.IssueCertificate(piece, tier)
     end
     Store.MarkDirty()
     Store.Flush()
-    return true, cert, fee
+    return true, cert, fee, oldPrice, floor(piece.price or 0)
 end
 
 function M.SendToLab(piece, isOwned)
     if not piece then return false, "无检件" end
     if isOwned then
-        local ok, certOrErr, fee = M.IssueCertificate(piece, "std")
+        local ok, certOrErr, fee, oldP, newP = M.IssueCertificate(piece, "std")
         if not ok then return false, certOrErr end
-        return true, fee, certOrErr
+        return true, fee, certOrErr, oldP, newP
     end
     Store.state.lab = Store.state.lab or { tools = { loupe = 1, uv = 0, spec = 0 }, sentToday = 0, sentDay = 0, liabilities = {} }
     local lab = Store.state.lab

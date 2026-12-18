@@ -512,6 +512,17 @@ local function pickDepthShape(r, bigChance, minTier, p)
     return r() < lerp(0.60, 0.32, p) and "s1x1" or "s1x2"
 end
 
+local function buildJadePool(p)
+    return {
+        { "lapis",     lerp(34.0, 5.5, p) },
+        { "nanhong",   lerp(30.0, 7.5, p) },
+        { "jade",      lerp(30.0, 48.0, p) },
+        { "hetian",    lerp(5.0,  16.5, p) },
+        { "jixue",     lerp(1.0,  12.5, p) },
+        { "tianhuang", 0.002 + 12.0 * (p ^ 2.15) },
+    }
+end
+
 local function buildGemPool(p, minTier)
     local p125 = p ^ 1.25
     local p145 = p ^ 1.45
@@ -669,14 +680,7 @@ function M.MakeFloorRough(seed, depthOrFloor, rareBonus, opts)
 
     local rough
     if isJade then
-        local stWeights = {
-            { "lapis",     lerp(34.0, 5.5, p) },
-            { "nanhong",   lerp(30.0, 7.5, p) },
-            { "jade",      lerp(30.0, 48.0, p) },
-            { "hetian",    lerp(5.0,  16.5, p) },
-            { "jixue",     lerp(1.0,  12.5, p) },
-            { "tianhuang", 0.002 + 12.0 * (p ^ 2.15) },
-        }
+        local stWeights = buildJadePool(p)
         local stone = pickWeighted(stWeights, rng)
         local relicMul, relicTag = rollRelicJadeScale(p, overTail, minTier, rng)
 
@@ -875,6 +879,53 @@ function M.ClassifyRough(rough)
         title = lbl,
         sub = string.format("%d格毛料", floor(cells)),
     }
+end
+
+function M.OrderableJadeWeights(depthM)
+    local d = max(0, tonumber(depthM) or 0)
+    local prof = M.DepthProfile(d)
+    local pool = buildJadePool(prof.p or 0)
+    local tot = 0
+    for _, w in ipairs(pool) do tot = tot + (w[2] or 0) end
+    local out = {}
+    if tot > 0 then
+        for _, w in ipairs(pool) do
+            local st, wt = w[1], w[2] or 0
+            local share = wt / tot
+            local allow = share >= 0.025
+            if st == "hetian" and d < 15 and share < 0.055 then allow = false end
+            if st == "tianhuang" and d < 220 then allow = false end
+            if st == "jixue" and d < 80 and share < 0.030 then allow = false end
+            if allow then
+                out[#out + 1] = { st, wt }
+            end
+        end
+    end
+    if #out == 0 then
+        return { { "jade", 34 }, { "nanhong", 30 }, { "lapis", 34 } }
+    end
+    return out
+end
+
+function M.OrderableGemWeights(depthM)
+    local d = max(0, tonumber(depthM) or 0)
+    local prof = M.DepthProfile(d)
+    local pool = buildGemPool(prof.p or 0, 0)
+    local tot = 0
+    for _, w in ipairs(pool) do tot = tot + (w[2] or 0) end
+    local out = {}
+    if tot > 0 then
+        for _, w in ipairs(pool) do
+            local sp, wt = w[1], w[2] or 0
+            if (wt / tot) >= 0.022 then
+                out[#out + 1] = { sp, wt }
+            end
+        end
+    end
+    if #out == 0 then
+        return { { "garnet", 28 }, { "amethyst", 26 }, { "moonstone", 18 }, { "aquamarine", 16 }, { "topaz", 12 } }
+    end
+    return out
 end
 
 return M

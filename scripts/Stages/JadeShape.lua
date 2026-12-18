@@ -28,7 +28,7 @@ local AUTO_GRIND_DUR = 2.4
 ---@type table|nil
 local S = nil
 ---@type table|nil
-local page, finishBtn, flipBtn, actionRow
+local page, topbar, finishBtn, flipBtn, actionRow
 
 local function makeGrindWheel(parent)
     local n = parent:CreateChild("GrindWheel")
@@ -263,7 +263,7 @@ local function goReveal()
 end
 
 function M.Build()
-    local topbar = Kit.Topbar {
+    topbar = Kit.Topbar {
         backText = "工坊",
         onBack = function() App.Goto("workshop", {}) end,
     }
@@ -541,6 +541,15 @@ function M.Exit()
         if S.root then S.root:Remove() end
     end
     S = nil
+end
+
+function M._GetQa()
+    return {
+        S = S,
+        topbar = topbar,
+        finishBtn = finishBtn,
+        actionRow = actionRow,
+    }
 end
 
 return M

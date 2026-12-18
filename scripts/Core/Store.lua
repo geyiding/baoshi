@@ -7,6 +7,7 @@ local Judge = require("Core/Judge")
 local Cuts = require("Data/Cuts")
 local Poly = require("Gem/Poly")
 local MetalData = require("Data/MetalData")
+local CertData = require("Data/CertData")
 
 local M = {}
 
@@ -115,6 +116,8 @@ local function freshState()
         dust = { gold = 0, silver = 0 },
         seenRefineryGuide = false,
         seenAuctionGuide = false,
+        tutorialDone = false,
+        tutorialOrderId = nil,
         ingots = { silver = 2, gold = 1, rose = 0, platinum = 0 },
         molds = { band_mold = true },
         beads = {},
@@ -290,8 +293,14 @@ local function reappraiseSavedPiece(p, st)
     end
     if not outVal or outVal <= 0 then return end
     local mult = (p.bought or p.fromAuction) and 1.0 or Config.SaleMultiplier(st)
-    local newVal = math.max(50, Config.RoundPrice(outVal * mult))
+    local baseVal = math.max(50, Config.RoundPrice(outVal * mult))
+    p.basePrice = baseVal
+    local vMul = (type(p.cert) == "table" and p.cert.authentic == true) and CertData.ValMul(p) or 1.0
+    local newVal = (vMul > 1.0) and Config.RoundPrice(baseVal * vMul) or baseVal
     p.price = newVal
+    if type(p.cert) == "table" then
+        p.cert.price = newVal
+    end
     if p.apparentPrice ~= nil then
         if type(p.treat) == "table" and p.treat.known then
             p.apparentPrice = Config.RoundPrice(newVal / math.max(0.05, tonumber(p.treat.trueMul) or 0.1))
@@ -702,6 +711,12 @@ local function normalizeState(d)
         st.stats.deepestFloor = math.max(1, math.floor(st.stats.deepestFloor or 1))
         st.stats.deepestM = round1(math.max(0, tonumber(st.stats.deepestM) or 0))
     end
+    st.tutorialOrderId = (type(d.tutorialOrderId) == "string" and d.tutorialOrderId ~= "") and d.tutorialOrderId or nil
+    if d.tutorialDone ~= nil then
+        st.tutorialDone = (d.tutorialDone == true)
+    else
+        st.tutorialDone = (st.day > 1 or (st.stats.sold or 0) > 0 or (st.stats.mined or 0) > 0 or #st.pieces > 0)
+    end
     st.mineShaft = sanitizeMineShaft(d.mineShaft, st.day)
     st.mineShafts = {}
     local bestSh = st.mineShaft
@@ -923,6 +938,8 @@ local function packCloudData()
         dust = st.dust,
         seenRefineryGuide = st.seenRefineryGuide,
         seenAuctionGuide = st.seenAuctionGuide,
+        tutorialDone = st.tutorialDone,
+        tutorialOrderId = st.tutorialOrderId,
         ingots = st.ingots,
         molds = st.molds,
         beads = st.beads,
@@ -1101,6 +1118,8 @@ function M.FetchCloud(cb)
                             dust = cProg and cProg.dust,
                             seenRefineryGuide = cProg and cProg.seenRefineryGuide,
                             seenAuctionGuide = cProg and cProg.seenAuctionGuide,
+                            tutorialDone = cProg and cProg.tutorialDone,
+                            tutorialOrderId = cProg and cProg.tutorialOrderId,
                             ingots = cProg and cProg.ingots,
                             molds = cProg and cProg.molds,
                             beads = cProg and cProg.beads,

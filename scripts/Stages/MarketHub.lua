@@ -600,7 +600,7 @@ local function buildShopItems(v)
         local function issueTier(target, tier)
             if not target then return end
             PieceDetailModal.OpenCertConfirm(target, tier, function()
-                local ok, res, fee = Economy.IssueCertificate(target, tier)
+                local ok, res, fee, oldP, newP = Economy.IssueCertificate(target, tier)
                 if not ok then
                     Kit.ShowToast(tostring(res), true)
                     return
@@ -608,7 +608,15 @@ local function buildShopItems(v)
                 Audio.Play("stamp")
                 Audio.Play("sparkle")
                 refreshAll()
-                Kit.ShowToast(res.authentic and ("出证！-" .. Kit.FmtMoney(fee, "元")) or ("检出处理货！-" .. Kit.FmtMoney(fee, "元")), not res.authentic)
+                local msg
+                if not res.authentic then
+                    msg = "检出处理货！-" .. Kit.FmtMoney(fee, "元")
+                elseif (newP or 0) > (oldP or 0) then
+                    msg = string.format("出证！估价%s→%s元", Kit.FmtMoney(oldP), Kit.FmtMoney(newP))
+                else
+                    msg = "出证！-" .. Kit.FmtMoney(fee, "元")
+                end
+                Kit.ShowToast(msg, not res.authentic)
                 PieceDetailModal.Open(target, {})
             end)
         end

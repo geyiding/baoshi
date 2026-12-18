@@ -1,11 +1,13 @@
--- 相石与卖料弹窗：无框大料透检 + 行家双报价收购 + 售出后开底揭晓（定高零跳变）
+-- 相石与卖料弹窗：自然打灯外相初判 + 行家双报价收购 + 当场解石切开揭晓（定高零跳变）
 local UI = require("urhox-libs/UI")
 local Theme = require("Gui/Theme")
 local Draw = require("Gui/Draw")
 local Kit = require("Gui/Kit")
+local PieceIcon2D = require("Gui/PieceIcon2D")
 local Store = require("Core/Store")
 local Pack = require("Core/Pack")
 local Species = require("Data/Species")
+local JadeData = require("Data/JadeData")
 local RoughTrade = require("Core/RoughTrade")
 local Audio = require("Core/Audio")
 
@@ -18,10 +20,10 @@ local overlay = nil
 local modalCard = nil
 local headerTitleLbl, closeBtn
 local appraiseBody, revealBody
-local nameLbl, familyLbl, colorLbl, physLbl
-local midBtn, backBtn, selfBtn
+local nameLbl, familyLbl, colorLbl, physLbl, inspectNoteLbl
+local backBtn, selfBtn
 local buyerCards = {}
-local revTitleLbl, revDealLbl, revTruthLbl, revSummaryLbl, revOkBtn
+local revTitleLbl, revMoodBadgeLbl, revMoodLineLbl, revDealLbl, revTruthLbl, revSummaryLbl, revOkBtn
 
 local state = {
     open = false,
@@ -87,6 +89,105 @@ local function drawRoughHero(vg, cx, cy, sz, rough, glowRgb, spritePath)
     end
 end
 
+local function drawCutStoneVisual(vg, cx, cy, sz, res)
+    local spec = res and res.cutSpec
+    if not spec then
+        drawRoughHero(vg, cx, cy, sz * 0.92, state.rough, res and res.glowRgb, res and res.sprite)
+        return
+    end
+    if spec.cat == "jade" then
+        local hDef = JadeData.HUES and JadeData.HUES[spec.hue or "green"]
+        local baseRgb = (hDef and hDef.col) or { 0.24, 0.72, 0.46 }
+        local z = tonumber(spec.zhong) or 0.40
+        local c = tonumber(spec.colorAmt) or 0.30
+        local r8 = floor(min(255, (0.58 * (1 - c) + baseRgb[1] * (0.42 + 0.58 * c)) * (0.55 + 0.45 * z) * 255))
+        local g8 = floor(min(255, (0.62 * (1 - c) + baseRgb[2] * (0.42 + 0.58 * c)) * (0.55 + 0.45 * z) * 255))
+        local b8 = floor(min(255, (0.58 * (1 - c) + baseRgb[3] * (0.42 + 0.58 * c)) * (0.55 + 0.45 * z) * 255))
+        local rx, ry = sz * 0.40, sz * 0.30
+        if nvgRadialGradient then
+            local gl = nvgRadialGradient(vg, cx, cy, 4, sz * 0.56, nvgRGBA(r8, g8, b8, floor(50 + z * 110)), nvgRGBA(r8, g8, b8, 0))
+            nvgBeginPath(vg)
+            nvgCircle(vg, cx, cy, sz * 0.56)
+            nvgFillPaint(vg, gl)
+            nvgFill(vg)
+        end
+        -- 切面外皮包边 + 真实内肉截面
+        nvgBeginPath(vg)
+        nvgEllipse(vg, cx, cy, rx + 5, ry + 5)
+        nvgFillColor(vg, nvgRGBA(68, 60, 48, 240))
+        nvgFill(vg)
+        nvgBeginPath(vg)
+        nvgEllipse(vg, cx, cy, rx, ry)
+        if nvgRadialGradient then
+            local hiR = min(255, r8 + floor(42 + z * 55))
+            local hiG = min(255, g8 + floor(42 + z * 55))
+            local hiB = min(255, b8 + floor(42 + z * 55))
+            local p = nvgRadialGradient(vg, cx - rx * 0.25, cy - ry * 0.25, 2, rx * 1.15,
+                nvgRGBA(hiR, hiG, hiB, 250), nvgRGBA(floor(r8 * 0.56), floor(g8 * 0.56), floor(b8 * 0.56), 252))
+            nvgFillPaint(vg, p)
+        else
+            nvgFillColor(vg, nvgRGBA(r8, g8, b8, 250))
+        end
+        nvgFill(vg)
+        -- 棉絮絮团
+        if (spec.cotton or 0) >= 0.20 then
+            local ca = floor(min(170, spec.cotton * 230))
+            nvgBeginPath(vg)
+            nvgCircle(vg, cx - rx * 0.28, cy + ry * 0.14, rx * 0.20)
+            nvgCircle(vg, cx + rx * 0.24, cy - ry * 0.18, rx * 0.15)
+            nvgFillColor(vg, nvgRGBA(232, 236, 230, ca))
+            nvgFill(vg)
+        end
+        -- 切开内裂纹
+        local crN = spec.cracks or 0
+        if crN >= 1 then
+            nvgBeginPath(vg)
+            nvgMoveTo(vg, cx - rx * 0.65, cy - ry * 0.22)
+            nvgLineTo(vg, cx - rx * 0.10, cy + ry * 0.08)
+            nvgLineTo(vg, cx + rx * 0.58, cy + ry * 0.34)
+            if crN >= 2 then
+                nvgMoveTo(vg, cx + rx * 0.18, cy - ry * 0.72)
+                nvgLineTo(vg, cx - rx * 0.04, cy + ry * 0.52)
+            end
+            nvgStrokeColor(vg, nvgRGBA(28, 22, 18, 220))
+            nvgStrokeWidth(vg, 1.8)
+            nvgStroke(vg)
+        end
+        nvgBeginPath(vg)
+        nvgEllipse(vg, cx, cy, rx, ry)
+        nvgStrokeColor(vg, nvgRGBA(224, 212, 184, 150))
+        nvgStrokeWidth(vg, 1.2)
+        nvgStroke(vg)
+        return
+    elseif spec.cat == "gem" or spec.cat == "crystal" then
+        local sp = Species.SPECIES[spec.species or "amethyst"]
+        local t = (sp and sp.tint) or { 0.75, 0.55, 0.90 }
+        local r8, g8, b8 = floor(min(255, t[1] * 255)), floor(min(255, t[2] * 255)), floor(min(255, t[3] * 255))
+        if nvgRadialGradient then
+            local gl = nvgRadialGradient(vg, cx, cy, 4, sz * 0.54, nvgRGBA(r8, g8, b8, 125), nvgRGBA(r8, g8, b8, 0))
+            nvgBeginPath(vg)
+            nvgCircle(vg, cx, cy, sz * 0.54)
+            nvgFillPaint(vg, gl)
+            nvgFill(vg)
+        end
+        PieceIcon2D.Draw(vg, {
+            kind = "gem",
+            species = spec.species or "amethyst",
+            cut = "oval",
+            sat = spec.sat or 0.72,
+            clarity = spec.clarity or 0.25,
+            phenom = spec.phenom,
+            cracked = spec.crackInside == true,
+        }, cx, cy, sz * 0.84, sz * 0.84)
+        return
+    elseif spec.cat == "ore" then
+        local spr = (spec.oreType == "silver") and "Textures/Metal/ingot_silver.png" or "Textures/Metal/ingot_gold.png"
+        Draw.ImageBox(vg, spr, cx, cy, sz * 0.82, sz * 0.82, 0, 1.0)
+        return
+    end
+    drawRoughHero(vg, cx, cy, sz * 0.92, state.rough, res and res.glowRgb, res and res.sprite)
+end
+
 local function refreshUI()
     if not overlay then return end
     local isRev = (state.mode == "reveal" and state.saleRes ~= nil)
@@ -95,20 +196,31 @@ local function refreshUI()
 
     if isRev then
         local res = state.saleRes
-        headerTitleLbl:SetText("出手成交 · 开底")
-        local col = (res.verdict == "win") and C.jade or ((res.verdict == "miss") and C.danger or C.gold)
-        revTitleLbl:SetText(res.badge)
+        headerTitleLbl:SetText("当场解石 · 揭晓")
+        local col = (res.verdict == "big_win" or res.verdict == "win") and C.jade
+            or ((res.verdict == "miss" or res.verdict == "slight_miss") and C.danger or C.gold)
+        revTitleLbl:SetText(res.badge or "稳妥落袋")
         revTitleLbl:SetStyle({ fontColor = col })
-        revDealLbl:SetText(string.format("%s 实付 %s 元", res.buyer.client, Kit.FmtMoney(res.soldPrice)))
-        revTruthLbl:SetText(string.format("开底真相：%s（约 %s 元）", res.trueName, Kit.FmtMoney(res.trueVal)))
+        if revMoodBadgeLbl then
+            local mCol = (res.verdict == "big_win" or res.verdict == "win") and C.warn
+                or ((res.verdict == "miss" or res.verdict == "slight_miss") and C.jade or C.gold)
+            revMoodBadgeLbl:SetText(res.npcMoodTag or "点头称善")
+            revMoodBadgeLbl:SetStyle({ fontColor = mCol })
+        end
+        if revMoodLineLbl then
+            revMoodLineLbl:SetText(res.npcMoodLine or "")
+        end
+        revDealLbl:SetText(string.format("%s实付 %s元 · 切出 %s元", res.buyer.client, Kit.FmtMoney(res.soldPrice), Kit.FmtMoney(res.trueVal)))
+        revTruthLbl:SetText(string.format("开底：%s（%s）", res.trueName, res.cutNote or ""))
         revSummaryLbl:SetText(res.summary or "")
+        revSummaryLbl:SetStyle({ fontColor = col })
         return
     end
 
     headerTitleLbl:SetText("相石与卖料")
     local r = state.rough
     if not r then return end
-    local info = RoughTrade.AppraiseInfo(r)
+    local info = RoughTrade.InspectInfo(r)
     local offers = RoughTrade.BuildBuyerOffers(r)
     state.info = info
     state.offers = offers
@@ -116,21 +228,10 @@ local function refreshUI()
     nameLbl:SetText(info.label)
     familyLbl:SetText(info.family)
     colorLbl:SetText(info.colorHint)
-    colorLbl:SetStyle({ fontColor = info.appraised and C.jade or C.gold })
+    colorLbl:SetStyle({ fontColor = info.hasWin and C.jade or C.gold })
     physLbl:SetText(info.physHint)
-
-    if not info.appraised then
-        midBtn:SetText(string.format("透检 %s元", Kit.FmtMoney(info.appraiseCost)))
-        midBtn:SetDisabled((Store.state.money or 0) < (info.appraiseCost or 0))
-        midBtn:SetVisualState("gold", { 24, 28, 24, 255 }, ((Store.state.money or 0) >= (info.appraiseCost or 0)) and 1.0 or 0.52)
-    elseif not r.haggled and info.tierTag == "潜力上佳" then
-        midBtn:SetText("亮证议价")
-        midBtn:SetDisabled(false)
-        midBtn:SetVisualState("gold", { 24, 28, 24, 255 }, 1.0)
-    else
-        midBtn:SetText("已透检 · " .. info.tierTag)
-        midBtn:SetDisabled(true)
-        midBtn:SetVisualState("ink", { 196, 206, 198, 220 }, 0.72)
+    if inspectNoteLbl then
+        inspectNoteLbl:SetText("两位行家已按皮相打灯估价，售出后当场切开揭晓")
     end
 
     for i = 1, 2 do
@@ -152,29 +253,6 @@ local function refreshUI()
         openTxt = "设计切工"
     end
     selfBtn:SetText(openTxt)
-end
-
-local function onMidClick()
-    local r = state.rough
-    if not r then return end
-    if not r.appraised and Pack.CategoryOf(r) ~= "crystal" then
-        local ok, res = RoughTrade.ExecuteAppraise(r)
-        if not ok then
-            Kit.ShowToast(res or "资金不足", true)
-            refreshUI()
-            return
-        end
-        Audio.Play("sparkle", 0.75)
-        Kit.RefreshChrome()
-        Kit.ShowToast("透检完成")
-        if state.onChanged then pcall(state.onChanged) end
-        refreshUI()
-    elseif r.appraised and not r.haggled then
-        local raised = RoughTrade.ExecuteHaggle(r)
-        Audio.Play(raised and "pop" or "click", 0.75)
-        Kit.ShowToast(raised and "买家见料看好，抬价成交" or "买家维持原报价")
-        refreshUI()
-    end
 end
 
 local function onSellClick(idx)
@@ -263,15 +341,15 @@ function M.EnsureBuilt()
         whiteSpace = "nowrap",
     }
     colorLbl = UI.Label {
-        text = "强光微露 · 待透检",
-        fontSize = 12.5,
-        height = 20,
+        text = "皮相打灯：表皮紧实",
+        fontSize = 12,
+        height = 19,
         fontColor = C.jade,
         whiteSpace = "nowrap",
     }
     physLbl = UI.Label {
-        text = "硬度韧度未明 · 慎敲",
-        fontSize = 12,
+        text = "皮面无明裂 · 内部切后方知",
+        fontSize = 11.5,
         height = 19,
         fontColor = C.text2,
         whiteSpace = "nowrap",
@@ -297,23 +375,14 @@ function M.EnsureBuilt()
         },
     }
 
-    midBtn = Kit.Btn {
-        text = "透检 120元",
-        variant = "gold",
-        width = 188,
-        height = 38,
-        fontSize = 13,
-        paddingHorizontal = 10,
-        alignSelf = "center",
-        onClick = onMidClick,
-    }
-    local midRow = UI.Panel {
+    inspectNoteLbl = UI.Label {
+        text = "两位行家已按皮相打灯估价，售出后当场切开揭晓",
         width = "100%",
-        height = 40,
-        flexShrink = 0,
-        alignItems = "center",
-        justifyContent = "center",
-        children = { midBtn },
+        height = 20,
+        fontSize = 11.5,
+        fontColor = C.text2,
+        textAlign = "center",
+        whiteSpace = "nowrap",
     }
 
     buyerCards = {}
@@ -449,27 +518,91 @@ function M.EnsureBuilt()
         width = "100%",
         flexGrow = 1,
         justifyContent = "space-between",
-        paddingTop = 4,
-        children = { heroRow, midRow, offerRow, bottomRow },
+        paddingTop = 2,
+        children = { heroRow, inspectNoteLbl, offerRow, bottomRow },
     }
 
-    local revHeroCanvas = Kit.Canvas {
+    local revCutCanvas = Kit.Canvas {
         position = "relative",
-        width = 160,
-        height = 160,
+        width = 114,
+        height = 132,
         flexShrink = 0,
-        alignSelf = "center",
         pointerEvents = "none",
         onDraw = function(vg, _, _, cw, ch)
             local res = state.saleRes
             if not res then return end
-            drawRoughHero(vg, cw * 0.5, ch * 0.5, 134, state.rough, res.glowRgb, res.sprite)
+            Draw.RoundRect(vg, 1, 1, cw - 2, ch - 2, 10, nvgRGBA(12, 18, 16, 224), nvgRGBA(176, 148, 98, 160), 1.0)
+            drawCutStoneVisual(vg, cw * 0.5, ch * 0.5, 96, res)
         end,
     }
+    local revNpcCanvas = Kit.Canvas {
+        position = "relative",
+        width = 46,
+        height = 46,
+        flexShrink = 0,
+        pointerEvents = "none",
+        onDraw = function(vg, _, _, cw, ch)
+            local res = state.saleRes
+            local b = res and res.buyer
+            if not b or not b.portrait then return end
+            Draw.ImageBox(vg, b.portrait, cw * 0.5, ch * 0.5, 44, 44, 0, 1.0)
+        end,
+    }
+    revMoodBadgeLbl = UI.Label {
+        text = "捶胸顿足",
+        fontSize = 14.5,
+        height = 22,
+        fontFamily = "serif",
+        fontWeight = "bold",
+        fontColor = C.gold,
+        whiteSpace = "nowrap",
+    }
+    revMoodLineLbl = UI.Label {
+        text = "",
+        width = "100%",
+        minHeight = 32,
+        fontSize = 11,
+        fontColor = { 48, 36, 24, 255 },
+        whiteSpace = "normal",
+    }
+    local revNpcCard = Kit.SkinPanel {
+        skin = "paper",
+        flexGrow = 1,
+        flexBasis = 0,
+        height = 132,
+        padding = 9,
+        justifyContent = "center",
+        gap = 5,
+        children = {
+            UI.Panel {
+                width = "100%",
+                height = 46,
+                flexDirection = "row",
+                alignItems = "center",
+                gap = 8,
+                children = {
+                    revNpcCanvas,
+                    UI.Panel {
+                        flexGrow = 1,
+                        flexShrink = 1,
+                        justifyContent = "center",
+                        gap = 2,
+                        children = {
+                            UI.Label { text = "买家反应", height = 16, fontSize = 10, fontColor = { 108, 92, 74, 255 }, whiteSpace = "nowrap" },
+                            revMoodBadgeLbl,
+                        },
+                    },
+                },
+            },
+            revMoodLineLbl,
+        },
+    }
+
     revTitleLbl = UI.Label {
         text = "慧眼止损",
-        fontSize = 20,
-        height = 30,
+        width = "100%",
+        height = 26,
+        fontSize = 17,
         fontFamily = "serif",
         fontWeight = "bold",
         fontColor = C.gold,
@@ -478,24 +611,27 @@ function M.EnsureBuilt()
     }
     revDealLbl = UI.Label {
         text = "成交 1000 元",
-        fontSize = 14,
-        height = 22,
+        width = "100%",
+        height = 20,
+        fontSize = 12.5,
         fontColor = C.paper,
         textAlign = "center",
         whiteSpace = "nowrap",
     }
     revTruthLbl = UI.Label {
         text = "开底真相",
-        fontSize = 13,
-        height = 21,
+        width = "100%",
+        minHeight = 19,
+        fontSize = 11.5,
         fontColor = C.text2,
         textAlign = "center",
-        whiteSpace = "nowrap",
+        whiteSpace = "normal",
     }
     revSummaryLbl = UI.Label {
         text = "",
-        fontSize = 12.5,
+        width = "100%",
         height = 20,
+        fontSize = 12.5,
         fontColor = C.jade,
         textAlign = "center",
         whiteSpace = "nowrap",
@@ -504,7 +640,7 @@ function M.EnsureBuilt()
         text = "收下离开",
         variant = "gold",
         width = 188,
-        height = 42,
+        height = 40,
         fontSize = 13.5,
         paddingHorizontal = 12,
         alignSelf = "center",
@@ -515,17 +651,30 @@ function M.EnsureBuilt()
         flexGrow = 1,
         justifyContent = "space-between",
         alignItems = "center",
-        paddingVertical = 14,
+        paddingVertical = 4,
         visible = false,
         children = {
-            revHeroCanvas,
+            UI.Panel {
+                width = "100%",
+                height = 134,
+                flexDirection = "row",
+                alignItems = "center",
+                gap = 10,
+                children = { revCutCanvas, revNpcCard },
+            },
+            Kit.SkinPanel {
+                skin = "card",
+                width = "100%",
+                padding = 9,
+                alignItems = "center",
+                gap = 3,
+                children = { revTitleLbl, revDealLbl, revTruthLbl, revSummaryLbl },
+            },
             UI.Panel {
                 width = "100%",
                 alignItems = "center",
-                gap = 6,
-                children = { revTitleLbl, revDealLbl, revTruthLbl, revSummaryLbl },
+                children = { revOkBtn },
             },
-            revOkBtn,
         },
     }
 
@@ -533,7 +682,7 @@ function M.EnsureBuilt()
         skin = "modal",
         width = "92%",
         maxWidth = 430,
-        height = 516,
+        height = 472,
         padding = 14,
         gap = 8,
         pointerEvents = "auto",
@@ -596,8 +745,8 @@ end
 function M._GetQa()
     return {
         getState = function() return state end,
-        clickAppraise = onMidClick,
-        clickHaggle = onMidClick,
+        revTitleLbl = revTitleLbl,
+        revMoodLbl = revMoodBadgeLbl,
         clickSell = function(idx) onSellClick(idx or 1) end,
         clickSelfOpen = onSelfOpenClick,
         clickClose = closeModal,

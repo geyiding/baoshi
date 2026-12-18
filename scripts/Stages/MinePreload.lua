@@ -654,12 +654,46 @@ local function createJob(floorNum, rareBonus, districtId, forcedSeed, seamIdx, b
         { vein = veins[3], t0 = 0.38, t1 = 0.86, dMin = 1.35, dMax = 2.60, tier = 3, minT = 1, kind = veins[3].kind, peek = false },
     }
     for i, ns in ipairs(nodSpecs) do
-        local r = 0.35 + rng() * 0.10
-        local pos = tryPlaceOnVein(ns.vein, ns.t0, ns.t1, r, 0.18, 0.16, 0.26, ns.dMin, ns.dMax, true)
-        if pos then
-            local rs = ((seed * 31 + i * 7919 + ns.tier * 1301) % 99991) + 1
-            local fKind = (dId == "local_pit") and ns.kind or nil
-            addNoduleObj(pos, rs, ns.tier, ns.minT, fKind, ns.peek, nil)
+        if i == 1 and floorNum == 1 and Store.state and Store.state.tutorialDone ~= true then
+            local tPos = Vector3(0.0, -0.10, M.SurfZ(0.0, -0.10) + 0.32)
+            local rough = JadeData.MakeJadeRough(seed + 101, {
+                stone = "jade", rind = "huangsha", songhua = true,
+                zhong = 0.54, hue = "green", colorAmt = 0.52,
+            })
+            rough.cracks = {}
+            rough.crack = nil
+            rough.J = rough.J or {}
+            rough.J.cotton = 0.06
+            rough.J.dirt = 0
+            rough.J.moss = 0
+            rough.size = 1.04
+            rough.shapeId = "s2x2"
+            rough.surfaceZhong = rough.zhong
+            rough.tutorialRough = true
+            local nr = Pack.NoduleRadius(rough)
+            placed[#placed + 1] = { pos = tPos, r = nr }
+            local meta = MineData.ClassifyRough(rough)
+            nodules[#nodules + 1] = {
+                idx = #nodules + 1,
+                pos = tPos,
+                r = nr,
+                rough = rough,
+                meta = meta,
+                starterPeek = true,
+                inPocket = false,
+                pocketId = nil,
+                exp = 0,
+                found = false,
+                taken = false,
+            }
+        else
+            local r = 0.35 + rng() * 0.10
+            local pos = tryPlaceOnVein(ns.vein, ns.t0, ns.t1, r, 0.18, 0.16, 0.26, ns.dMin, ns.dMax, true)
+            if pos then
+                local rs = ((seed * 31 + i * 7919 + ns.tier * 1301) % 99991) + 1
+                local fKind = (dId == "local_pit") and ns.kind or nil
+                addNoduleObj(pos, rs, ns.tier, ns.minT, fKind, ns.peek, nil)
+            end
         end
     end
 

@@ -140,7 +140,8 @@ local function refreshUI()
             clueLbl:SetText("")
         else
             clueLbl:SetText(Pack.ClueLine(sel))
-            clueLbl:SetStyle({ fontColor = (sel.appraised and C.jade) or ((sel.kind == "ore") and C.gold or C.text2) })
+            local hasWin = (sel.form == "window" or sel.form == "bright" or (type(sel.preWindows) == "table" and #sel.preWindows > 0))
+            clueLbl:SetStyle({ fontColor = (hasWin and C.jade) or ((sel.kind == "ore") and C.gold or C.text2) })
         end
     end
 
@@ -555,12 +556,12 @@ function M.EnsureBuilt()
                             nvgClosePath(vg)
                             nvgFillColor(vg, nvgRGBA(cc[1], cc[2], cc[3], cc[4] or 240))
                             nvgFill(vg)
-                            -- 右上角状态圆点（金点=已透检，绿点=已开窗）
+                            -- 右上角状态圆点（绿点=已开窗）
                             local hasWin = (it.form == "window" or it.form == "bright" or (type(it.preWindows) == "table" and #it.preWindows > 0))
-                            if it.appraised or hasWin then
+                            if hasWin then
                                 nvgBeginPath(vg)
                                 nvgCircle(vg, cx + cs - 9.5, cy + 9.5, 3.2)
-                                nvgFillColor(vg, it.appraised and nvgRGBA(244, 204, 108, 245) or nvgRGBA(92, 224, 148, 235))
+                                nvgFillColor(vg, nvgRGBA(92, 224, 148, 235))
                                 nvgFill(vg)
                             end
                         end
@@ -672,12 +673,46 @@ function M.Open(opts)
     state.onOpenStone = opts.onOpenStone
     state.onPublicCut = opts.onPublicCut
     state.onChanged = opts.onChanged
+    if Store.state and Store.state.tutorialDone ~= true then
+        local list = visibleEntries()
+        local pickI = nil
+        for i, ent in ipairs(list) do
+            if ent.item and ent.item.tutorialRough == true then
+                pickI = i
+                break
+            elseif not pickI and ent.item and ent.item.kind == "jade" then
+                pickI = i
+            end
+        end
+        if pickI then
+            state.selIdx = pickI
+            state.page = floor((pickI - 1) / 9) + 1
+        end
+    end
     refreshUI()
     overlay:SetVisible(true)
 end
 
 function M.Close()
     closeModal()
+end
+
+function M.IsOpen()
+    return state.open == true
+end
+
+function M._GetTutorialInfo()
+    local entries = visibleEntries()
+    local selEnt = (state.selIdx >= 1 and entries[state.selIdx]) or nil
+    return {
+        open = state.open == true,
+        sel = selEnt and selEnt.item or nil,
+        openBtn = openBtn,
+        mainBody = mainBody,
+        gridRect = state.gridRect,
+        entries = entries,
+        page = state.page,
+    }
 end
 
 function M._GetQa()

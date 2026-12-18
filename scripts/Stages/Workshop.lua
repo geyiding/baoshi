@@ -51,7 +51,7 @@ local CUT_LABEL_BY_ID = { round = "圆形", princess = "公主", oval = "椭圆"
 ---@type table|nil
 local S = nil
 ---@type table|nil
-local page, upgradeMask, openBtn, craftBtn, craftDot, vaultBtn
+local page, topbar, upgradeMask, openBtn, craftBtn, craftDot, vaultBtn
 local masteryBtns = {}
 local upgPageLbl, upgPrevBtn, upgNextBtn, upgTitleLbl, upgSubLbl, upgBuyBtn
 
@@ -256,7 +256,7 @@ local function clampPlaqueX(cx, pw, sw)
 end
 
 function M.Build()
-    local topbar = Kit.Topbar {
+    topbar = Kit.Topbar {
         backText = "大厅",
         onBack = function() App.Goto("home", {}) end,
     }
@@ -669,6 +669,7 @@ end
 function M._GetQa()
     return {
         S = S,
+        topbar = topbar,
         openBtn = openBtn,
         craftBtn = craftBtn,
         vaultBtn = vaultBtn,

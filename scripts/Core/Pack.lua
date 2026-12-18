@@ -103,14 +103,10 @@ function M.RoughGlowRgb(r)
         local sp = Species.SPECIES[r.species]
         return (sp and sp.tint) or { 0.78, 0.86, 0.96 }
     elseif cat == "gem" then
-        if r.appraised then
-            local sp = Species.SPECIES[r.species]
-            if sp and sp.tint then return sp.tint end
-        end
         return MATRIX_GLOW[r.matrix] or { 0.72, 0.78, 0.88 }
     elseif cat == "jade" then
         local hasWin = (r.form == "window" or r.form == "bright" or (type(r.preWindows) == "table" and #r.preWindows > 0))
-        if r.appraised or hasWin then
+        if hasWin then
             local hDef = JadeData.HUES and JadeData.HUES[r.hue or "green"]
             return (hDef and hDef.col) or { 0.18, 0.68, 0.42 }
         end
@@ -170,18 +166,14 @@ function M.ClueLine(r)
     if cat == "crystal" then
         return string.format("已剥原晶 · %.2fct可直切", tonumber(r.roughCt) or 0)
     end
-    if r.appraised then
-        local ok, rt = pcall(require, "Core/RoughTrade")
-        if ok and rt and rt.ShortClue then
-            return rt.ShortClue(r)
-        end
-    end
     if cat == "ore" then
         return string.format("%s · 可火炼或直售", M.FormatWeight(M.OreWeightG(r)))
     end
     if cat == "jade" then
         local o = shortOrigin(r)
-        local feat = r.songhua and "带色花" or (r.mang and "见皮脉" or "皮壳紧实")
+        local hasWin = (r.form == "window" or r.form == "bright" or (type(r.preWindows) == "table" and #r.preWindows > 0))
+        local feat = hasWin and ("开窗见" .. JadeData.ZhongWord(JadeData.SurfaceZhong(r), r.stone))
+            or (r.songhua and "带色花" or (r.mang and "见皮脉" or "皮壳紧实"))
         return (o ~= "" and (o .. " · ") or "") .. feat
     end
     return MATRIX_SUSPECT[r.matrix] or "围岩包壳 · 疑似彩宝"

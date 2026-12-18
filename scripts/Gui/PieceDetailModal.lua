@@ -27,6 +27,11 @@ local function priceSummary(piece, hideTruth)
     if not piece then return "" end
     if piece.master then return "恩师赠藏" end
     local v = hideTruth and (piece.apparentPrice or piece.price or 0) or (piece.price or 0)
+    if not hideTruth and CertData.IsAuthentic(piece) then
+        local pct = floor((CertData.ValMul(piece) - 1.0) * 100 + 0.5)
+        local tag = (piece.cert.tier == "origin") and "大证" or "带证"
+        return string.format("估价 %s（%s+%d%%）", Kit.FmtMoney(v, true), tag, pct)
+    end
     return (hideTruth and "外观估 " or "估价 ") .. Kit.FmtMoney(v, true)
 end
 

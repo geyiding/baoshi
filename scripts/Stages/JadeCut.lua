@@ -983,6 +983,7 @@ local function returnUncutRoughToWarehouse()
         end
         if #r.preWindows > 0 then
             r.form = "window"
+            r.playerWindowed = true
         end
     end
     Store.ReturnWarehouseRough(r)
@@ -1362,6 +1363,7 @@ function M.Build()
                 field = curField,
                 cut = S.cut,
                 bests = curBests,
+                preferKind = (S.rough and (S.rough.tutorialRough or (Store.state and Store.state.tutorialDone ~= true))) and "buckle" or nil,
             })
         end,
     }
@@ -2101,6 +2103,7 @@ function M._GetQa()
         S = S,
         PublicCut = PublicCut,
         topbar = topbar,
+        sawBtn = toolBtns and toolBtns.saw,
         SetPublicView = switchPublicView,
         SetBrushSize = setBrushSize,
         RubStamp = rubStampAt,

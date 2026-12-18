@@ -55,6 +55,10 @@ function M.HandleKeyDown(key)
     end
 end
 
+function M.IsOpen()
+    return panelMask ~= nil and panelMask:IsVisible() == true
+end
+
 local function actionBtn(label, fn, msg)
     return Kit.Btn {
         text = label,
