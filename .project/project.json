@@ -16,7 +16,8 @@
     "developer_id": 381865,
     "miniapp_id": "tapmcyetdjtrlkrwjx",
     "description": "下矿掘原石、打灯擦窗切翡翠，雕琢镶嵌DIY手串经营珠宝馆。",
-    "trial_note": "还原真打灯擦窗与切料博弈，愿你切涨出货，欢迎多提宝贵建议！"
+    "trial_note": "还原真打灯擦窗与切料博弈，愿你切涨出货，欢迎多提宝贵建议！",
+    "gameplay_demo_video_id": 6283033
   },
   "assets": {
     "icon": "./_uploads/e6eb6531c056ccd49397e2d805aa7346c4fa9303465e964fc05a44196494c968.png",
@@ -36,7 +37,9 @@
     "cover_horizontal": "./_uploads/0ae4b6ba62c12bfeae7283f9f117a55614b9670a800bea06d56c409a96ffaa95.png",
     "cover_horizontal_url": "https://img-tc.tapimg.com/market/images/FpF-Hc8WomIAViVuSCc-lXqVAsil.png",
     "cover_vertical": "./_uploads/09941d3a74d10c33452b677d49096556a9e52e3d3a8b3cc858b6a8f6ec0c2975.png",
-    "cover_vertical_url": "https://img-tc.tapimg.com/market/images/Fulc-rg2Otis6RZQ1wdNreUSsVXo.png"
+    "cover_vertical_url": "https://img-tc.tapimg.com/market/images/Fulc-rg2Otis6RZQ1wdNreUSsVXo.png",
+    "square_promotional_image": "./_uploads/9329c8786e2c0d7d2a625bf7f61598800158e162e8f429204105e9949f5759b8.png",
+    "square_promotional_image_url": "https://img-tc.tapimg.com/market/images/FqrEW32DyCZ_a5o6mnbli7X6Ehwv.png"
   },
   "dc_publish_sync": {
     "synced": true,
@@ -49,7 +52,7 @@
       "trial_note": "还原真打灯擦窗与切料博弈，愿你切涨出货，欢迎多提宝贵建议！",
       "icon_url": "https://img-tc.tapimg.com/market/images/FnQcwvSELJe8cEv7EuLRLFLM9rJi.png",
       "banner_url": "https://img-tc.tapimg.com/market/images/FpXtE8fS_4wahOLDPB1Xln-YcA3L.png",
-      "square_promo_url": null,
+      "square_promo_url": "https://img-tc.tapimg.com/market/images/FqrEW32DyCZ_a5o6mnbli7X6Ehwv.png",
       "cover_horizontal_url": "https://img-tc.tapimg.com/market/images/FpF-Hc8WomIAViVuSCc-lXqVAsil.png",
       "cover_vertical_url": "https://img-tc.tapimg.com/market/images/Fulc-rg2Otis6RZQ1wdNreUSsVXo.png",
       "screenshot_urls": [
@@ -59,20 +62,20 @@
       ]
     },
     "pending": {},
-    "baseGameplayDemoVideoId": 0
+    "baseGameplayDemoVideoId": 6283033
   },
   "metadata": {
-    "updated_at": "2026-12-18T13:27:33.368Z"
+    "updated_at": "2026-12-19T03:15:18.569Z"
   },
   "test_qrcode": {
-    "url": "https://img-tc.tapimg.com/market/images/FnGYVjy48Wm4tlhGvNmOhdthzGLT.png",
-    "generated_at": "2026-12-18T13:15:06.361Z",
+    "url": "https://img-tc.tapimg.com/market/images/FhaXoId0ejuC_nTsY4ZisroidrmT.png",
+    "generated_at": "2026-12-19T03:15:18.569Z",
     "pending_upload": null,
-    "preview_url": "https://www.taptap.cn/qrcode/miniapp?id=tapmcyetdjtrlkrwjx&type=develop&version_id=879481",
+    "preview_url": "https://www.taptap.cn/qrcode/miniapp?id=tapmcyetdjtrlkrwjx&type=develop&version_id=884645",
     "mode": "develop",
-    "game_version": "1.0.0",
-    "map_version": "1",
-    "version_id": "879481",
+    "game_version": "1.0.1",
+    "map_version": "2",
+    "version_id": "884645",
     "miniapp_id": "tapmcyetdjtrlkrwjx"
   }
 }
